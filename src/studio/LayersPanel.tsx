@@ -10,31 +10,31 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
-import { DIRECTION_META, LAYER_BY_ID, LAYER_TIERS } from './constants';
+import { DIRECTION_META, LAYER_BY_ID, LAYER_GROUPS } from './constants';
 import { StudioSlider } from './StudioSlider';
 import type {
+  CapsuleLayerId,
   Direction4,
-  LayerTierId,
-  RenderSlotId,
-  SolvedDepthResult,
+  LayerGroupId,
+  SolvedCapsuleDepthResult,
 } from './types';
 
 interface LayersPanelProps {
   inspectDir: Direction4;
-  inspectedDepth: SolvedDepthResult;
-  userLayerOrder: RenderSlotId[];
+  inspectedDepth: SolvedCapsuleDepthResult;
+  userLayerOrder: CapsuleLayerId[];
   useManualOrderOverride: boolean;
   onToggleManualOrderOverride: () => void;
-  hiddenSlots: Set<RenderSlotId>;
-  soloSlots: Set<RenderSlotId>;
-  layerOpacity: Record<RenderSlotId, number>;
-  onToggleSlotHidden: (id: RenderSlotId) => void;
-  onToggleSlotSolo: (id: RenderSlotId) => void;
+  hiddenLayers: Set<CapsuleLayerId>;
+  soloLayers: Set<CapsuleLayerId>;
+  layerOpacity: Record<CapsuleLayerId, number>;
+  onToggleLayerHidden: (id: CapsuleLayerId) => void;
+  onToggleLayerSolo: (id: CapsuleLayerId) => void;
   onClearSolo: () => void;
-  onToggleTierVisibility: (tier: LayerTierId) => void;
-  onReorderLayer: (src: RenderSlotId, dest: RenderSlotId) => void;
-  onNudgeLayerOrder: (id: RenderSlotId, delta: -1 | 1) => void;
-  onChangeLayerOpacity: (id: RenderSlotId, opacity: number) => void;
+  onToggleGroupVisibility: (group: LayerGroupId) => void;
+  onReorderLayer: (src: CapsuleLayerId, dest: CapsuleLayerId) => void;
+  onNudgeLayerOrder: (id: CapsuleLayerId, delta: -1 | 1) => void;
+  onChangeLayerOpacity: (id: CapsuleLayerId, opacity: number) => void;
   onResetLayers: () => void;
 }
 
@@ -44,28 +44,28 @@ export const LayersPanel = React.memo(function LayersPanel({
   userLayerOrder,
   useManualOrderOverride,
   onToggleManualOrderOverride,
-  hiddenSlots,
-  soloSlots,
+  hiddenLayers,
+  soloLayers,
   layerOpacity,
-  onToggleSlotHidden,
-  onToggleSlotSolo,
+  onToggleLayerHidden,
+  onToggleLayerSolo,
   onClearSolo,
-  onToggleTierVisibility,
+  onToggleGroupVisibility,
   onReorderLayer,
   onNudgeLayerOrder,
   onChangeLayerOpacity,
   onResetLayers,
 }: LayersPanelProps) {
-  const [collapsedTiers, setCollapsedTiers] = useState<Set<LayerTierId>>(new Set());
-  const [draggedLayerId, setDraggedLayerId] = useState<RenderSlotId | null>(null);
-  const [expandedOpacityId, setExpandedOpacityId] = useState<RenderSlotId | null>(null);
-  const [layerQuery, setLayerQuery] = useState<string>('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<LayerGroupId>>(new Set());
+  const [draggedLayerId, setDraggedLayerId] = useState<CapsuleLayerId | null>(null);
+  const [expandedOpacityId, setExpandedOpacityId] = useState<CapsuleLayerId | null>(null);
+  const [layerQuery, setLayerQuery] = useState('');
 
-  const toggleTierCollapse = (tier: LayerTierId) => {
-    setCollapsedTiers((prev) => {
+  const toggleGroupCollapse = (group: LayerGroupId) => {
+    setCollapsedGroups((prev) => {
       const next = new Set(prev);
-      if (next.has(tier)) next.delete(tier);
-      else next.add(tier);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
       return next;
     });
   };
@@ -74,18 +74,17 @@ export const LayersPanel = React.memo(function LayersPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-      {/* Header & Depth Mode Controls */}
       <div className="shrink-0 p-4 pb-3 border-b border-white/[0.07] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xs font-semibold text-[#F7F1E5]">23-Layer Stack</h2>
+            <h2 className="text-xs font-semibold text-[#F7F1E5]">12-Layer Stack</h2>
             <p className="text-[11px] text-[#F7F1E5]/50">
               {DIRECTION_META[inspectDir].shortLabel} ·{' '}
-              {useManualOrderOverride ? 'Manual Z-Order' : 'Auto Isometric Depth'}
+              {useManualOrderOverride ? 'Manual Order' : 'Auto Depth'}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
-            {soloSlots.size > 0 && (
+            {soloLayers.size > 0 && (
               <button
                 type="button"
                 onClick={onClearSolo}
@@ -106,7 +105,6 @@ export const LayersPanel = React.memo(function LayersPanel({
           </div>
         </div>
 
-        {/* Depth mode segmented control */}
         <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]">
           <button
             type="button"
@@ -136,7 +134,6 @@ export const LayersPanel = React.memo(function LayersPanel({
           </button>
         </div>
 
-        {/* Layer filter input */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[#F7F1E5]/40 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -144,35 +141,35 @@ export const LayersPanel = React.memo(function LayersPanel({
             aria-label="Filter layers"
             value={layerQuery}
             onChange={(e) => setLayerQuery(e.target.value)}
-            placeholder="Search 23 layers..."
+            placeholder="Search 12 layers..."
             className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#0E1617] border border-white/10 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
           />
         </div>
       </div>
 
-      {/* Collapsible Layer Tiers */}
       <div className="flex-1 overflow-y-auto studio-scroll divide-y divide-white/[0.06]">
-        {LAYER_TIERS.map((tier) => {
-          const isCollapsed = collapsedTiers.has(tier.id);
-          const tierEntries = userLayerOrder
+        {LAYER_GROUPS.map((group) => {
+          const isCollapsed = collapsedGroups.has(group.id);
+          const entries = userLayerOrder
             .map((id) => LAYER_BY_ID[id])
             .filter(
               (m) =>
-                m.tier === tier.id &&
+                m &&
+                m.group === group.id &&
                 (!normalizedQuery ||
                   m.label.toLowerCase().includes(normalizedQuery) ||
-                  m.num.includes(normalizedQuery))
+                  m.id.toLowerCase().includes(normalizedQuery))
             );
-          if (tierEntries.length === 0) return null;
+          if (entries.length === 0) return null;
 
-          const allHidden = tierEntries.every((m) => hiddenSlots.has(m.id));
+          const allHidden = entries.every((m) => hiddenLayers.has(m.id));
 
           return (
-            <div key={tier.id}>
+            <div key={group.id}>
               <div className="px-4 py-2 bg-[#0E1617]/55 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => toggleTierCollapse(tier.id)}
+                  onClick={() => toggleGroupCollapse(group.id)}
                   className="flex items-center gap-1.5 text-left min-w-0 flex-1 text-xs font-semibold text-[#F7F1E5]/85"
                 >
                   {isCollapsed ? (
@@ -180,15 +177,15 @@ export const LayersPanel = React.memo(function LayersPanel({
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                   )}
-                  <span className="truncate">{tier.label}</span>
+                  <span className="truncate">{group.label}</span>
                   <span className="font-mono text-[10px] text-[#F7F1E5]/40 tabular-nums">
-                    {tierEntries.length}
+                    {entries.length}
                   </span>
                 </button>
                 <button
                   type="button"
-                  aria-label={`Toggle visibility for ${tier.label}`}
-                  onClick={() => onToggleTierVisibility(tier.id)}
+                  aria-label={`Toggle visibility for ${group.label}`}
+                  onClick={() => onToggleGroupVisibility(group.id)}
                   className="p-1 rounded hover:bg-white/10"
                 >
                   {allHidden ? (
@@ -201,11 +198,14 @@ export const LayersPanel = React.memo(function LayersPanel({
 
               {!isCollapsed && (
                 <div className="divide-y divide-white/[0.04]">
-                  {tierEntries.map((entry) => {
+                  {entries.map((entry) => {
                     const rank = inspectedDepth.rankMap[entry.id];
-                    const isSolo = soloSlots.has(entry.id);
+                    const isCulled = inspectedDepth.culled.has(entry.id);
+                    const isSolo = soloLayers.has(entry.id);
                     const isHidden =
-                      (soloSlots.size > 0 && !isSolo) || hiddenSlots.has(entry.id);
+                      isCulled ||
+                      (soloLayers.size > 0 && !isSolo) ||
+                      hiddenLayers.has(entry.id);
                     const opacityVal = layerOpacity[entry.id] ?? 1;
                     const showOpacity = expandedOpacityId === entry.id || opacityVal < 0.99;
 
@@ -233,8 +233,8 @@ export const LayersPanel = React.memo(function LayersPanel({
                             {useManualOrderOverride && (
                               <GripVertical className="w-3.5 h-3.5 text-[#F7F1E5]/30 cursor-grab shrink-0" />
                             )}
-                            <span className="font-mono text-[10px] tabular-nums text-[#52B3A6]/80 shrink-0">
-                              {entry.num}
+                            <span className="font-mono text-[10px] tabular-nums text-[#52B3A6]/85 shrink-0">
+                              {entry.id}
                             </span>
                             <span className="text-xs text-[#F7F1E5]/90 truncate">
                               {entry.label}
@@ -242,8 +242,14 @@ export const LayersPanel = React.memo(function LayersPanel({
                           </div>
 
                           <div className="flex items-center gap-0.5 shrink-0">
-                            <span className="font-mono text-[10px] tabular-nums text-[#F7F1E5]/40 mr-1">
-                              Z{String(rank).padStart(2, '0')}
+                            <span
+                              className={`font-mono text-[10px] tabular-nums mr-1 ${
+                                isCulled ? 'text-[#F29A7C]/70' : 'text-[#F7F1E5]/45'
+                              }`}
+                            >
+                              {isCulled || rank === null
+                                ? 'Culled'
+                                : `Z${String(rank).padStart(2, '0')}`}
                             </span>
                             {useManualOrderOverride && (
                               <>
@@ -284,7 +290,7 @@ export const LayersPanel = React.memo(function LayersPanel({
                               type="button"
                               aria-label={`Solo ${entry.label}`}
                               title="Solo layer"
-                              onClick={() => onToggleSlotSolo(entry.id)}
+                              onClick={() => onToggleLayerSolo(entry.id)}
                               className={`w-5 h-5 rounded text-[10px] font-mono font-semibold transition-colors ${
                                 isSolo
                                   ? 'bg-[#D4603A] text-[#F7F1E5]'
@@ -296,10 +302,10 @@ export const LayersPanel = React.memo(function LayersPanel({
                             <button
                               type="button"
                               aria-label={`Toggle ${entry.label} visibility`}
-                              onClick={() => onToggleSlotHidden(entry.id)}
+                              onClick={() => onToggleLayerHidden(entry.id)}
                               className="p-1 rounded hover:bg-white/10"
                             >
-                              {hiddenSlots.has(entry.id) ? (
+                              {hiddenLayers.has(entry.id) ? (
                                 <EyeOff className="w-3.5 h-3.5 text-[#D4603A]" />
                               ) : (
                                 <Eye className="w-3.5 h-3.5 text-[#52B3A6]" />

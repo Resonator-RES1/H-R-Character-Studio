@@ -9,22 +9,20 @@ import {
   Wind,
 } from 'lucide-react';
 import {
-  DEFAULT_EULER_GROUPS,
-  DEFAULT_LAYER_OFFSETS,
-  DEFAULT_POSTURE_PARAMS,
-  DEFAULT_RIG_PARAMS,
+  DEFAULT_PHYSICS,
+  DEFAULT_POSE,
+  DEFAULT_PROPORTIONS,
+  QUICK_POSE_PRESETS,
+  SIMULATION_ANIM_PRESETS,
 } from './constants';
-import { getEffectiveEulerGroups } from './kinematics';
 import { StudioSlider } from './StudioSlider';
 import type {
+  AnimPresetId,
+  CapsulePhysicsConfig,
+  CapsulePoseConfig,
+  CapsuleProportionsConfig,
   CapturedPoseKeyframe,
-  CastPresetId,
-  CharacterSkinState,
-  EulerAngles,
-  LayerOffsetsConfig,
-  ParametricRigConfig,
-  PostureRigConfig,
-  RigEulerGroups,
+  MannequinFinishId,
 } from './types';
 
 export type InspectorWorkspace = 'SCULPT' | 'POSE';
@@ -32,20 +30,18 @@ type PoseSubTab = 'ANGLES' | 'POSES' | 'PHYSICS';
 
 interface InspectorPanelProps {
   workspace: InspectorWorkspace;
-  characterSkinState: CharacterSkinState;
-  onUpdateSkinRoot: (patch: Partial<Pick<CharacterSkinState, 'headScale' | 'cheekPlushness'>>) => void;
-  castPreset: CastPresetId;
-  onSelectCastBase: (base: CastPresetId) => void;
-  rigParams: ParametricRigConfig;
-  onUpdateRigParams: (patch: Partial<ParametricRigConfig>) => void;
-  postureParams: PostureRigConfig;
-  onUpdatePostureParams: (patch: Partial<PostureRigConfig>) => void;
-  layerOffsets: LayerOffsetsConfig;
-  onUpdateLayerOffsets: (patch: Partial<LayerOffsetsConfig>) => void;
+  finish: MannequinFinishId;
+  onSelectFinish: (finish: MannequinFinishId) => void;
+  proportions: CapsuleProportionsConfig;
+  onUpdateProportions: (patch: Partial<CapsuleProportionsConfig>) => void;
+  pose: CapsulePoseConfig;
+  onUpdatePose: (patch: Partial<CapsulePoseConfig>) => void;
+  physics: CapsulePhysicsConfig;
+  onUpdatePhysics: (patch: Partial<CapsulePhysicsConfig>) => void;
+  animPreset: AnimPresetId;
+  onSelectAnimPreset: (preset: AnimPresetId) => void;
   onResetProportions: () => void;
-  onResetOrientation: () => void;
-  onResetManualPose: () => void;
-  manualJointCount: number;
+  onResetPose: () => void;
   onTriggerPhysicsImpulse: () => void;
   capturedKeyframes: CapturedPoseKeyframe[];
   onCaptureKeyframe: (name?: string) => void;
@@ -53,64 +49,20 @@ interface InspectorPanelProps {
   onDeleteKeyframe: (id: string) => void;
 }
 
-const QUICK_POSE_MOODS: {
-  id: string;
-  label: string;
-  eulerGroups: RigEulerGroups;
-}[] = [
-  {
-    id: 'neutral',
-    label: 'Neutral',
-    eulerGroups: DEFAULT_EULER_GROUPS,
-  },
-  {
-    id: 'hero',
-    label: 'Hero Turn',
-    eulerGroups: {
-      headNeck: { pitch: -4, yaw: 14, roll: 5 },
-      torsoPelvis: { pitch: 4, yaw: 12, roll: -3 },
-      arms: { pitch: 10, yaw: 6, roll: 8 },
-      legs: { pitch: 0, yaw: 6, roll: 0 },
-    },
-  },
-  {
-    id: 'cozy',
-    label: 'Cozy Tilt',
-    eulerGroups: {
-      headNeck: { pitch: 6, yaw: -8, roll: -10 },
-      torsoPelvis: { pitch: 5, yaw: -5, roll: -4 },
-      arms: { pitch: 16, yaw: 0, roll: -6 },
-      legs: { pitch: 0, yaw: 0, roll: 0 },
-    },
-  },
-  {
-    id: 'peek',
-    label: 'Peek Back',
-    eulerGroups: {
-      headNeck: { pitch: -6, yaw: -22, roll: 6 },
-      torsoPelvis: { pitch: -4, yaw: -14, roll: 4 },
-      arms: { pitch: -8, yaw: -10, roll: 6 },
-      legs: { pitch: 0, yaw: -8, roll: 0 },
-    },
-  },
-];
-
 export const InspectorPanel = React.memo(function InspectorPanel({
   workspace,
-  characterSkinState,
-  onUpdateSkinRoot,
-  castPreset,
-  onSelectCastBase,
-  rigParams,
-  onUpdateRigParams,
-  postureParams,
-  onUpdatePostureParams,
-  layerOffsets,
-  onUpdateLayerOffsets,
+  finish,
+  onSelectFinish,
+  proportions,
+  onUpdateProportions,
+  pose,
+  onUpdatePose,
+  physics,
+  onUpdatePhysics,
+  animPreset,
+  onSelectAnimPreset,
   onResetProportions,
-  onResetOrientation,
-  onResetManualPose,
-  manualJointCount,
+  onResetPose,
   onTriggerPhysicsImpulse,
   capturedKeyframes,
   onCaptureKeyframe,
@@ -119,24 +71,23 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 }: InspectorPanelProps) {
   const [poseSubTab, setPoseSubTab] = useState<PoseSubTab>('ANGLES');
   const [newPoseName, setNewPoseName] = useState('');
-  const [openSculptGroups, setOpenSculptGroups] = useState<Record<string, boolean>>({
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     head: true,
-    torso: true,
-    limbs: true,
+    capsule: true,
+    nubs: true,
   });
 
-  const toggleSculptGroup = (key: string) => {
-    setOpenSculptGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   if (workspace === 'SCULPT') {
     return (
       <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-        {/* Header */}
         <div className="shrink-0 px-4 py-3 border-b border-white/[0.07] flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xs font-semibold text-[#F7F1E5]">Body &amp; Proportions</h2>
-            <p className="text-[11px] text-[#F7F1E5]/50">2.1H ultra-chibi rig sculptor</p>
+            <h2 className="text-xs font-semibold text-[#F7F1E5]">Capsule Proportions</h2>
+            <p className="text-[11px] text-[#F7F1E5]/50">Style 4 felted wool sculptor</p>
           </div>
           <button
             type="button"
@@ -149,26 +100,26 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
-          {/* Base Mannequin Finish */}
+          {/* Mannequin Finish */}
           <section className="space-y-2">
             <div className="text-[11px] font-medium text-[#F7F1E5]/55">Mannequin Finish</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                onClick={() => onSelectCastBase('STANDARD_21H')}
-                className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                  castPreset === 'STANDARD_21H'
+                onClick={() => onSelectFinish('FELTED_WOOL')}
+                className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                  finish === 'FELTED_WOOL'
                     ? 'bg-[#1D2E30] border-[#52B3A6]/70 text-[#F7F1E5]'
                     : 'bg-[#0E1617]/75 border-white/[0.07] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
                 }`}
               >
-                Ivory Clay
+                Felted Wool
               </button>
               <button
                 type="button"
-                onClick={() => onSelectCastBase('GREYSCALE_MANNEQUIN')}
-                className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                  castPreset === 'GREYSCALE_MANNEQUIN'
+                onClick={() => onSelectFinish('GREYSCALE_STUDY')}
+                className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                  finish === 'GREYSCALE_STUDY'
                     ? 'bg-[#1D2E30] border-[#52B3A6]/70 text-[#F7F1E5]'
                     : 'bg-[#0E1617]/75 border-white/[0.07] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
                 }`}
@@ -182,199 +133,160 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           <section className="pt-4 border-t border-white/[0.07] space-y-3">
             <button
               type="button"
-              onClick={() => toggleSculptGroup('head')}
+              onClick={() => toggleGroup('head')}
               className="w-full flex items-center justify-between text-xs font-semibold text-[#F7F1E5]/85"
             >
-              <span>Head &amp; Cheeks</span>
-              {openSculptGroups.head ? (
+              <span>Head &amp; Face</span>
+              {openGroups.head ? (
                 <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
               ) : (
                 <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
               )}
             </button>
-            {openSculptGroups.head && (
+            {openGroups.head && (
               <div className="space-y-3 pt-1">
                 <StudioSlider
                   label="Head Scale"
-                  value={characterSkinState.headScale}
-                  defaultValue={1.0}
+                  value={proportions.headScale}
+                  defaultValue={DEFAULT_PROPORTIONS.headScale}
                   min={0.85}
                   max={1.15}
                   step={0.01}
                   formatValue={(v) => `${v.toFixed(2)}x`}
-                  onChange={(v) => onUpdateSkinRoot({ headScale: v })}
+                  onChange={(v) => onUpdateProportions({ headScale: v })}
                 />
                 <StudioSlider
                   label="Cheek Plushness"
-                  value={characterSkinState.cheekPlushness}
-                  defaultValue={0.55}
+                  value={proportions.cheekPlushness}
+                  defaultValue={DEFAULT_PROPORTIONS.cheekPlushness}
                   min={0}
                   max={1}
                   step={0.02}
                   formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateSkinRoot({ cheekPlushness: v })}
+                  onChange={(v) => onUpdateProportions({ cheekPlushness: v })}
                   tone="warm"
                 />
                 <StudioSlider
                   label="Neck Sink"
-                  value={rigParams.neckSink}
-                  defaultValue={DEFAULT_RIG_PARAMS.neckSink}
+                  value={proportions.neckSink}
+                  defaultValue={DEFAULT_PROPORTIONS.neckSink}
                   min={-4}
                   max={4}
                   step={0.5}
                   formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
-                  onChange={(v) => onUpdateRigParams({ neckSink: v })}
-                />
-              </div>
-            )}
-          </section>
-
-          {/* Group 2: Torso & Silhouette */}
-          <section className="pt-4 border-t border-white/[0.07] space-y-3">
-            <button
-              type="button"
-              onClick={() => toggleSculptGroup('torso')}
-              className="w-full flex items-center justify-between text-xs font-semibold text-[#F7F1E5]/85"
-            >
-              <span>Torso &amp; Silhouette</span>
-              {openSculptGroups.torso ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
-              )}
-            </button>
-            {openSculptGroups.torso && (
-              <div className="space-y-3 pt-1">
-                <StudioSlider
-                  label="Shoulder Width"
-                  value={rigParams.shoulderWidth}
-                  defaultValue={DEFAULT_RIG_PARAMS.shoulderWidth}
-                  min={0.8}
-                  max={1.25}
-                  step={0.01}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ shoulderWidth: v })}
+                  onChange={(v) => onUpdateProportions({ neckSink: v })}
                 />
                 <StudioSlider
-                  label="Torso Taper"
-                  value={rigParams.torsoTaper}
-                  defaultValue={DEFAULT_RIG_PARAMS.torsoTaper}
-                  min={-0.25}
-                  max={0.35}
-                  step={0.01}
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ torsoTaper: v })}
-                />
-                <StudioSlider
-                  label="Torso Height"
-                  value={rigParams.heightRatio}
-                  defaultValue={DEFAULT_RIG_PARAMS.heightRatio}
-                  min={0.85}
-                  max={1.18}
-                  step={0.01}
-                  formatValue={(v) => `${v.toFixed(2)}x`}
-                  onChange={(v) => onUpdateRigParams({ heightRatio: v })}
-                />
-                <StudioSlider
-                  label="Pelvis Width"
-                  value={rigParams.pelvisWidth}
-                  defaultValue={DEFAULT_RIG_PARAMS.pelvisWidth}
-                  min={0.82}
-                  max={1.26}
-                  step={0.01}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ pelvisWidth: v })}
-                />
-                <StudioSlider
-                  label="Torso Belly Depth"
-                  value={rigParams.torsoBellyDepth}
-                  defaultValue={DEFAULT_RIG_PARAMS.torsoBellyDepth}
+                  label="Face Parallax Depth"
+                  value={proportions.faceParallax}
+                  defaultValue={DEFAULT_PROPORTIONS.faceParallax}
                   min={0}
-                  max={1}
-                  step={0.01}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ torsoBellyDepth: v })}
+                  max={2.0}
+                  step={0.05}
+                  formatValue={(v) => `${v.toFixed(2)}x`}
+                  onChange={(v) => onUpdateProportions({ faceParallax: v })}
                   tone="warm"
                 />
               </div>
             )}
           </section>
 
-          {/* Group 3: Limbs & Stance */}
+          {/* Group 2: Capsule Body */}
           <section className="pt-4 border-t border-white/[0.07] space-y-3">
             <button
               type="button"
-              onClick={() => toggleSculptGroup('limbs')}
+              onClick={() => toggleGroup('capsule')}
               className="w-full flex items-center justify-between text-xs font-semibold text-[#F7F1E5]/85"
             >
-              <span>Limbs &amp; Stance</span>
-              {openSculptGroups.limbs ? (
+              <span>Capsule Body</span>
+              {openGroups.capsule ? (
                 <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
               ) : (
                 <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
               )}
             </button>
-            {openSculptGroups.limbs && (
+            {openGroups.capsule && (
               <div className="space-y-3 pt-1">
                 <StudioSlider
-                  label="Arm Length"
-                  value={rigParams.armLength}
-                  defaultValue={DEFAULT_RIG_PARAMS.armLength}
+                  label="Capsule Height"
+                  value={proportions.capsuleHeight}
+                  defaultValue={DEFAULT_PROPORTIONS.capsuleHeight}
+                  min={1.15}
+                  max={1.45}
+                  step={0.01}
+                  formatValue={(v) => `${v.toFixed(2)}H`}
+                  onChange={(v) => onUpdateProportions({ capsuleHeight: v })}
+                />
+                <StudioSlider
+                  label="Capsule Width / Girth"
+                  value={proportions.capsuleWidth}
+                  defaultValue={DEFAULT_PROPORTIONS.capsuleWidth}
+                  min={0.82}
+                  max={1.24}
+                  step={0.01}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => onUpdateProportions({ capsuleWidth: v })}
+                  tone="warm"
+                />
+              </div>
+            )}
+          </section>
+
+          {/* Group 3: Base & Nubs */}
+          <section className="pt-4 border-t border-white/[0.07] space-y-3">
+            <button
+              type="button"
+              onClick={() => toggleGroup('nubs')}
+              className="w-full flex items-center justify-between text-xs font-semibold text-[#F7F1E5]/85"
+            >
+              <span>Base &amp; Nubs</span>
+              {openGroups.nubs ? (
+                <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
+              )}
+            </button>
+            {openGroups.nubs && (
+              <div className="space-y-3 pt-1">
+                <StudioSlider
+                  label="Nub Arm Length"
+                  value={proportions.nubArmLength}
+                  defaultValue={DEFAULT_PROPORTIONS.nubArmLength}
                   min={0.75}
                   max={1.3}
                   step={0.01}
                   formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ armLength: v })}
-                />
-                <StudioSlider
-                  label="Leg Length (Floor Lock)"
-                  value={rigParams.legLength}
-                  defaultValue={DEFAULT_RIG_PARAMS.legLength}
-                  min={0.75}
-                  max={1.3}
-                  step={0.01}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ legLength: v })}
-                />
-                <StudioSlider
-                  label="Limb Thickness"
-                  value={rigParams.limbThickness}
-                  defaultValue={DEFAULT_RIG_PARAMS.limbThickness}
-                  min={0.85}
-                  max={1.2}
-                  step={0.01}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => onUpdateRigParams({ limbThickness: v })}
+                  onChange={(v) => onUpdateProportions({ nubArmLength: v })}
                 />
                 <StudioSlider
                   label="Arm Rest Splay"
-                  value={rigParams.armRestSplay}
-                  defaultValue={DEFAULT_RIG_PARAMS.armRestSplay}
+                  value={proportions.armRestSplay}
+                  defaultValue={DEFAULT_PROPORTIONS.armRestSplay}
                   min={-14}
                   max={26}
                   step={0.5}
                   formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
-                  onChange={(v) => onUpdateRigParams({ armRestSplay: v })}
+                  onChange={(v) => onUpdateProportions({ armRestSplay: v })}
                 />
                 <StudioSlider
-                  label="Elbow Bend Bias"
-                  value={rigParams.elbowBendBias}
-                  defaultValue={DEFAULT_RIG_PARAMS.elbowBendBias}
-                  min={-28}
-                  max={12}
-                  step={0.5}
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
-                  onChange={(v) => onUpdateRigParams({ elbowBendBias: v })}
+                  label="Stub Feet Scale"
+                  value={proportions.stubFeetScale}
+                  defaultValue={DEFAULT_PROPORTIONS.stubFeetScale}
+                  min={0.75}
+                  max={1.3}
+                  step={0.01}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => onUpdateProportions({ stubFeetScale: v })}
                 />
                 <StudioSlider
-                  label="Foot Toe-Out"
-                  value={rigParams.footToeOut}
-                  defaultValue={DEFAULT_RIG_PARAMS.footToeOut}
-                  min={0}
-                  max={26}
-                  step={0.5}
-                  formatValue={(v) => `${v.toFixed(1)}°`}
-                  onChange={(v) => onUpdateRigParams({ footToeOut: v })}
+                  label="Stance Width"
+                  value={proportions.stanceWidth}
+                  defaultValue={DEFAULT_PROPORTIONS.stanceWidth}
+                  min={0.75}
+                  max={1.3}
+                  step={0.01}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => onUpdateProportions({ stanceWidth: v })}
                 />
               </div>
             )}
@@ -384,108 +296,9 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     );
   }
 
-  // =========================================================================
-  // POSE & 2.5D WORKSPACE (Sub-tabbed: 2.5D Angles | Saved Poses | Physics)
-  // =========================================================================
-  const eulerGroups = getEffectiveEulerGroups(postureParams);
-
-  const updateEulerGroup = (
-    groupKey: keyof RigEulerGroups,
-    axis: keyof EulerAngles,
-    value: number
-  ) => {
-    const nextGroup: EulerAngles = {
-      ...eulerGroups[groupKey],
-      [axis]: value,
-    };
-    const nextGroups: RigEulerGroups = {
-      ...eulerGroups,
-      [groupKey]: nextGroup,
-    };
-    const patch: Partial<PostureRigConfig> = { eulerGroups: nextGroups };
-    if (groupKey === 'headNeck') {
-      patch.headPitch = nextGroup.pitch;
-      patch.headYaw = nextGroup.yaw;
-      patch.headRoll = nextGroup.roll;
-    } else if (groupKey === 'torsoPelvis') {
-      patch.bodyPitch = nextGroup.pitch;
-      patch.bodyYaw = nextGroup.yaw;
-      patch.bodyRoll = nextGroup.roll;
-    }
-    onUpdatePostureParams(patch);
-  };
-
-  const applyEulerPreset = (groups: RigEulerGroups) => {
-    onUpdatePostureParams({
-      eulerGroups: groups,
-      headPitch: groups.headNeck.pitch,
-      headYaw: groups.headNeck.yaw,
-      headRoll: groups.headNeck.roll,
-      bodyPitch: groups.torsoPelvis.pitch,
-      bodyYaw: groups.torsoPelvis.yaw,
-      bodyRoll: groups.torsoPelvis.roll,
-    });
-  };
-
-  const zeroEulerGroup = (groupKey: keyof RigEulerGroups) => {
-    const zeroed: EulerAngles = { ...DEFAULT_EULER_GROUPS[groupKey] };
-    const nextGroups: RigEulerGroups = {
-      ...eulerGroups,
-      [groupKey]: zeroed,
-    };
-    const patch: Partial<PostureRigConfig> = { eulerGroups: nextGroups };
-    if (groupKey === 'headNeck') {
-      patch.headPitch = 0;
-      patch.headYaw = 0;
-      patch.headRoll = 0;
-    } else if (groupKey === 'torsoPelvis') {
-      patch.bodyPitch = 0;
-      patch.bodyYaw = 0;
-      patch.bodyRoll = 0;
-    }
-    onUpdatePostureParams(patch);
-  };
-
-  const EULER_GROUP_SPECS: {
-    key: keyof RigEulerGroups;
-    title: string;
-    subtitle: string;
-    tone: 'teal' | 'warm';
-    limits: { pitch: number; yaw: number; roll: number };
-  }[] = [
-    {
-      key: 'headNeck',
-      title: 'Head & Neck',
-      subtitle: 'Skull & collar pivot',
-      tone: 'teal',
-      limits: { pitch: 35, yaw: 45, roll: 30 },
-    },
-    {
-      key: 'torsoPelvis',
-      title: 'Torso & Pelvis',
-      subtitle: '3/4 centerline & depth',
-      tone: 'warm',
-      limits: { pitch: 30, yaw: 45, roll: 30 },
-    },
-    {
-      key: 'arms',
-      title: 'Both Arms (Synced)',
-      subtitle: 'Shoulders to mittens',
-      tone: 'teal',
-      limits: { pitch: 75, yaw: 45, roll: 65 },
-    },
-    {
-      key: 'legs',
-      title: 'Both Legs (Synced)',
-      subtitle: 'Hips to clogs',
-      tone: 'warm',
-      limits: { pitch: 60, yaw: 45, roll: 35 },
-    },
-  ];
-
+  // POSE & 2.5D WORKSPACE
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-      {/* Sub-tab header */}
       <div className="shrink-0 p-3 border-b border-white/[0.07]">
         <div
           role="tablist"
@@ -521,16 +334,15 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         </div>
       </div>
 
-      {/* SUB-TAB 1: 2.5D EULER ANGLES */}
+      {/* SUB-TAB 1: SIMPLIFIED CAPSULE 2.5D ANGLES */}
       {poseSubTab === 'ANGLES' && (
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-4">
-          {/* Quick Mood Presets */}
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[#F7F1E5]/55">Quick 2.5D Poses</span>
+              <span className="text-[11px] font-medium text-[#F7F1E5]/55">Quick Poses</span>
               <button
                 type="button"
-                onClick={onResetOrientation}
+                onClick={onResetPose}
                 className="flex items-center gap-1 text-[11px] font-medium text-[#7DD4C8] hover:underline"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -538,115 +350,179 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               </button>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
-              {QUICK_POSE_MOODS.map((mood) => (
+              {QUICK_POSE_PRESETS.map((preset) => (
                 <button
-                  key={mood.id}
+                  key={preset.id}
                   type="button"
-                  onClick={() => applyEulerPreset(mood.eulerGroups)}
+                  onClick={() => onUpdatePose(preset.pose)}
                   className="py-1.5 px-1.5 rounded-md bg-[#0E1617]/80 hover:bg-[#1D2E30] border border-white/[0.07] text-[11px] font-medium text-[#F7F1E5]/80 hover:text-[#F7F1E5] transition-colors whitespace-nowrap truncate"
                 >
-                  {mood.label}
+                  {preset.label}
                 </button>
               ))}
             </div>
           </section>
 
-          {/* 4 Euler Control Groups */}
-          <section className="space-y-2.5">
-            {EULER_GROUP_SPECS.map((group) => {
-              const angles = eulerGroups[group.key];
-              const isGroupModified =
-                Math.abs(angles.pitch) > 0.1 ||
-                Math.abs(angles.yaw) > 0.1 ||
-                Math.abs(angles.roll) > 0.1;
+          {/* Head & Face Look-At + Subtle Tilt */}
+          <section className="p-3 rounded-lg bg-[#0E1617]/70 border border-white/[0.07] space-y-2.5">
+            <div>
+              <div className="text-xs font-semibold text-[#F7F1E5]">Head &amp; Face</div>
+              <div className="text-[10.5px] text-[#F7F1E5]/45">
+                Look-At parallax swivel (±20%) &amp; tilt
+              </div>
+            </div>
+            <StudioSlider
+              label="Look-At X"
+              value={pose.headLookX}
+              defaultValue={DEFAULT_POSE.headLookX}
+              min={-1}
+              max={1}
+              step={0.05}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 20)}%`}
+              onChange={(v) => onUpdatePose({ headLookX: v })}
+              compact
+            />
+            <StudioSlider
+              label="Look-At Y"
+              value={pose.headLookY}
+              defaultValue={DEFAULT_POSE.headLookY}
+              min={-1}
+              max={1}
+              step={0.05}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v * 20)}%`}
+              onChange={(v) => onUpdatePose({ headLookY: v })}
+              compact
+            />
+            <StudioSlider
+              label="Head Tilt"
+              value={pose.headTilt}
+              defaultValue={DEFAULT_POSE.headTilt}
+              min={-18}
+              max={18}
+              step={0.5}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
+              onChange={(v) => onUpdatePose({ headTilt: v })}
+              compact
+            />
+          </section>
 
-              return (
-                <div
-                  key={group.key}
-                  className="p-3 rounded-lg bg-[#0E1617]/70 border border-white/[0.07] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#F7F1E5] truncate">
-                        {group.title}
-                      </div>
-                      <div className="text-[10.5px] text-[#F7F1E5]/45 truncate">
-                        {group.subtitle}
-                      </div>
-                    </div>
-                    {isGroupModified && (
-                      <button
-                        type="button"
-                        onClick={() => zeroEulerGroup(group.key)}
-                        className="text-[11px] font-medium text-[#7DD4C8] hover:underline shrink-0"
-                      >
-                        Zero
-                      </button>
-                    )}
-                  </div>
+          {/* Torso / Capsule Body */}
+          <section className="p-3 rounded-lg bg-[#0E1617]/70 border border-white/[0.07] space-y-2.5">
+            <div>
+              <div className="text-xs font-semibold text-[#F7F1E5]">Capsule Body</div>
+              <div className="text-[10.5px] text-[#F7F1E5]/45">Waddle roll Z &amp; lean pitch X</div>
+            </div>
+            <StudioSlider
+              label="Waddle Roll (Z)"
+              value={pose.bodyRoll}
+              defaultValue={DEFAULT_POSE.bodyRoll}
+              min={-18}
+              max={18}
+              step={0.5}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
+              onChange={(v) => onUpdatePose({ bodyRoll: v })}
+              tone="warm"
+              compact
+            />
+            <StudioSlider
+              label="Lean Pitch (X)"
+              value={pose.bodyPitch}
+              defaultValue={DEFAULT_POSE.bodyPitch}
+              min={-18}
+              max={18}
+              step={0.5}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
+              onChange={(v) => onUpdatePose({ bodyPitch: v })}
+              tone="warm"
+              compact
+            />
+          </section>
 
-                  {(
-                    [
-                      { axis: 'pitch' as const, label: 'Pitch (X)', limit: group.limits.pitch },
-                      { axis: 'yaw' as const, label: 'Yaw (Y)', limit: group.limits.yaw },
-                      { axis: 'roll' as const, label: 'Roll (Z)', limit: group.limits.roll },
-                    ] as const
-                  ).map(({ axis, label, limit }) => (
-                    <StudioSlider
-                      key={axis}
-                      label={label}
-                      ariaLabel={`${group.title} ${label}`}
-                      value={angles[axis]}
-                      defaultValue={0}
-                      min={-limit}
-                      max={limit}
-                      step={0.5}
-                      formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
-                      onChange={(v) => updateEulerGroup(group.key, axis, v)}
-                      tone={group.tone}
-                      compact
-                    />
-                  ))}
-                </div>
-              );
-            })}
+          {/* Both Arms (Synced) */}
+          <section className="p-3 rounded-lg bg-[#0E1617]/70 border border-white/[0.07] space-y-2.5">
+            <div>
+              <div className="text-xs font-semibold text-[#F7F1E5]">Both Arms (Synced)</div>
+              <div className="text-[10.5px] text-[#F7F1E5]/45">
+                Felted nub swing &amp; carry reach
+              </div>
+            </div>
+            <StudioSlider
+              label="Arm Swing"
+              value={pose.armSwing}
+              defaultValue={DEFAULT_POSE.armSwing}
+              min={-45}
+              max={45}
+              step={1}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
+              onChange={(v) => onUpdatePose({ armSwing: v })}
+              compact
+            />
+            <StudioSlider
+              label="Arm Reach / Carry"
+              value={pose.armReach}
+              defaultValue={DEFAULT_POSE.armReach}
+              min={-25}
+              max={55}
+              step={1}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
+              onChange={(v) => onUpdatePose({ armReach: v })}
+              compact
+            />
           </section>
 
           <section className="pt-3 border-t border-white/[0.07]">
             <StudioSlider
               label="Face Parallax Depth"
-              value={postureParams.faceParallax}
-              defaultValue={DEFAULT_POSTURE_PARAMS.faceParallax}
+              value={proportions.faceParallax}
+              defaultValue={DEFAULT_PROPORTIONS.faceParallax}
               min={0}
               max={2.0}
               step={0.05}
               formatValue={(v) => `${v.toFixed(2)}x`}
-              onChange={(v) => onUpdatePostureParams({ faceParallax: v })}
+              onChange={(v) => onUpdateProportions({ faceParallax: v })}
               tone="warm"
             />
           </section>
         </div>
       )}
 
-      {/* SUB-TAB 2: SAVED POSES & DIRECT IK/FK */}
+      {/* SUB-TAB 2: MAIN-GAME SIMULATION POSES & SAVED KEYFRAMES */}
       {poseSubTab === 'POSES' && (
-        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
           <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-[#F7F1E5]">Save Current Pose</h2>
-              {manualJointCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onResetManualPose}
-                  className="text-[11px] font-medium text-[#F29A7C] hover:underline whitespace-nowrap"
-                >
-                  Clear {manualJointCount} Joint{manualJointCount === 1 ? '' : 's'}
-                </button>
-              )}
+            <div>
+              <h2 className="text-xs font-semibold text-[#F7F1E5]">Simulation Pose Previews</h2>
+              <p className="text-[11px] text-[#F7F1E5]/50">
+                Main-game café action states for live sign-off
+              </p>
             </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {SIMULATION_ANIM_PRESETS.map((item) => {
+                const active = animPreset === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.desc}
+                    onClick={() => onSelectAnimPreset(item.id)}
+                    className={`last:odd:col-span-2 px-3 py-2 rounded-lg border text-xs font-medium text-left transition-colors ${
+                      active
+                        ? 'bg-[#D4603A]/20 border-[#D4603A]/80 text-[#F7F1E5]'
+                        : 'bg-[#0E1617]/75 border-white/[0.07] text-[#F7F1E5]/75 hover:bg-[#192627] hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    {item.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="space-y-2.5 pt-4 border-t border-white/[0.07]">
+            <h2 className="text-xs font-semibold text-[#F7F1E5]">Save Current Pose</h2>
             <p className="text-xs text-[#F7F1E5]/55 leading-relaxed">
-              Drag any orange or cyan joint directly on the puppet stage (wrists and ankles use
-              2-bone IK), then capture the pose to recall it anytime.
+              Toggle Skeleton to drag Head Look-At, Body Roll, or Hand Sockets directly on stage,
+              then capture poses to recall anytime.
             </p>
             <form
               onSubmit={(e) => {
@@ -682,10 +558,10 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             </div>
 
             {capturedKeyframes.length === 0 ? (
-              <div className="p-5 rounded-lg bg-[#0E1617]/60 border border-white/[0.07] text-center space-y-1">
+              <div className="p-4 rounded-lg bg-[#0E1617]/60 border border-white/[0.07] text-center space-y-1">
                 <div className="text-xs font-medium text-[#F7F1E5]/75">No saved poses yet</div>
                 <div className="text-[11px] text-[#F7F1E5]/45">
-                  Drag joints or tweak 2.5D angles and click Capture.
+                  Tweak angles or drag skeleton nodes and click Capture.
                 </div>
               </div>
             ) : (
@@ -702,7 +578,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     >
                       <div className="text-xs font-medium text-[#F7F1E5] truncate">{kf.name}</div>
                       <div className="font-mono text-[10px] tabular-nums text-[#F7F1E5]/45">
-                        {kf.capturedAt} · {Object.keys(kf.manualBoneAngles).length} joints
+                        {kf.capturedAt} · {kf.animPreset}
                       </div>
                     </button>
                     <button
@@ -721,7 +597,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         </div>
       )}
 
-      {/* SUB-TAB 3: SPRING PHYSICS & PROP SOCKET */}
+      {/* SUB-TAB 3: SECONDARY MOTION, LOCOMOTION & PROP SOCKETS */}
       {poseSubTab === 'PHYSICS' && (
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
           <section className="space-y-3">
@@ -739,44 +615,66 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 
             <div className="space-y-3">
               <StudioSlider
+                label="Waddle Tilt"
+                value={physics.waddleTilt}
+                defaultValue={DEFAULT_PHYSICS.waddleTilt}
+                min={0}
+                max={2.0}
+                step={0.05}
+                formatValue={(v) => `${Math.round(v * 12)}°`}
+                onChange={(v) => onUpdatePhysics({ waddleTilt: v })}
+                tone="warm"
+              />
+              <StudioSlider
+                label="Hop Bounce"
+                value={physics.hopBounce}
+                defaultValue={DEFAULT_PHYSICS.hopBounce}
+                min={0}
+                max={2.0}
+                step={0.05}
+                formatValue={(v) => `${v.toFixed(2)}x`}
+                onChange={(v) => onUpdatePhysics({ hopBounce: v })}
+                tone="warm"
+              />
+              <StudioSlider
                 label="Hair Bounce"
-                value={layerOffsets.hairBounce}
-                defaultValue={DEFAULT_LAYER_OFFSETS.hairBounce}
+                value={physics.hairBounce}
+                defaultValue={DEFAULT_PHYSICS.hairBounce}
                 min={0}
                 max={2.2}
                 step={0.05}
                 formatValue={(v) => `${v.toFixed(2)}x`}
-                onChange={(v) => onUpdateLayerOffsets({ hairBounce: v })}
+                onChange={(v) => onUpdatePhysics({ hairBounce: v })}
               />
               <StudioSlider
                 label="Apron Sway"
-                value={layerOffsets.apronSway}
-                defaultValue={DEFAULT_LAYER_OFFSETS.apronSway}
+                value={physics.apronSway}
+                defaultValue={DEFAULT_PHYSICS.apronSway}
                 min={0}
                 max={2.2}
                 step={0.05}
                 formatValue={(v) => `${v.toFixed(2)}x`}
-                onChange={(v) => onUpdateLayerOffsets({ apronSway: v })}
+                onChange={(v) => onUpdatePhysics({ apronSway: v })}
               />
               <StudioSlider
                 label="Spring Stiffness"
-                value={layerOffsets.springStiffness}
-                defaultValue={DEFAULT_LAYER_OFFSETS.springStiffness}
+                value={physics.springStiffness}
+                defaultValue={DEFAULT_PHYSICS.springStiffness}
                 min={35}
                 max={160}
                 step={1}
                 formatValue={(v) => `${Math.round(v)}`}
-                onChange={(v) => onUpdateLayerOffsets({ springStiffness: v })}
+                onChange={(v) => onUpdatePhysics({ springStiffness: v })}
               />
               <StudioSlider
                 label="Spring Damping"
-                value={layerOffsets.springDamping}
-                defaultValue={DEFAULT_LAYER_OFFSETS.springDamping}
+                value={physics.springDamping}
+                defaultValue={DEFAULT_PHYSICS.springDamping}
                 min={3}
                 max={18}
                 step={0.2}
                 formatValue={(v) => `${v.toFixed(1)}`}
-                onChange={(v) => onUpdateLayerOffsets({ springDamping: v })}
+                onChange={(v) => onUpdatePhysics({ springDamping: v })}
               />
             </div>
           </section>
@@ -785,32 +683,32 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             <h2 className="text-xs font-semibold text-[#F7F1E5]">Held Prop Socket</h2>
             <StudioSlider
               label="Prop Offset X"
-              value={layerOffsets.propSocketX}
-              defaultValue={DEFAULT_LAYER_OFFSETS.propSocketX}
+              value={physics.propSocketX}
+              defaultValue={DEFAULT_PHYSICS.propSocketX}
               min={-16}
               max={16}
               step={0.5}
               formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
-              onChange={(v) => onUpdateLayerOffsets({ propSocketX: v })}
+              onChange={(v) => onUpdatePhysics({ propSocketX: v })}
               tone="warm"
             />
             <StudioSlider
               label="Prop Offset Y"
-              value={layerOffsets.propSocketY}
-              defaultValue={DEFAULT_LAYER_OFFSETS.propSocketY}
+              value={physics.propSocketY}
+              defaultValue={DEFAULT_PHYSICS.propSocketY}
               min={-16}
               max={16}
               step={0.5}
               formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
-              onChange={(v) => onUpdateLayerOffsets({ propSocketY: v })}
+              onChange={(v) => onUpdatePhysics({ propSocketY: v })}
               tone="warm"
             />
             <label className="flex items-center justify-between pt-1 text-xs cursor-pointer">
               <span className="text-[#F7F1E5]/85">Auto-Level Held Prop</span>
               <input
                 type="checkbox"
-                checked={layerOffsets.propAutoLevel}
-                onChange={(e) => onUpdateLayerOffsets({ propAutoLevel: e.target.checked })}
+                checked={physics.propAutoLevel}
+                onChange={(e) => onUpdatePhysics({ propAutoLevel: e.target.checked })}
                 className="w-4 h-4 accent-[#52B3A6] rounded"
               />
             </label>

@@ -21,53 +21,52 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { clamp, solveCapsuleDepthOrder } from './studio/capsuleEngine';
 import {
-  BLANK_SLOTS,
-  DEFAULT_CHARACTER_SKIN_STATE,
-  DEFAULT_LAYER_OFFSETS,
-  DEFAULT_POSTURE_PARAMS,
-  DEFAULT_RIG_PARAMS,
+  CAST_PRESETS,
+  DEFAULT_PHYSICS,
+  DEFAULT_POSE,
+  DEFAULT_PRESET,
+  DEFAULT_PROPORTIONS,
   DIRECTION_META,
   LAYER_MANIFEST,
-  LIMB_SYMMETRY_PAIRS,
+  RIG_VERSION,
+  SIMULATION_ANIM_PRESETS,
+  UNCLAD_WARDROBE,
 } from './studio/constants';
 import {
-  buildRigPayload,
+  buildCapsuleRigPresetPayload,
   buildTypeScriptBundle,
+  parseCapsuleRigPresetJson,
   triggerFileDownload,
 } from './studio/exporters';
 import { ExportModal } from './studio/ExportModal';
 import { InspectorPanel } from './studio/InspectorPanel';
-import { clamp, solveDynamicDepthOrder } from './studio/kinematics';
 import { LayersPanel } from './studio/LayersPanel';
 import { PuppetViewport } from './studio/PuppetViewport';
 import { loadStudioData, saveStudioData } from './studio/storage';
 import type {
   ActiveViewFilter,
   AnimPresetId,
-  BoneId,
-  BoneSlotId,
+  CapsuleLayerId,
+  CapsulePhysicsConfig,
+  CapsulePoseConfig,
+  CapsuleProportionsConfig,
+  CapsuleRigPreset,
+  CapsuleWardrobeConfig,
   CapturedPoseKeyframe,
-  CastPresetId,
-  CharacterSkinSlotConfig,
-  CharacterSkinState,
   Direction4,
   DragFeedbackInfo,
-  LayerOffsetsConfig,
-  LayerTierId,
-  ParametricRigConfig,
-  PostureRigConfig,
-  QuickCafeCastPreset,
-  RenderSlotId,
-  StudioMode,
+  LayerGroupId,
+  MannequinFinishId,
   StudioUndoSnapshot,
+  WardrobeSlotId,
 } from './studio/types';
 import { WardrobePanel } from './studio/WardrobePanel';
 
 type WorkspaceSection = 'WARDROBE' | 'SCULPT' | 'POSE' | 'LAYERS';
 type MobileSection = 'STAGE' | WorkspaceSection;
 
-const ANIM_PRESETS: AnimPresetId[] = ['Idle', 'Walk', 'Sit', 'Wave', 'Sip'];
 const TIMELINE_LOOP_SEC = 4.0;
 
 const WORKSPACE_TABS: { id: WorkspaceSection; label: string }[] = [
@@ -77,82 +76,114 @@ const WORKSPACE_TABS: { id: WorkspaceSection; label: string }[] = [
   { id: 'LAYERS', label: 'Layers' },
 ];
 
+function isPoseModified(pose: CapsulePoseConfig): boolean {
+  return (
+    Math.abs(pose.headLookX - DEFAULT_POSE.headLookX) > 0.01 ||
+    Math.abs(pose.headLookY - DEFAULT_POSE.headLookY) > 0.01 ||
+    Math.abs(pose.headTilt - DEFAULT_POSE.headTilt) > 0.1 ||
+    Math.abs(pose.bodyRoll - DEFAULT_POSE.bodyRoll) > 0.1 ||
+    Math.abs(pose.bodyPitch - DEFAULT_POSE.bodyPitch) > 0.1 ||
+    Math.abs(pose.armSwing - DEFAULT_POSE.armSwing) > 0.1 ||
+    Math.abs(pose.armReach - DEFAULT_POSE.armReach) > 0.1
+  );
+}
+
 export default function App() {
   const initialData = useMemo(() => loadStudioData(), []);
 
-  // Unified workspace navigation
+  // Workspace navigation & view state
   const [workspace, setWorkspace] = useState<WorkspaceSection>('WARDROBE');
   const [mobileSection, setMobileSection] = useState<MobileSection>('STAGE');
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<ActiveViewFilter>('ALL');
 
-  // Viewport overlays
+  // Stage overlays (Sticker border toggle OFF by default per Style 4 spec)
   const [showRig, setShowRig] = useState<boolean>(false);
   const [showGhosts, setShowGhosts] = useState<boolean>(false);
   const [debugDepth, setDebugDepth] = useState<boolean>(false);
-  const [useStickerFilter, setUseStickerFilter] = useState<boolean>(true);
+  const [useStickerFilter, setUseStickerFilter] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1.0);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
 
-  // Character, Rig, Posture & Physics state (hydrated from localStorage)
-  const [castPreset, setCastPreset] = useState<CastPresetId>(
-    initialData?.castPreset ?? 'STANDARD_21H'
+  // Style 4 Felted Wool Capsule rig state
+  const [activePresetId, setActivePresetId] = useState<string | null>(
+    initialData ? null : DEFAULT_PRESET.id
   );
-  const [selectedSlotId, setSelectedSlotId] = useState<BoneSlotId>('slot_top_garment');
-  const [characterSkinState, setCharacterSkinState] = useState<CharacterSkinState>(
-    initialData?.characterSkinState ?? DEFAULT_CHARACTER_SKIN_STATE
+  const [selectedSlotId, setSelectedSlotId] = useState<WardrobeSlotId>('apron');
+  const [finish, setFinish] = useState<MannequinFinishId>(
+    initialData?.finish ?? DEFAULT_PRESET.finish
   );
-  const [rigParams, setRigParams] = useState<ParametricRigConfig>(
-    initialData?.rigParams ?? DEFAULT_RIG_PARAMS
+  const [proportions, setProportions] = useState<CapsuleProportionsConfig>(
+    initialData?.proportions ?? DEFAULT_PRESET.proportions
   );
-  const [postureParams, setPostureParams] = useState<PostureRigConfig>(
-    initialData?.postureParams ?? DEFAULT_POSTURE_PARAMS
+  const [wardrobe, setWardrobe] = useState<CapsuleWardrobeConfig>(
+    initialData?.wardrobe ?? DEFAULT_PRESET.wardrobe
   );
-  const [layerOffsets, setLayerOffsets] = useState<LayerOffsetsConfig>(
-    initialData?.layerOffsets ?? DEFAULT_LAYER_OFFSETS
+  const [physics, setPhysics] = useState<CapsulePhysicsConfig>(
+    initialData?.physics ?? DEFAULT_PRESET.physics
   );
-  const [manualBoneAngles, setManualBoneAngles] = useState<Partial<Record<BoneId, number>>>(
-    initialData?.manualBoneAngles ?? {}
+  const [pose, setPose] = useState<CapsulePoseConfig>(
+    initialData?.pose ?? DEFAULT_PRESET.pose
   );
   const [capturedKeyframes, setCapturedKeyframes] = useState<CapturedPoseKeyframe[]>(
     initialData?.capturedKeyframes ?? []
   );
-  const [customPresets, setCustomPresets] = useState<QuickCafeCastPreset[]>(
+  const [customPresets, setCustomPresets] = useState<CapsuleRigPreset[]>(
     initialData?.customPresets ?? []
   );
 
-  // Animation playback & scrubbing
+  // Animation playback & micro-hop impulses
   const [animPreset, setAnimPreset] = useState<AnimPresetId>('Idle');
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [animSpeed, setAnimSpeed] = useState<number>(1.0);
-  const [timelineTime, setTimelineTime] = useState<number>(0);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const [impulseTrigger, setImpulseTrigger] = useState<number>(0);
+  const [hopTurnTrigger, setHopTurnTrigger] = useState<number>(0);
+  const timelineInputRef = useRef<HTMLInputElement | null>(null);
+  const timelineLabelRef = useRef<HTMLSpanElement | null>(null);
 
-  // 23-Layer visibility, solo, opacity & order
-  const [hiddenSlots, setHiddenSlots] = useState<Set<RenderSlotId>>(() => new Set());
-  const [soloSlots, setSoloSlots] = useState<Set<RenderSlotId>>(() => new Set());
-  const [layerOpacity, setLayerOpacity] = useState<Record<RenderSlotId, number>>(
+  // Consolidated 12-layer visibility, solo, opacity & order
+  const [hiddenLayers, setHiddenLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
+  const [soloLayers, setSoloLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
+  const [layerOpacity, setLayerOpacity] = useState<Record<CapsuleLayerId, number>>(
     () =>
-      Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<RenderSlotId, number>
+      Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<CapsuleLayerId, number>
   );
-  const [userLayerOrder, setUserLayerOrder] = useState<RenderSlotId[]>(() =>
+  const [userLayerOrder, setUserLayerOrder] = useState<CapsuleLayerId[]>(() =>
     LAYER_MANIFEST.map((m) => m.id)
   );
   const [useManualOrderOverride, setUseManualOrderOverride] = useState<boolean>(false);
 
-  // Undo / Redo history stack
+  // Undo / Redo history
   const [undoStack, setUndoStack] = useState<StudioUndoSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<StudioUndoSnapshot[]>([]);
 
-  // Drag HUD & Toast notifications
+  // Stage feedback & Toast
   const [dragFeedback, setDragFeedback] = useState<DragFeedbackInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const svgRef = useRef<SVGSVGElement | null>(null);
+  const exportSvgFnRef = useRef<(() => string | null) | null>(null);
 
-  const studioMode: StudioMode =
-    workspace === 'POSE' && showRig ? 'POSE_RIG' : isPlaying ? 'ANIMATE' : 'CHARACTER';
+  const activePresetMeta = useMemo(() => {
+    const all = [...CAST_PRESETS, ...customPresets];
+    return all.find((p) => p.id === activePresetId) ?? null;
+  }, [activePresetId, customPresets]);
+
+  const currentRigPreset = useMemo<CapsuleRigPreset>(
+    () => ({
+      rigVersion: RIG_VERSION,
+      id: activePresetMeta?.id ?? 'custom_capsule',
+      label: activePresetMeta?.label ?? 'Custom Style 4 Capsule',
+      subtitle: activePresetMeta?.subtitle ?? 'Style 4 Felted Wool Capsule',
+      role: activePresetMeta?.role ?? 'custom',
+      finish,
+      proportions,
+      wardrobe,
+      physics,
+      pose,
+    }),
+    [activePresetMeta, finish, proportions, wardrobe, physics, pose]
+  );
 
   const pushToast = useCallback((msg: string) => {
     setToast(msg);
@@ -160,17 +191,15 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
 
-  // Snapshot helper for Undo/Redo
   const currentSnapshot = useCallback(
     (): StudioUndoSnapshot => ({
-      characterSkinState,
-      rigParams,
-      postureParams,
-      layerOffsets,
-      manualBoneAngles,
-      castPreset,
+      finish,
+      proportions,
+      wardrobe,
+      physics,
+      pose,
     }),
-    [characterSkinState, rigParams, postureParams, layerOffsets, manualBoneAngles, castPreset]
+    [finish, proportions, wardrobe, physics, pose]
   );
 
   const pushUndoCheckpoint = useCallback(() => {
@@ -179,12 +208,12 @@ export default function App() {
   }, [currentSnapshot]);
 
   const applySnapshot = useCallback((snap: StudioUndoSnapshot) => {
-    setCharacterSkinState(snap.characterSkinState);
-    setRigParams(snap.rigParams);
-    setPostureParams(snap.postureParams);
-    setLayerOffsets(snap.layerOffsets);
-    setManualBoneAngles(snap.manualBoneAngles);
-    setCastPreset(snap.castPreset);
+    setFinish(snap.finish);
+    setProportions(snap.proportions);
+    setWardrobe(snap.wardrobe);
+    setPhysics(snap.physics);
+    setPose(snap.pose);
+    setActivePresetId(null);
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -209,33 +238,23 @@ export default function App() {
     });
   }, [applySnapshot, currentSnapshot, pushToast]);
 
-  // Debounced localStorage persistence
+  // Debounced localStorage persistence (v4 namespace)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       saveStudioData({
-        characterSkinState,
-        rigParams,
-        postureParams,
-        layerOffsets,
-        manualBoneAngles,
-        castPreset,
+        finish,
+        proportions,
+        wardrobe,
+        physics,
+        pose,
         capturedKeyframes,
         customPresets,
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [
-    characterSkinState,
-    rigParams,
-    postureParams,
-    layerOffsets,
-    manualBoneAngles,
-    castPreset,
-    capturedKeyframes,
-    customPresets,
-  ]);
+  }, [finish, proportions, wardrobe, physics, pose, capturedKeyframes, customPresets]);
 
-  // Keyboard shortcuts (Space: Play/Pause, Cmd/Ctrl+Z: Undo, R: Toggle Skeleton, [: Toggle Panel)
+  // Keyboard shortcuts (Space: Play/Pause, Cmd/Ctrl+Z: Undo, R: Skeleton, [: Drawer)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -258,14 +277,24 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleUndo, handleRedo]);
 
-  // Live depth order preview
+  // Live 12-layer depth preview
   const inspectDir: Direction4 = activeView === 'ALL' ? 'SE' : activeView;
   const inspectedDepth = useMemo(
-    () => solveDynamicDepthOrder(inspectDir, userLayerOrder, useManualOrderOverride),
+    () => solveCapsuleDepthOrder(inspectDir, userLayerOrder, useManualOrderOverride),
     [inspectDir, userLayerOrder, useManualOrderOverride]
   );
 
-  // Unified workspace switcher
+  // Facing selector with Hop-to-Face micro-hop impulse on directional turns
+  const handleSelectView = useCallback(
+    (next: ActiveViewFilter) => {
+      if (next !== activeView && next !== 'ALL') {
+        setHopTurnTrigger((n) => n + 1);
+      }
+      setActiveView(next);
+    },
+    [activeView]
+  );
+
   const handleSelectWorkspace = useCallback((next: WorkspaceSection) => {
     setWorkspace(next);
     setIsDrawerOpen(true);
@@ -276,123 +305,99 @@ export default function App() {
     }
   }, []);
 
-  // Slot & Character updaters
-  const handleUpdateSlot = useCallback(
-    (slotId: BoneSlotId, patch: Partial<CharacterSkinSlotConfig>, mirrorSymmetry: boolean) => {
+  // Rig & Wardrobe mutators
+  const handleUpdateWardrobe = useCallback(
+    (patch: Partial<CapsuleWardrobeConfig>) => {
       pushUndoCheckpoint();
-      setCharacterSkinState((prev) => {
-        const nextSlots = {
-          ...prev.slots,
-          [slotId]: { ...prev.slots[slotId], ...patch },
-        };
-        if (mirrorSymmetry) {
-          const partner = LIMB_SYMMETRY_PAIRS[slotId];
-          if (partner) {
-            nextSlots[partner] = { ...prev.slots[partner], ...patch };
-          }
-        }
-        return { ...prev, slots: nextSlots };
-      });
+      setActivePresetId(null);
+      setWardrobe((prev) => ({ ...prev, ...patch }));
     },
     [pushUndoCheckpoint]
   );
 
-  const handleBatchUpdateSlots = useCallback(
-    (updates: Partial<Record<BoneSlotId, Partial<CharacterSkinSlotConfig>>>) => {
+  const handleUpdateProportions = useCallback((patch: Partial<CapsuleProportionsConfig>) => {
+    setActivePresetId(null);
+    setProportions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleUpdatePose = useCallback((patch: Partial<CapsulePoseConfig>) => {
+    setPose((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleUpdatePhysics = useCallback((patch: Partial<CapsulePhysicsConfig>) => {
+    setPhysics((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSelectFinish = useCallback(
+    (nextFinish: MannequinFinishId) => {
       pushUndoCheckpoint();
-      setCharacterSkinState((prev) => {
-        const nextSlots = { ...prev.slots };
-        (Object.entries(updates) as [BoneSlotId, Partial<CharacterSkinSlotConfig>][]).forEach(
-          ([slotId, patch]) => {
-            if (patch && nextSlots[slotId]) {
-              nextSlots[slotId] = { ...nextSlots[slotId], ...patch };
-            }
-          }
-        );
-        return { ...prev, slots: nextSlots };
-      });
+      setFinish(nextFinish);
     },
     [pushUndoCheckpoint]
   );
 
-  const handleUpdateInk = useCallback(
-    (patch: Partial<Pick<CharacterSkinState, 'inkHex' | 'inkWidth'>>) => {
-      setCharacterSkinState((prev) => ({ ...prev, ...patch }));
-    },
-    []
-  );
-
-  const handleUpdateSkinRoot = useCallback(
-    (patch: Partial<Pick<CharacterSkinState, 'headScale' | 'cheekPlushness'>>) => {
-      setCharacterSkinState((prev) => ({ ...prev, ...patch }));
-    },
-    []
-  );
-
-  const handleSelectCastBase = useCallback(
-    (base: CastPresetId) => {
+  const handleApplyPreset = useCallback(
+    (preset: CapsuleRigPreset) => {
       pushUndoCheckpoint();
-      setCastPreset(base);
-      const baseColor = base === 'GREYSCALE_MANNEQUIN' ? '#D8DCE0' : '#F4E7D8';
-      setCharacterSkinState((prev) => ({
-        ...prev,
-        slots: {
-          ...prev.slots,
-          slot_head_base: { ...prev.slots.slot_head_base, colorHex: baseColor },
-          slot_torso_base: { ...prev.slots.slot_torso_base, colorHex: baseColor },
-        },
-      }));
-    },
-    [pushUndoCheckpoint]
-  );
-
-  const handleApplyCastPreset = useCallback(
-    (preset: QuickCafeCastPreset) => {
-      pushUndoCheckpoint();
-      setCastPreset(preset.castBase);
-      setCharacterSkinState((prev) => ({
-        ...prev,
-        headScale: preset.headScale,
-        cheekPlushness: preset.cheekPlushness,
-        slots: {
-          ...BLANK_SLOTS,
-          ...(preset.slots as Record<BoneSlotId, CharacterSkinSlotConfig>),
-        },
-      }));
+      setActivePresetId(preset.id);
+      setFinish(preset.finish);
+      setProportions({ ...DEFAULT_PROPORTIONS, ...preset.proportions });
+      setWardrobe({ ...UNCLAD_WARDROBE, ...preset.wardrobe });
+      setPhysics({ ...DEFAULT_PHYSICS, ...preset.physics });
+      setPose({ ...DEFAULT_POSE, ...preset.pose });
       setImpulseTrigger((n) => n + 1);
       pushToast(`Applied "${preset.label}"`);
     },
     [pushUndoCheckpoint, pushToast]
   );
 
+  const handleStripAll = useCallback(() => {
+    pushUndoCheckpoint();
+    setActivePresetId(null);
+    setWardrobe((prev) => ({
+      ...UNCLAD_WARDROBE,
+      woolBaseHex: prev.woolBaseHex,
+      feetTintHex: prev.feetTintHex,
+      inkHex: prev.inkHex,
+      inkWidth: prev.inkWidth,
+    }));
+    setImpulseTrigger((n) => n + 1);
+    pushToast('Stripped wardrobe to blank felted wool capsule');
+  }, [pushUndoCheckpoint, pushToast]);
+
   const handleSaveCustomPreset = useCallback(
     (name: string) => {
-      const nextPreset: QuickCafeCastPreset = {
+      const nextPreset: CapsuleRigPreset = {
+        rigVersion: RIG_VERSION,
         id: `custom_${Date.now()}`,
         label: name,
-        subtitle: 'Saved custom character',
+        subtitle: 'Saved custom capsule',
+        role: 'custom',
         isCustom: true,
-        headScale: characterSkinState.headScale,
-        cheekPlushness: characterSkinState.cheekPlushness,
-        castBase: castPreset,
-        slots: { ...characterSkinState.slots },
+        finish,
+        proportions: { ...proportions },
+        wardrobe: { ...wardrobe },
+        physics: { ...physics },
+        pose: { ...pose },
       };
       setCustomPresets((prev) => [...prev, nextPreset]);
+      setActivePresetId(nextPreset.id);
       pushToast(`Saved "${name}" to Cast Presets`);
     },
-    [characterSkinState, castPreset, pushToast]
+    [finish, proportions, wardrobe, physics, pose, pushToast]
   );
 
   const handleDeleteCustomPreset = useCallback(
     (id: string) => {
       setCustomPresets((prev) => prev.filter((p) => p.id !== id));
+      if (activePresetId === id) setActivePresetId(null);
       pushToast('Removed custom preset');
     },
-    [pushToast]
+    [activePresetId, pushToast]
   );
 
   const handleSelectSlotFromStage = useCallback(
-    (slotId: BoneSlotId) => {
+    (slotId: WardrobeSlotId) => {
       setSelectedSlotId(slotId);
       if (workspace !== 'POSE') {
         setWorkspace('WARDROBE');
@@ -402,9 +407,9 @@ export default function App() {
     [workspace]
   );
 
-  // Layer handlers
-  const handleToggleSlotHidden = useCallback((id: RenderSlotId) => {
-    setHiddenSlots((prev) => {
+  // Layer stack handlers (L01-L12)
+  const handleToggleLayerHidden = useCallback((id: CapsuleLayerId) => {
+    setHiddenLayers((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -412,8 +417,8 @@ export default function App() {
     });
   }, []);
 
-  const handleToggleSlotSolo = useCallback((id: RenderSlotId) => {
-    setSoloSlots((prev) => {
+  const handleToggleLayerSolo = useCallback((id: CapsuleLayerId) => {
+    setSoloLayers((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -421,12 +426,12 @@ export default function App() {
     });
   }, []);
 
-  const handleToggleTierVisibility = useCallback((tier: LayerTierId) => {
-    const tierIds = LAYER_MANIFEST.filter((m) => m.tier === tier).map((m) => m.id);
-    setHiddenSlots((prev) => {
+  const handleToggleGroupVisibility = useCallback((group: LayerGroupId) => {
+    const groupIds = LAYER_MANIFEST.filter((m) => m.group === group).map((m) => m.id);
+    setHiddenLayers((prev) => {
       const next = new Set(prev);
-      const allHidden = tierIds.every((id) => next.has(id));
-      tierIds.forEach((id) => {
+      const allHidden = groupIds.every((id) => next.has(id));
+      groupIds.forEach((id) => {
         if (allHidden) next.delete(id);
         else next.add(id);
       });
@@ -434,7 +439,7 @@ export default function App() {
     });
   }, []);
 
-  const handleReorderLayer = useCallback((src: RenderSlotId, dest: RenderSlotId) => {
+  const handleReorderLayer = useCallback((src: CapsuleLayerId, dest: CapsuleLayerId) => {
     if (src === dest) return;
     setUserLayerOrder((prev) => {
       const next = [...prev];
@@ -447,7 +452,7 @@ export default function App() {
     });
   }, []);
 
-  const handleNudgeLayerOrder = useCallback((id: RenderSlotId, delta: -1 | 1) => {
+  const handleNudgeLayerOrder = useCallback((id: CapsuleLayerId, delta: -1 | 1) => {
     setUserLayerOrder((prev) => {
       const idx = prev.indexOf(id);
       const target = idx + delta;
@@ -459,22 +464,22 @@ export default function App() {
     });
   }, []);
 
-  const handleChangeLayerOpacity = useCallback((id: RenderSlotId, opacity: number) => {
+  const handleChangeLayerOpacity = useCallback((id: CapsuleLayerId, opacity: number) => {
     setLayerOpacity((prev) => ({ ...prev, [id]: opacity }));
   }, []);
 
   const handleResetLayers = useCallback(() => {
     setUserLayerOrder(LAYER_MANIFEST.map((m) => m.id));
     setUseManualOrderOverride(false);
-    setHiddenSlots(new Set());
-    setSoloSlots(new Set());
+    setHiddenLayers(new Set());
+    setSoloLayers(new Set());
     setLayerOpacity(
-      Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<RenderSlotId, number>
+      Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<CapsuleLayerId, number>
     );
-    pushToast('Reset all 23 layers');
+    pushToast('Reset all 12 layers');
   }, [pushToast]);
 
-  // Pose Keyframe handlers
+  // Keyframes
   const handleCaptureKeyframe = useCallback(
     (customName?: string) => {
       const idx = capturedKeyframes.length + 1;
@@ -484,20 +489,20 @@ export default function App() {
         id: `kf_${Date.now()}`,
         name: customName || `Pose ${idx} (${animPreset})`,
         capturedAt: stamp,
-        manualBoneAngles: { ...manualBoneAngles },
-        postureParams: { ...postureParams },
+        animPreset,
+        pose: { ...pose },
       };
       setCapturedKeyframes((prev) => [...prev, nextKf]);
       pushToast(`Captured "${nextKf.name}"`);
     },
-    [capturedKeyframes.length, animPreset, manualBoneAngles, postureParams, pushToast]
+    [capturedKeyframes.length, animPreset, pose, pushToast]
   );
 
   const handleApplyKeyframe = useCallback(
     (kf: CapturedPoseKeyframe) => {
       pushUndoCheckpoint();
-      setManualBoneAngles({ ...kf.manualBoneAngles });
-      setPostureParams({ ...kf.postureParams });
+      setPose({ ...kf.pose });
+      setAnimPreset(kf.animPreset);
       setWorkspace('POSE');
       setShowRig(true);
       pushToast(`Restored "${kf.name}"`);
@@ -508,138 +513,148 @@ export default function App() {
   const handleDeleteKeyframe = useCallback(
     (id: string) => {
       setCapturedKeyframes((prev) => prev.filter((k) => k.id !== id));
-      pushToast('Deleted keyframe');
+      pushToast('Deleted pose keyframe');
     },
     [pushToast]
   );
 
-  // Export & Import handlers
+  // Export / Import (style4-capsule-v1 contract)
   const getExportInputs = useCallback(
     () => ({
-      characterSkinState,
-      rigParams,
-      postureParams,
-      layerOffsets,
-      manualBoneAngles,
-      capturedKeyframes,
+      presetMeta: activePresetMeta
+        ? {
+            id: activePresetMeta.id,
+            label: activePresetMeta.label,
+            subtitle: activePresetMeta.subtitle,
+            role: activePresetMeta.role,
+          }
+        : undefined,
+      finish,
+      proportions,
+      wardrobe,
+      physics,
+      pose,
       animPreset,
+      capturedKeyframes,
       userLayerOrder,
       useManualOrderOverride,
-      hiddenSlots,
-      soloSlots,
+      hiddenLayers,
+      soloLayers,
       layerOpacity,
     }),
     [
-      characterSkinState,
-      rigParams,
-      postureParams,
-      layerOffsets,
-      manualBoneAngles,
-      capturedKeyframes,
+      activePresetMeta,
+      finish,
+      proportions,
+      wardrobe,
+      physics,
+      pose,
       animPreset,
+      capturedKeyframes,
       userLayerOrder,
       useManualOrderOverride,
-      hiddenSlots,
-      soloSlots,
+      hiddenLayers,
+      soloLayers,
       layerOpacity,
     ]
   );
 
   const handleCopyRigJson = useCallback(async () => {
-    const json = JSON.stringify(buildRigPayload(getExportInputs()), null, 2);
+    const json = JSON.stringify(buildCapsuleRigPresetPayload(getExportInputs()), null, 2);
     try {
       await navigator.clipboard.writeText(json);
-      pushToast('Copied Rig JSON to clipboard');
+      pushToast('Copied Style 4 Rig JSON to clipboard');
     } catch {
-      triggerFileDownload('hearth-roast-puppet-rig.json', json, 'application/json');
-      pushToast('Downloaded Rig JSON');
+      triggerFileDownload('hearth-roast-style4-capsule.json', json, 'application/json');
+      pushToast('Downloaded Style 4 Rig JSON');
     }
   }, [getExportInputs, pushToast]);
 
-  const handleExportLayerMap = useCallback(() => {
-    const payload = buildRigPayload(getExportInputs());
+  const handleDownloadRigJson = useCallback(() => {
+    const payload = buildCapsuleRigPresetPayload(getExportInputs());
+    const slug = payload.id.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
     triggerFileDownload(
-      'hearth-roast-layer-map.json',
-      JSON.stringify({ layers23: payload.layers23, dynamicDepthTables: payload.dynamicDepthTables }, null, 2),
+      `hearth-roast-${slug}.json`,
+      JSON.stringify(payload, null, 2),
       'application/json'
     );
-    pushToast('Downloaded 23-Layer Depth Map');
+    pushToast('Downloaded Style 4 Rig JSON');
+  }, [getExportInputs, pushToast]);
+
+  const handleExportLayerMap = useCallback(() => {
+    const payload = buildCapsuleRigPresetPayload(getExportInputs());
+    triggerFileDownload(
+      'hearth-roast-style4-layer-map.json',
+      JSON.stringify(
+        {
+          rigVersion: payload.rigVersion,
+          layers12: payload.layers12,
+          dynamicDepthTables: payload.dynamicDepthTables,
+        },
+        null,
+        2
+      ),
+      'application/json'
+    );
+    pushToast('Downloaded 12-Layer Depth Map');
   }, [getExportInputs, pushToast]);
 
   const handleDownloadSvg = useCallback(() => {
-    if (!svgRef.current) return;
-    const svgString = new XMLSerializer().serializeToString(svgRef.current);
+    const svgString = exportSvgFnRef.current?.();
+    if (!svgString) return;
+    const slug = animPreset.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     triggerFileDownload(
-      `hearth-roast-puppet-${animPreset.toLowerCase()}.svg`,
+      `hearth-roast-style4-${slug}.svg`,
       svgString,
       'image/svg+xml;charset=utf-8'
     );
-    pushToast('Downloaded Pure-Vector SVG Sheet');
+    pushToast('Downloaded Style 4 Vector SVG Sheet');
   }, [animPreset, pushToast]);
 
   const handleExportTsBundle = useCallback(() => {
     triggerFileDownload(
-      'hearthRoastPuppetBundle.ts',
+      'hearthRoastStyle4Bundle.ts',
       buildTypeScriptBundle(getExportInputs()),
       'text/typescript'
     );
-    pushToast('Downloaded TypeScript Rig Bundle');
+    pushToast('Downloaded TypeScript PixiJS Bundle');
   }, [getExportInputs, pushToast]);
 
   const handleImportJson = useCallback(
     (jsonText: string) => {
-      const parsed = JSON.parse(jsonText);
-      if (!parsed || typeof parsed !== 'object' || !parsed.characterSkinState) {
-        throw new Error('File does not contain valid puppet rig data.');
-      }
+      const hydrated = parseCapsuleRigPresetJson(jsonText);
       pushUndoCheckpoint();
-      setCharacterSkinState({
-        ...DEFAULT_CHARACTER_SKIN_STATE,
-        ...parsed.characterSkinState,
-        slots: {
-          ...BLANK_SLOTS,
-          ...(parsed.characterSkinState.slots ?? {}),
-        },
-      });
-      if (parsed.rigParams) setRigParams({ ...DEFAULT_RIG_PARAMS, ...parsed.rigParams });
-      if (parsed.postureParams) {
-        setPostureParams({
-          ...DEFAULT_POSTURE_PARAMS,
-          ...parsed.postureParams,
-          eulerGroups: {
-            headNeck: {
-              ...DEFAULT_POSTURE_PARAMS.eulerGroups.headNeck,
-              ...(parsed.postureParams.eulerGroups?.headNeck ?? {}),
-            },
-            torsoPelvis: {
-              ...DEFAULT_POSTURE_PARAMS.eulerGroups.torsoPelvis,
-              ...(parsed.postureParams.eulerGroups?.torsoPelvis ?? {}),
-            },
-            arms: {
-              ...DEFAULT_POSTURE_PARAMS.eulerGroups.arms,
-              ...(parsed.postureParams.eulerGroups?.arms ?? {}),
-            },
-            legs: {
-              ...DEFAULT_POSTURE_PARAMS.eulerGroups.legs,
-              ...(parsed.postureParams.eulerGroups?.legs ?? {}),
-            },
-          },
-        });
+      setActivePresetId(null);
+      setFinish(hydrated.finish);
+      setProportions(hydrated.proportions);
+      setWardrobe(hydrated.wardrobe);
+      setPhysics(hydrated.physics);
+      setPose(hydrated.pose);
+      if (
+        hydrated.activeAnimPreset &&
+        SIMULATION_ANIM_PRESETS.some((p) => p.id === hydrated.activeAnimPreset)
+      ) {
+        setAnimPreset(hydrated.activeAnimPreset);
       }
-      if (parsed.layerOffsets) {
-        setLayerOffsets({ ...DEFAULT_LAYER_OFFSETS, ...parsed.layerOffsets });
-      }
-      if (parsed.manualBoneAnglesRad) setManualBoneAngles(parsed.manualBoneAnglesRad);
-      pushToast('Imported puppet rig JSON');
+      setImpulseTrigger((n) => n + 1);
+      pushToast(
+        hydrated.label ? `Imported "${hydrated.label}"` : 'Imported Style 4 Rig JSON'
+      );
     },
     [pushUndoCheckpoint, pushToast]
   );
 
   const handleAnimTimeSample = useCallback((t: number) => {
-    setTimelineTime(t % TIMELINE_LOOP_SEC);
+    const looped = t % TIMELINE_LOOP_SEC;
+    if (timelineInputRef.current) {
+      timelineInputRef.current.value = looped.toFixed(2);
+    }
+    if (timelineLabelRef.current) {
+      timelineLabelRef.current.textContent = `${looped.toFixed(2)}s`;
+    }
   }, []);
 
-  const manualJointCount = Object.keys(manualBoneAngles).length;
+  const poseHasOverrides = isPoseModified(pose);
   const activePanelSection: WorkspaceSection =
     mobileSection === 'STAGE' ? workspace : mobileSection;
 
@@ -649,12 +664,10 @@ export default function App() {
       {/* TOP BAR — Clean 3-Zone Studio Contract                               */}
       {/* ==================================================================== */}
       <header className="shrink-0 h-12 lg:h-[52px] px-4 bg-[#0B1213] border-b border-white/[0.08] flex items-center justify-between gap-8">
-        {/* Zone 1: Single-line Brand Wordmark */}
         <div className="text-sm lg:text-[15px] font-bold tracking-tight text-[#F7F1E5] whitespace-nowrap shrink-0">
           Hearth &amp; Roast Studio
         </div>
 
-        {/* Zone 2: 4 Clean Workspace Navigation Links (Desktop) */}
         <nav
           aria-label="Studio workspaces"
           className="hidden lg:flex items-center gap-6 h-full"
@@ -681,7 +694,6 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Undo/Redo & Primary Export CTA */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-0.5">
             <button
@@ -717,10 +729,9 @@ export default function App() {
       </header>
 
       {/* ==================================================================== */}
-      {/* SPACIOUS 2-COLUMN WORKSPACE (Single Contextual Drawer + Wide Stage)  */}
+      {/* 2-COLUMN WORKSPACE (Contextual Drawer + Wide Stage)                  */}
       {/* ==================================================================== */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* LEFT CONTEXTUAL DRAWER (Collapsible on Desktop, Full-width on Mobile) */}
         <aside
           aria-label="Studio tools panel"
           className={`${
@@ -733,12 +744,12 @@ export default function App() {
             <WardrobePanel
               selectedSlotId={selectedSlotId}
               onSelectSlot={setSelectedSlotId}
-              characterSkinState={characterSkinState}
-              onUpdateSlot={handleUpdateSlot}
-              onBatchUpdateSlots={handleBatchUpdateSlots}
-              onUpdateInk={handleUpdateInk}
+              wardrobe={wardrobe}
+              onUpdateWardrobe={handleUpdateWardrobe}
+              activePresetId={activePresetId}
               customPresets={customPresets}
-              onApplyCastPreset={handleApplyCastPreset}
+              onApplyPreset={handleApplyPreset}
+              onStripAll={handleStripAll}
               onSaveCustomPreset={handleSaveCustomPreset}
               onDeleteCustomPreset={handleDeleteCustomPreset}
             />
@@ -747,33 +758,30 @@ export default function App() {
           {(activePanelSection === 'SCULPT' || activePanelSection === 'POSE') && (
             <InspectorPanel
               workspace={activePanelSection}
-              characterSkinState={characterSkinState}
-              onUpdateSkinRoot={handleUpdateSkinRoot}
-              castPreset={castPreset}
-              onSelectCastBase={handleSelectCastBase}
-              rigParams={rigParams}
-              onUpdateRigParams={(patch) => setRigParams((prev) => ({ ...prev, ...patch }))}
-              postureParams={postureParams}
-              onUpdatePostureParams={(patch) => setPostureParams((prev) => ({ ...prev, ...patch }))}
-              layerOffsets={layerOffsets}
-              onUpdateLayerOffsets={(patch) => setLayerOffsets((prev) => ({ ...prev, ...patch }))}
+              finish={finish}
+              onSelectFinish={handleSelectFinish}
+              proportions={proportions}
+              onUpdateProportions={handleUpdateProportions}
+              pose={pose}
+              onUpdatePose={handleUpdatePose}
+              physics={physics}
+              onUpdatePhysics={handleUpdatePhysics}
+              animPreset={animPreset}
+              onSelectAnimPreset={(preset) => {
+                setAnimPreset(preset);
+                setScrubTime(null);
+                setIsPlaying(true);
+              }}
               onResetProportions={() => {
                 pushUndoCheckpoint();
-                setRigParams(DEFAULT_RIG_PARAMS);
-                setCharacterSkinState((p) => ({ ...p, headScale: 1.0, cheekPlushness: 0.55 }));
-                pushToast('Reset body proportions');
+                setProportions(DEFAULT_PROPORTIONS);
+                pushToast('Reset capsule proportions');
               }}
-              onResetOrientation={() => {
+              onResetPose={() => {
                 pushUndoCheckpoint();
-                setPostureParams(DEFAULT_POSTURE_PARAMS);
-                pushToast('Centered 2.5D orientation');
+                setPose(DEFAULT_POSE);
+                pushToast('Centered 2.5D pose');
               }}
-              onResetManualPose={() => {
-                pushUndoCheckpoint();
-                setManualBoneAngles({});
-                pushToast('Cleared manual joint overrides');
-              }}
-              manualJointCount={manualJointCount}
               onTriggerPhysicsImpulse={() => setImpulseTrigger((n) => n + 1)}
               capturedKeyframes={capturedKeyframes}
               onCaptureKeyframe={handleCaptureKeyframe}
@@ -789,13 +797,13 @@ export default function App() {
               userLayerOrder={userLayerOrder}
               useManualOrderOverride={useManualOrderOverride}
               onToggleManualOrderOverride={() => setUseManualOrderOverride((v) => !v)}
-              hiddenSlots={hiddenSlots}
-              soloSlots={soloSlots}
+              hiddenLayers={hiddenLayers}
+              soloLayers={soloLayers}
               layerOpacity={layerOpacity}
-              onToggleSlotHidden={handleToggleSlotHidden}
-              onToggleSlotSolo={handleToggleSlotSolo}
-              onClearSolo={() => setSoloSlots(new Set())}
-              onToggleTierVisibility={handleToggleTierVisibility}
+              onToggleLayerHidden={handleToggleLayerHidden}
+              onToggleLayerSolo={handleToggleLayerSolo}
+              onClearSolo={() => setSoloLayers(new Set())}
+              onToggleGroupVisibility={handleToggleGroupVisibility}
               onReorderLayer={handleReorderLayer}
               onNudgeLayerOrder={handleNudgeLayerOrder}
               onChangeLayerOpacity={handleChangeLayerOpacity}
@@ -804,16 +812,15 @@ export default function App() {
           )}
         </aside>
 
-        {/* EXPANSIVE PUPPET STAGE VIEWPORT */}
+        {/* EXPANSIVE STAGE VIEWPORT */}
         <main
           className={`${
             mobileSection === 'STAGE' ? 'flex' : 'hidden'
           } lg:flex flex-1 flex-col min-w-0`}
         >
-          {/* Slim Single-Row Stage Toolbar */}
+          {/* Stage Toolbar */}
           <div className="shrink-0 px-2.5 sm:px-3 py-2 bg-[#111A1B] border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {/* Desktop Drawer Collapse Toggle */}
               <button
                 type="button"
                 aria-label={isDrawerOpen ? 'Hide tools panel' : 'Show tools panel'}
@@ -828,7 +835,6 @@ export default function App() {
                 )}
               </button>
 
-              {/* 4-Way Turnaround View Selector */}
               <div
                 role="group"
                 aria-label="Camera turnaround views"
@@ -838,7 +844,7 @@ export default function App() {
                   <button
                     key={v}
                     type="button"
-                    onClick={() => setActiveView(v)}
+                    onClick={() => handleSelectView(v)}
                     className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors duration-75 whitespace-nowrap ${
                       activeView === v
                         ? 'bg-[#1F3133] text-[#F7F1E5]'
@@ -858,7 +864,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Viewport Visual Overlays & Zoom */}
+            {/* Viewport Overlays & Zoom */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
@@ -868,7 +874,7 @@ export default function App() {
                     ? 'bg-[#52B3A6]/20 border-[#52B3A6]/60 text-[#8AE0D4]'
                     : 'bg-[#0B1213] border-white/[0.07] text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
                 }`}
-                title="Show draggable joint skeleton (R)"
+                title="Show 5-node interconnected skeleton & forward arrow (R)"
               >
                 <Crosshair className="w-3.5 h-3.5" />
                 Skeleton
@@ -893,7 +899,7 @@ export default function App() {
                     ? 'bg-white/10 border-white/25 text-[#F7F1E5]'
                     : 'bg-[#0B1213] border-white/[0.07] text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
                 }`}
-                title="Toggle die-cut cream sticker outline"
+                title="Toggle optional cream sticker border"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 Sticker
@@ -940,22 +946,21 @@ export default function App() {
             </div>
           </div>
 
-          {/* Dedicated Relative Stage Canvas Container (overlays never clip or block toolbars) */}
+          {/* Dedicated Stage Canvas Container */}
           <div className="relative flex-1 min-h-0 flex flex-col">
-            {/* Contextual On-Stage Pose Helper */}
-            {(dragFeedback || showRig || manualJointCount > 0) && (
+            {(dragFeedback || showRig || poseHasOverrides) && (
               <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0B1213]/92 border border-white/12 shadow-lg backdrop-blur-xs max-w-[calc(100%-24px)]">
                 {dragFeedback ? (
                   <div className="flex items-center gap-2 text-xs font-medium text-[#F7F1E5]">
                     <span>{dragFeedback.label}</span>
-                    <span className="font-mono tabular-nums text-[#F29A7C]">
-                      {dragFeedback.angleDeg}°
+                    <span className="font-mono tabular-nums text-[#8AE0D4]">
+                      {dragFeedback.readout}
                     </span>
                   </div>
                 ) : (
                   <>
                     <span className="hidden sm:inline text-[11px] text-[#F7F1E5]/65 whitespace-nowrap">
-                      Drag joints to pose · Wrists &amp; ankles use 2-bone IK
+                      Drag nodes to pose · Head Look-At, Roll, Arm Reach
                     </span>
                     <button
                       type="button"
@@ -965,18 +970,18 @@ export default function App() {
                       <Bookmark className="w-3 h-3" />
                       Capture Pose
                     </button>
-                    {manualJointCount > 0 && (
+                    {poseHasOverrides && (
                       <button
                         type="button"
                         onClick={() => {
                           pushUndoCheckpoint();
-                          setManualBoneAngles({});
-                          pushToast('Cleared manual joint overrides');
+                          setPose(DEFAULT_POSE);
+                          pushToast('Centered 2.5D pose');
                         }}
                         className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#D4603A]/20 hover:bg-[#D4603A]/30 text-[11px] font-medium text-[#F29A7C] whitespace-nowrap"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        Reset ({manualJointCount})
+                        Reset Pose
                       </button>
                     )}
                   </>
@@ -984,11 +989,9 @@ export default function App() {
               </div>
             )}
 
-            {/* Pure-SVG Stage */}
             <PuppetViewport
-              svgRef={svgRef}
+              exportSvgFnRef={exportSvgFnRef}
               activeView={activeView}
-              studioMode={studioMode}
               showRig={showRig}
               showGhosts={showGhosts}
               debugDepth={debugDepth}
@@ -1000,16 +1003,12 @@ export default function App() {
               animSpeed={animSpeed}
               scrubTime={scrubTime}
               impulseTrigger={impulseTrigger}
-              characterSkinState={characterSkinState}
-              rigParams={rigParams}
-              postureParams={postureParams}
-              layerOffsets={layerOffsets}
-              castPreset={castPreset}
-              manualBoneAngles={manualBoneAngles}
-              onManualBoneAnglesChange={setManualBoneAngles}
+              hopTurnTrigger={hopTurnTrigger}
+              preset={currentRigPreset}
+              onUpdatePose={handleUpdatePose}
               onDragCommit={pushUndoCheckpoint}
-              hiddenSlots={hiddenSlots}
-              soloSlots={soloSlots}
+              hiddenLayers={hiddenLayers}
+              soloLayers={soloLayers}
               layerOpacity={layerOpacity}
               userLayerOrder={userLayerOrder}
               useManualOrderOverride={useManualOrderOverride}
@@ -1018,7 +1017,6 @@ export default function App() {
               onAnimTimeSample={handleAnimTimeSample}
             />
 
-            {/* Subtle Toast Notification */}
             {toast && (
               <div
                 role="status"
@@ -1030,9 +1028,8 @@ export default function App() {
             )}
           </div>
 
-          {/* Grounded Single-Row Animation Dock */}
-          <div className="shrink-0 px-3.5 py-2 bg-[#0B1213] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-            {/* Play/Pause + Animation Presets grouped naturally */}
+          {/* Grounded Simulation Pose & Playback Dock */}
+          <div className="shrink-0 px-3.5 py-2 bg-[#0B1213] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
@@ -1040,7 +1037,7 @@ export default function App() {
                   setScrubTime(null);
                   setIsPlaying((p) => !p);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1B2D2F] hover:bg-[#23393C] border border-[#52B3A6]/35 text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1B2D2F] hover:bg-[#23393C] border border-[#52B3A6]/35 text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
               >
                 {isPlaying && scrubTime === null ? (
                   <Pause className="w-3.5 h-3.5 text-[#52B3A6]" />
@@ -1052,57 +1049,65 @@ export default function App() {
 
               <div
                 role="group"
-                aria-label="Animation presets"
-                className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#131D1E] border border-white/[0.06]"
+                aria-label="Simulation poses"
+                className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#131D1E] border border-white/[0.06] overflow-x-auto max-w-full"
               >
-                {ANIM_PRESETS.map((preset) => {
-                  const isSelected = animPreset === preset;
+                {SIMULATION_ANIM_PRESETS.map((presetDef) => {
+                  const isSelected = animPreset === presetDef.id;
                   return (
                     <button
-                      key={preset}
+                      key={presetDef.id}
                       type="button"
                       onClick={() => {
-                        setAnimPreset(preset);
+                        setAnimPreset(presetDef.id);
                         setScrubTime(null);
                         setIsPlaying(true);
+                        if (presetDef.id === 'Hop Turn') {
+                          setHopTurnTrigger((n) => n + 1);
+                        }
                       }}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      title={presetDef.desc}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
                         isSelected
                           ? 'bg-[#D4603A] text-[#F7F1E5]'
                           : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
                       }`}
                     >
-                      {preset}
+                      {presetDef.shortLabel}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Timeline Scrubber */}
-            <div className="hidden xl:flex items-center gap-2.5 flex-1 max-w-sm">
-              <span className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/45 w-10 text-right">
-                {(scrubTime ?? timelineTime).toFixed(2)}s
+            <div className="hidden 2xl:flex items-center gap-2 flex-1 max-w-[220px]">
+              <span
+                ref={timelineLabelRef}
+                className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/45 w-9 text-right"
+              >
+                {(scrubTime ?? 0).toFixed(2)}s
               </span>
               <input
+                ref={timelineInputRef}
                 type="range"
                 aria-label="Animation timeline scrubber"
                 min={0}
                 max={TIMELINE_LOOP_SEC}
                 step={0.02}
-                value={scrubTime ?? timelineTime}
+                defaultValue={0}
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);
                   setScrubTime(val);
-                  setTimelineTime(val);
+                  if (timelineLabelRef.current) {
+                    timelineLabelRef.current.textContent = `${val.toFixed(2)}s`;
+                  }
                 }}
                 onPointerUp={() => setScrubTime(null)}
                 className="flex-1 studio-slider-standalone"
               />
             </div>
 
-            {/* Playback Speed + Spring Bounce */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#131D1E] border border-white/[0.06]">
                 {[0.5, 1, 1.5].map((sp) => (
                   <button
@@ -1124,7 +1129,7 @@ export default function App() {
                 type="button"
                 onClick={() => setImpulseTrigger((n) => n + 1)}
                 className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#131D1E] hover:bg-[#1B2B2D] border border-white/[0.08] text-xs font-medium text-[#F7F1E5]/85 transition-colors whitespace-nowrap"
-                title="Apply a live spring bounce impulse to hair and apron"
+                title="Trigger spring bounce impulse on pom-pom, hair, and apron"
               >
                 <Wind className="w-3.5 h-3.5 text-[#52B3A6]" />
                 Bounce
@@ -1134,9 +1139,7 @@ export default function App() {
         </main>
       </div>
 
-      {/* ==================================================================== */}
-      {/* MOBILE BOTTOM NAVIGATION (< lg) — 56px + 48px header = 12.3% <= 15%  */}
-      {/* ==================================================================== */}
+      {/* MOBILE BOTTOM NAVIGATION (< lg) */}
       <nav
         aria-label="Mobile studio navigation"
         className="lg:hidden shrink-0 h-14 grid grid-cols-5 bg-[#0B1213] border-t border-white/[0.08]"
@@ -1176,6 +1179,7 @@ export default function App() {
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
         onCopyRigJson={handleCopyRigJson}
+        onDownloadRigJson={handleDownloadRigJson}
         onExportLayerMap={handleExportLayerMap}
         onDownloadSvg={handleDownloadSvg}
         onExportTsBundle={handleExportTsBundle}

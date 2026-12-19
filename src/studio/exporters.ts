@@ -1,41 +1,52 @@
 import {
-  BONE_ATTACHMENT_GROUPS,
-  BONE_HIERARCHY,
+  DEFAULT_PHYSICS,
+  DEFAULT_POSE,
+  DEFAULT_PROPORTIONS,
   DIRECTION_META,
   DIRECTIONS,
   LAYER_MANIFEST,
+  RIG_VERSION,
+  UNCLAD_WARDROBE,
 } from './constants';
-import { getZOrder, solveDynamicDepthOrder } from './kinematics';
+import { solveCapsuleDepthOrder } from './capsuleEngine';
 import type {
   AnimPresetId,
-  BoneId,
+  CapsuleLayerId,
+  CapsulePhysicsConfig,
+  CapsulePoseConfig,
+  CapsuleProportionsConfig,
+  CapsuleRigPreset,
+  CapsuleWardrobeConfig,
   CapturedPoseKeyframe,
-  CharacterSkinState,
-  LayerOffsetsConfig,
-  ParametricRigConfig,
-  PostureRigConfig,
-  RenderSlotId,
+  MannequinFinishId,
 } from './types';
 
-export interface ExportPayloadInputs {
-  characterSkinState: CharacterSkinState;
-  rigParams: ParametricRigConfig;
-  postureParams: PostureRigConfig;
-  layerOffsets: LayerOffsetsConfig;
-  manualBoneAngles: Partial<Record<BoneId, number>>;
-  capturedKeyframes: CapturedPoseKeyframe[];
+export interface ExportCapsuleInputs {
+  presetMeta?: {
+    id?: string;
+    label?: string;
+    subtitle?: string;
+    role?: CapsuleRigPreset['role'];
+  };
+  finish: MannequinFinishId;
+  proportions: CapsuleProportionsConfig;
+  wardrobe: CapsuleWardrobeConfig;
+  physics: CapsulePhysicsConfig;
+  pose: CapsulePoseConfig;
   animPreset: AnimPresetId;
-  userLayerOrder: RenderSlotId[];
+  capturedKeyframes: CapturedPoseKeyframe[];
+  userLayerOrder: CapsuleLayerId[];
   useManualOrderOverride: boolean;
-  hiddenSlots: Set<RenderSlotId>;
-  soloSlots: Set<RenderSlotId>;
-  layerOpacity: Record<RenderSlotId, number>;
+  hiddenLayers: Set<CapsuleLayerId>;
+  soloLayers: Set<CapsuleLayerId>;
+  layerOpacity: Record<CapsuleLayerId, number>;
 }
 
-export function buildRigPayload(inputs: ExportPayloadInputs) {
+/** Builds the canonical Hearth & Roast Style 4 Capsule Rig JSON preset (rigVersion: "style4-capsule-v1") */
+export function buildCapsuleRigPresetPayload(inputs: ExportCapsuleInputs) {
   const depthTables = Object.fromEntries(
     DIRECTIONS.map((dir) => {
-      const res = solveDynamicDepthOrder(
+      const res = solveCapsuleDepthOrder(
         dir,
         inputs.userLayerOrder,
         inputs.useManualOrderOverride
@@ -45,8 +56,7 @@ export function buildRigPayload(inputs: ExportPayloadInputs) {
         {
           orientation: DIRECTION_META[dir].orientation,
           mirrorScaleX: DIRECTION_META[dir].mirror ? -1 : 1,
-          invertedLimbs: res.invertedLimbs,
-          zOrder25D: getZOrder(dir),
+          headingVec: DIRECTION_META[dir].headingVec,
           drawOrderBackToFront: res.ordered,
           culled: Array.from(res.culled),
         },
@@ -55,26 +65,130 @@ export function buildRigPayload(inputs: ExportPayloadInputs) {
   );
 
   return {
-    studio: 'Hearth & Roast Puppet Studio',
-    scaleConstant: '2.4H',
-    characterSkinState: inputs.characterSkinState,
-    rigParams: inputs.rigParams,
-    postureParams: inputs.postureParams,
-    layerOffsets: inputs.layerOffsets,
-    manualBoneAnglesRad: inputs.manualBoneAngles,
-    capturedKeyframes: inputs.capturedKeyframes,
+    rigVersion: RIG_VERSION,
+    studio: 'Hearth & Roast Style 4 Capsule Rig Studio',
+    id: inputs.presetMeta?.id ?? 'custom_capsule',
+    label: inputs.presetMeta?.label ?? 'Custom Style 4 Capsule',
+    subtitle: inputs.presetMeta?.subtitle ?? 'Exported Style 4 Felted Wool Preset',
+    role: inputs.presetMeta?.role ?? 'custom',
+    finish: inputs.finish,
+    proportions: { ...inputs.proportions },
+    wardrobe: { ...inputs.wardrobe },
+    physics: { ...inputs.physics },
+    pose: { ...inputs.pose },
     activeAnimPreset: inputs.animPreset,
-    layers23: LAYER_MANIFEST.map((m) => ({
+    capturedKeyframes: inputs.capturedKeyframes,
+    layers12: LAYER_MANIFEST.map((m) => ({
       ...m,
       visible:
-        inputs.soloSlots.size > 0
-          ? inputs.soloSlots.has(m.id)
-          : !inputs.hiddenSlots.has(m.id),
-      solo: inputs.soloSlots.has(m.id),
+        inputs.soloLayers.size > 0
+          ? inputs.soloLayers.has(m.id)
+          : !inputs.hiddenLayers.has(m.id),
+      solo: inputs.soloLayers.has(m.id),
       opacity: inputs.layerOpacity[m.id] ?? 1,
     })),
     dynamicDepthTables: depthTables,
   };
+}
+
+/** Validates and hydrates an imported style4-capsule-v1 JSON string with bit-for-bit fidelity */
+export function parseCapsuleRigPresetJson(jsonText: string): {
+  finish: MannequinFinishId;
+  proportions: CapsuleProportionsConfig;
+  wardrobe: CapsuleWardrobeConfig;
+  physics: CapsulePhysicsConfig;
+  pose: CapsulePoseConfig;
+  label?: string;
+  activeAnimPreset?: AnimPresetId;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('Invalid JSON syntax. Please provide a valid Style 4 preset JSON file.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('JSON root must be an object.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.rigVersion !== RIG_VERSION) {
+    throw new Error(
+      `Unsupported rigVersion "${String(obj.rigVersion ?? 'missing')}". Expected "${RIG_VERSION}".`
+    );
+  }
+
+  if (!obj.proportions || typeof obj.proportions !== 'object') {
+    throw new Error('Missing proportions block in Style 4 preset JSON.');
+  }
+  if (!obj.wardrobe || typeof obj.wardrobe !== 'object') {
+    throw new Error('Missing wardrobe block in Style 4 preset JSON.');
+  }
+
+  const finish: MannequinFinishId =
+    obj.finish === 'GREYSCALE_STUDY' ? 'GREYSCALE_STUDY' : 'FELTED_WOOL';
+
+  const proportions: CapsuleProportionsConfig = {
+    ...DEFAULT_PROPORTIONS,
+    ...(obj.proportions as Partial<CapsuleProportionsConfig>),
+  };
+
+  const wardrobe: CapsuleWardrobeConfig = {
+    ...UNCLAD_WARDROBE,
+    ...(obj.wardrobe as Partial<CapsuleWardrobeConfig>),
+  };
+
+  const physics: CapsulePhysicsConfig = {
+    ...DEFAULT_PHYSICS,
+    ...((obj.physics && typeof obj.physics === 'object'
+      ? obj.physics
+      : {}) as Partial<CapsulePhysicsConfig>),
+  };
+
+  const pose: CapsulePoseConfig = {
+    ...DEFAULT_POSE,
+    ...((obj.pose && typeof obj.pose === 'object' ? obj.pose : {}) as Partial<CapsulePoseConfig>),
+  };
+
+  return {
+    finish,
+    proportions,
+    wardrobe,
+    physics,
+    pose,
+    label: typeof obj.label === 'string' ? obj.label : undefined,
+    activeAnimPreset:
+      typeof obj.activeAnimPreset === 'string'
+        ? (obj.activeAnimPreset as AnimPresetId)
+        : undefined,
+  };
+}
+
+export function buildTypeScriptBundle(inputs: ExportCapsuleInputs): string {
+  const payload = buildCapsuleRigPresetPayload(inputs);
+  return `// Generated by Hearth & Roast Studio — Style 4 Felted Wool Capsule Rig
+// Drop-in contract for PixiJS puppetLayer + evaluateCapsuleRig(preset, animState, phase)
+
+export const STYLE4_CAPSULE_PRESET = ${JSON.stringify(
+    {
+      rigVersion: payload.rigVersion,
+      id: payload.id,
+      label: payload.label,
+      subtitle: payload.subtitle,
+      role: payload.role,
+      finish: payload.finish,
+      proportions: payload.proportions,
+      wardrobe: payload.wardrobe,
+      physics: payload.physics,
+      pose: payload.pose,
+    },
+    null,
+    2
+  )} as const;
+
+export const STYLE4_DEPTH_TABLES = ${JSON.stringify(payload.dynamicDepthTables, null, 2)} as const;
+`;
 }
 
 export function triggerFileDownload(filename: string, content: string, mimeType: string) {
@@ -85,29 +199,4 @@ export function triggerFileDownload(filename: string, content: string, mimeType:
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-export function buildTypeScriptBundle(inputs: ExportPayloadInputs): string {
-  const payload = buildRigPayload(inputs);
-  return `// Generated by Hearth & Roast Puppet Studio
-// Pure-SVG 2.4H Chibi Puppet Rig Bundle & Bone-Anchored Slot Manifest
-
-export type Direction4 = 'NE' | 'NW' | 'SE' | 'SW';
-
-export const PUPPET_STUDIO_BUNDLE = ${JSON.stringify(
-    {
-      scaleConstant: payload.scaleConstant,
-      characterSkinState: payload.characterSkinState,
-      rigParams: payload.rigParams,
-      postureParams: payload.postureParams,
-      layerOffsets: payload.layerOffsets,
-      manualBoneAnglesRad: payload.manualBoneAnglesRad,
-      bones: BONE_HIERARCHY,
-      boneAttachmentGroups: BONE_ATTACHMENT_GROUPS,
-      dynamicDepthTables: payload.dynamicDepthTables,
-    },
-    null,
-    2
-  )} as const;
-`;
 }
