@@ -26,6 +26,14 @@ import type { AnimationClip, AnimationKeyframe, KeyframeEasing } from './types';
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
+const FRIENDLY_MOTION_STYLE: Record<KeyframeEasing, { label: string; short: string }> = {
+  step: { label: 'Hold in place', short: 'Hold' },
+  smooth: { label: 'Smooth glide', short: 'Smooth' },
+  linear: { label: 'Steady speed', short: 'Steady' },
+  easeIn: { label: 'Slow start', short: 'Ease In' },
+  easeOut: { label: 'Slow stop', short: 'Ease Out' },
+};
+
 interface TimelineDockProps {
   clip: AnimationClip;
   playheadTime: number;
@@ -177,8 +185,8 @@ export function TimelineDock({
           <div className="flex items-center gap-0.5 pr-2 border-r border-white/[0.08]">
             <button
               type="button"
-              aria-label="Previous keyframe"
-              title="Previous keyframe"
+              aria-label="Previous pose"
+              title="Previous pose"
               onClick={() => onJumpKeyframe(-1)}
               className="p-1.5 rounded-md text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors"
             >
@@ -186,8 +194,8 @@ export function TimelineDock({
             </button>
             <button
               type="button"
-              aria-label="Previous frame"
-              title="Previous frame (Left Arrow)"
+              aria-label="Step back"
+              title="Step back"
               onClick={() => onStepFrame(-1)}
               className="p-1.5 rounded-md text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors"
             >
@@ -196,7 +204,7 @@ export function TimelineDock({
             <button
               type="button"
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              title={isPlaying ? 'Pause' : 'Play'}
               onClick={onTogglePlay}
               className="p-1.5 rounded-md bg-[#D4603A] hover:bg-[#DF6D47] text-[#F7F1E5] transition-colors"
             >
@@ -204,8 +212,8 @@ export function TimelineDock({
             </button>
             <button
               type="button"
-              aria-label="Next frame"
-              title="Next frame (Right Arrow)"
+              aria-label="Step forward"
+              title="Step forward"
               onClick={() => onStepFrame(1)}
               className="p-1.5 rounded-md text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors"
             >
@@ -213,33 +221,32 @@ export function TimelineDock({
             </button>
             <button
               type="button"
-              aria-label="Next keyframe"
-              title="Next keyframe"
+              aria-label="Next pose"
+              title="Next pose"
               onClick={() => onJumpKeyframe(1)}
               className="p-1.5 rounded-md text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
-            <span className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/85 pl-1.5 whitespace-nowrap">
-              F{String(currentFrame).padStart(2, '0')}/{String(totalFrames).padStart(2, '0')} ·{' '}
-              {playheadTime.toFixed(2)}s
+            <span className="text-[11px] tabular-nums text-[#F7F1E5]/85 pl-1.5 whitespace-nowrap">
+              {playheadTime.toFixed(1)}s / {duration.toFixed(1)}s
             </span>
             <button
               type="button"
               onClick={cycleSpeed}
-              title="Cycle playback speed"
-              className="ml-1 px-1.5 py-0.5 rounded bg-[#121E20] hover:bg-[#1B2C2E] border border-white/[0.07] font-mono text-[10.5px] tabular-nums text-[#8AE0D4] transition-colors"
+              title="Change playback speed"
+              className="ml-1 px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[10.5px] tabular-nums text-[#8AE0D4] transition-colors"
             >
               {playbackSpeed}×
             </button>
           </div>
 
-          {/* Keyframe actions */}
+          {/* Pose actions */}
           <div className="flex items-center gap-1 pr-2 border-r border-white/[0.08]">
             <button
               type="button"
               onClick={onAddKeyframeAtPlayhead}
-              title="Add keyframe at playhead (K)"
+              title="Save a pose at this moment"
               className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors ${
                 parkedKf
                   ? 'bg-[#D4603A]/20 border-[#D4603A]/45 text-[#F29A7C]'
@@ -247,13 +254,13 @@ export function TimelineDock({
               }`}
             >
               <Plus className="w-3 h-3" />
-              {parkedKf ? 'On Key' : 'Key'}
+              {parkedKf ? 'At Pose' : 'Add Pose'}
             </button>
             <button
               type="button"
               disabled={!selectedKf}
               onClick={onDuplicateSelectedKeyframe}
-              title="Duplicate selected keyframe"
+              title="Copy this pose"
               className="p-1.5 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/[0.08] disabled:opacity-30 transition-colors"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -262,7 +269,7 @@ export function TimelineDock({
               type="button"
               disabled={!selectedKf || sortedKfs.length <= 1}
               onClick={onDeleteSelectedKeyframe}
-              title="Delete selected keyframe"
+              title="Delete this pose"
               className="p-1.5 rounded-md text-[#F7F1E5]/60 hover:text-[#F29A7C] hover:bg-white/[0.08] disabled:opacity-30 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -272,28 +279,29 @@ export function TimelineDock({
           {/* Easing selector (segmented on desktop, compact select on mobile) */}
           {selectedKf && (
             <>
-              <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-md bg-[#0A1112] border border-white/[0.07]">
+              <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-md bg-[#0A1112]">
                 {KEYFRAME_EASING_OPTIONS.map((opt) => {
                   const active = selectedKf.easing === opt.id;
+                  const meta = FRIENDLY_MOTION_STYLE[opt.id];
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      title={opt.label}
+                      title={meta.label}
                       onClick={() => onChangeKeyframeEasing(selectedKf.id, opt.id)}
                       className={`px-2 py-0.5 rounded text-[10.5px] font-medium whitespace-nowrap transition-colors ${
                         active
                           ? 'bg-[#213638] text-[#F7F1E5]'
-                          : 'text-[#F7F1E5]/48 hover:text-[#F7F1E5]/85'
+                          : 'text-[#F7F1E5]/52 hover:text-[#F7F1E5]/88'
                       }`}
                     >
-                      {opt.shortLabel}
+                      {meta.short}
                     </button>
                   );
                 })}
               </div>
               <select
-                aria-label="Keyframe easing"
+                aria-label="Motion style"
                 value={selectedKf.easing}
                 onChange={(e) =>
                   onChangeKeyframeEasing(selectedKf.id, e.target.value as KeyframeEasing)
@@ -302,7 +310,7 @@ export function TimelineDock({
               >
                 {KEYFRAME_EASING_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {opt.label}
+                    {FRIENDLY_MOTION_STYLE[opt.id].label}
                   </option>
                 ))}
               </select>
@@ -315,7 +323,7 @@ export function TimelineDock({
           <button
             type="button"
             onClick={onToggleOnionSkin}
-            title="Toggle Onion Skin prev/next ghosts and motion arcs (O)"
+            title="Show faint before and after poses"
             className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border whitespace-nowrap transition-colors ${
               showOnionSkin
                 ? 'bg-[#52B3A6]/20 border-[#52B3A6]/50 text-[#8AE0D4]'
@@ -323,12 +331,12 @@ export function TimelineDock({
             }`}
           >
             <Layers2 className="w-3 h-3" />
-            Onion
+            Ghosts
           </button>
           <button
             type="button"
             onClick={onToggleRigHandles}
-            title="Show or hide draggable joint handles (R)"
+            title="Show draggable pose dots on the character"
             className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border whitespace-nowrap transition-colors ${
               showRigHandles
                 ? 'bg-[#E3B261]/18 border-[#E3B261]/45 text-[#F2CA85]'
@@ -336,12 +344,12 @@ export function TimelineDock({
             }`}
           >
             <Move className="w-3 h-3" />
-            Joints
+            Handles
           </button>
           <button
             type="button"
             onClick={onToggleLoop}
-            title="Toggle looping playback"
+            title="Repeat clip continuously"
             className={`p-1.5 rounded-md border transition-colors ${
               clip.loop
                 ? 'bg-[#162728] border-[#52B3A6]/40 text-[#8AE0D4]'
@@ -353,11 +361,11 @@ export function TimelineDock({
           <button
             type="button"
             onClick={onSaveClipCopy}
-            title="Save a duplicate action preset"
+            title="Save a copy of this clip"
             className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#162728] hover:bg-[#1E3536] border border-white/[0.1] text-[11px] font-medium text-[#F7F1E5]/85 whitespace-nowrap transition-colors"
           >
             <Save className="w-3 h-3 text-[#7DD4C8]" />
-            Save
+            Save Copy
           </button>
         </div>
       </div>
@@ -421,8 +429,8 @@ export function TimelineDock({
               <button
                 key={kf.id}
                 type="button"
-                aria-label={`Keyframe at ${kf.timeSec.toFixed(2)}s (${kf.easing})`}
-                title={`${kf.label ?? 'Key'} · ${kf.timeSec.toFixed(2)}s · ${kf.easing} (drag to retime)`}
+                aria-label={`Pose at ${kf.timeSec.toFixed(1)}s`}
+                title={`${kf.label ?? 'Pose'} · ${kf.timeSec.toFixed(1)}s · ${FRIENDLY_MOTION_STYLE[kf.easing].label} (drag to move)`}
                 onPointerDown={(e) => handleKfPointerDown(e, kf)}
                 className="group absolute top-[68%] -translate-x-1/2 -translate-y-1/2 p-2.5 z-10 cursor-ew-resize"
                 style={{ left: `${pct}%` }}

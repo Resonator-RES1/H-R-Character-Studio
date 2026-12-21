@@ -101,25 +101,25 @@ export interface PuppetViewportProps {
 }
 
 const DRAGGABLE_NODES: { id: CapsuleNodeId; label: string }[] = [
-  { id: 'headFace', label: 'Head Look-At Parallax' },
-  { id: 'bodyCom', label: 'Capsule Roll & Lean' },
-  { id: 'nearHand', label: 'Near Arm Reach & Swing' },
-  { id: 'farHand', label: 'Far Arm Swing' },
-  { id: 'nearElbow', label: 'Near Elbow Bend' },
-  { id: 'farElbow', label: 'Far Elbow Bend' },
+  { id: 'headFace', label: 'Look Direction' },
+  { id: 'bodyCom', label: 'Body Lean' },
+  { id: 'nearHand', label: 'Front Arm' },
+  { id: 'farHand', label: 'Back Arm' },
+  { id: 'nearElbow', label: 'Front Elbow' },
+  { id: 'farElbow', label: 'Back Elbow' },
   { id: 'crownAnchor', label: 'Head Tilt' },
 ];
 
 const ANIMATE_DRAGGABLE_NODES: { id: CapsuleNodeId; label: string }[] = [
-  { id: 'headFace', label: 'Head Look-At' },
-  { id: 'bodyCom', label: 'Body Hop & Roll' },
-  { id: 'nearHand', label: 'Near Arm' },
-  { id: 'farHand', label: 'Far Arm' },
-  { id: 'nearElbow', label: 'Near Elbow' },
-  { id: 'farElbow', label: 'Far Elbow' },
+  { id: 'headFace', label: 'Look Direction' },
+  { id: 'bodyCom', label: 'Hop & Lean' },
+  { id: 'nearHand', label: 'Front Arm' },
+  { id: 'farHand', label: 'Back Arm' },
+  { id: 'nearElbow', label: 'Front Elbow' },
+  { id: 'farElbow', label: 'Back Elbow' },
   { id: 'crownAnchor', label: 'Head Tilt' },
-  { id: 'nearFoot', label: 'Near Foot' },
-  { id: 'farFoot', label: 'Far Foot' },
+  { id: 'nearFoot', label: 'Front Foot' },
+  { id: 'farFoot', label: 'Back Foot' },
 ];
 
 export const PuppetViewport = React.memo(function PuppetViewport({
@@ -205,8 +205,10 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   const isGrid2x2 = activeView === 'ALL' && cw < 560;
 
   // Compact 1.30H capsule framing (generous studio presence across all 4 quadrants)
+  const gridSafeBottom = isGrid2x2 ? Math.max(96, Math.round(ch * 0.14)) : 0;
+  const gridAvailH = isGrid2x2 ? Math.max(260, ch - gridSafeBottom - 16) : ch;
   const baseScale = isGrid2x2
-    ? Math.min((cw * 0.5) / 185, (ch * 0.5) / 225) * zoom
+    ? Math.min((cw * 0.49) / 185, (gridAvailH * 0.48) / 225) * zoom
     : activeView === 'ALL'
       ? Math.min(cw / 650, ch / 235) * zoom
       : Math.min(cw / 225, ch / 235) * zoom;
@@ -216,8 +218,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   const floorY = Math.round(ch * 0.55 + estHeightPx * 0.44) + panOffset.y;
   const crownY = floorY - (metrics.bodyHeight + 16) * baseScale;
   const seatY = floorY - 14 * baseScale;
-  const gridRow0FloorY = Math.round(ch * 0.44) + panOffset.y;
-  const gridRow1FloorY = Math.round(ch * 0.91) + panOffset.y;
+  const gridRow0FloorY = Math.round(18 + gridAvailH * 0.42) + panOffset.y;
+  const gridRow1FloorY = Math.round(18 + gridAvailH * 0.90) + panOffset.y;
 
   const solvedDepthByDir = useMemo(() => {
     if (!debugDepth) return null;
@@ -654,7 +656,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           activeDragKeyRef.current = hit.key;
           dirtyRef.current = true;
           wake();
-          cfg.onDragFeedback({ nodeId: hit.nodeId, label: hit.label, readout: 'Drag to sculpt' });
+          cfg.onDragFeedback({ nodeId: hit.nodeId, label: hit.label, readout: 'Drag to adjust' });
           return;
         }
       }
@@ -734,8 +736,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ headLookX, headLookY });
           cfg.onDragFeedback({
             nodeId: 'headFace',
-            label: 'Head Look-At',
-            readout: `X ${Math.round(headLookX * 20)}% · Y ${Math.round(headLookY * 20)}%`,
+            label: 'Look Direction',
+            readout: `Side ${Math.round(headLookX * 20)}% · Up/Down ${Math.round(headLookY * 20)}%`,
           });
         } else if (session.nodeId === 'bodyCom') {
           const bodyRollDeg = clamp(+(m.bodyRollDeg + dx / 3.5).toFixed(1), -32, 32);
@@ -743,8 +745,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ bodyRollDeg, hopY });
           cfg.onDragFeedback({
             nodeId: 'bodyCom',
-            label: 'Body Hop & Roll',
-            readout: `Hop ${hopY.toFixed(1)} · Roll ${bodyRollDeg > 0 ? '+' : ''}${bodyRollDeg}°`,
+            label: 'Hop & Lean',
+            readout: `Hop ${hopY.toFixed(1)} · Lean ${bodyRollDeg > 0 ? '+' : ''}${bodyRollDeg}°`,
           });
         } else if (session.nodeId === 'crownAnchor') {
           const headTiltDeg = clamp(+(m.headTiltDeg + dx / 3.2).toFixed(1), -30, 30);
@@ -759,7 +761,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ nearArmDeg });
           cfg.onDragFeedback({
             nodeId: 'nearHand',
-            label: 'Near Arm',
+            label: 'Front Arm',
             readout: `${nearArmDeg > 0 ? '+' : ''}${nearArmDeg}°`,
           });
         } else if (session.nodeId === 'farHand') {
@@ -767,7 +769,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ farArmDeg });
           cfg.onDragFeedback({
             nodeId: 'farHand',
-            label: 'Far Arm',
+            label: 'Back Arm',
             readout: `${farArmDeg > 0 ? '+' : ''}${farArmDeg}°`,
           });
         } else if (session.nodeId === 'nearElbow') {
@@ -779,7 +781,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ nearElbowDeg });
           cfg.onDragFeedback({
             nodeId: 'nearElbow',
-            label: 'Near Elbow',
+            label: 'Front Elbow',
             readout: `${nearElbowDeg > 0 ? '+' : ''}${nearElbowDeg}°`,
           });
         } else if (session.nodeId === 'farElbow') {
@@ -791,7 +793,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ farElbowDeg });
           cfg.onDragFeedback({
             nodeId: 'farElbow',
-            label: 'Far Elbow',
+            label: 'Back Elbow',
             readout: `${farElbowDeg > 0 ? '+' : ''}${farElbowDeg}°`,
           });
         } else if (session.nodeId === 'nearFoot') {
@@ -804,8 +806,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ nearFootStrideX, nearFootBobY });
           cfg.onDragFeedback({
             nodeId: 'nearFoot',
-            label: 'Near Foot',
-            readout: `X ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
+            label: 'Front Foot',
+            readout: `Step ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
           });
         } else if (session.nodeId === 'farFoot') {
           const farFootStrideX = clamp(
@@ -817,8 +819,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ farFootStrideX, farFootBobY });
           cfg.onDragFeedback({
             nodeId: 'farFoot',
-            label: 'Far Foot',
-            readout: `X ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
+            label: 'Back Foot',
+            readout: `Step ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
           });
         }
         return;
@@ -830,8 +832,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ headLookX, headLookY });
         cfg.onDragFeedback({
           nodeId: 'headFace',
-          label: 'Head Look-At',
-          readout: `X ${Math.round(headLookX * 20)}% · Y ${Math.round(headLookY * 20)}%`,
+          label: 'Look Direction',
+          readout: `Side ${Math.round(headLookX * 20)}% · Up/Down ${Math.round(headLookY * 20)}%`,
         });
       } else if (session.nodeId === 'bodyCom') {
         const bodyRoll = clamp(+(session.startPose.bodyRoll + dx / 4).toFixed(1), -18, 18);
@@ -839,8 +841,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ bodyRoll, bodyPitch });
         cfg.onDragFeedback({
           nodeId: 'bodyCom',
-          label: 'Capsule Roll & Lean',
-          readout: `Roll ${bodyRoll > 0 ? '+' : ''}${bodyRoll}°`,
+          label: 'Body Lean',
+          readout: `${bodyRoll > 0 ? '+' : ''}${bodyRoll}°`,
         });
       } else if (session.nodeId === 'nearHand' || session.nodeId === 'farHand') {
         const armSwing = clamp(+(session.startPose.armSwing + dx / 2.2).toFixed(1), -45, 45);
@@ -848,7 +850,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ armSwing, armReach });
         cfg.onDragFeedback({
           nodeId: session.nodeId,
-          label: 'Nub Arms',
+          label: session.nodeId === 'nearHand' ? 'Front Arm' : 'Back Arm',
           readout: `Swing ${armSwing > 0 ? '+' : ''}${armSwing}° · Reach ${armReach}°`,
         });
       } else if (session.nodeId === 'nearElbow' || session.nodeId === 'farElbow') {

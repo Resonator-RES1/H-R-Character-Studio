@@ -17,12 +17,19 @@ import type { StageRenderMode } from './pixi/dioramaMath';
 import type { ActiveViewFilter, AnimPresetId, Direction4 } from './types';
 
 const VIEW_OPTIONS: { id: ActiveViewFilter; label: string; title: string }[] = [
-  { id: 'ALL', label: 'All 4', title: 'Show all 4 turnaround angles' },
-  { id: 'SE', label: 'SE', title: 'Front-Right view' },
-  { id: 'SW', label: 'SW', title: 'Front-Left view' },
-  { id: 'NE', label: 'NE', title: 'Rear-Right view' },
-  { id: 'NW', label: 'NW', title: 'Rear-Left view' },
+  { id: 'ALL', label: 'All', title: 'Show all 4 angles' },
+  { id: 'SE', label: 'Front R', title: 'Front right' },
+  { id: 'SW', label: 'Front L', title: 'Front left' },
+  { id: 'NE', label: 'Back R', title: 'Back right' },
+  { id: 'NW', label: 'Back L', title: 'Back left' },
 ];
+
+const DIRECTION_FRIENDLY: Record<Direction4, string> = {
+  SE: 'Front R',
+  SW: 'Front L',
+  NE: 'Back R',
+  NW: 'Back L',
+};
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
@@ -114,7 +121,7 @@ export const StageToolbar = React.memo(function StageToolbar({
 
   const activeAnimShort =
     SIMULATION_ANIM_PRESETS.find((p) => p.id === animPreset)?.shortLabel ?? animPreset;
-  const activeViewLabel = VIEW_OPTIONS.find((v) => v.id === activeView)?.label ?? 'All 4';
+  const activeViewLabel = VIEW_OPTIONS.find((v) => v.id === activeView)?.label ?? 'All';
   const hasDisplayOverlay = showGhosts || debugDepth || useStickerFilter || Math.abs(zoom - 1) > 0.02;
 
   return (
@@ -130,7 +137,7 @@ export const StageToolbar = React.memo(function StageToolbar({
           className="absolute bottom-full left-0 mb-2.5 w-[290px] sm:w-[316px] max-w-[calc(100vw-24px)] rounded-xl bg-[#10191A]/98 border border-white/[0.11] shadow-[0_16px_44px_rgba(0,0,0,0.58)] p-3.5 space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#F7F1E5]">Preview Motion</span>
+            <span className="text-xs font-semibold text-[#F7F1E5]">Movement Preview</span>
             <button
               type="button"
               onClick={onTriggerBounce}
@@ -187,7 +194,7 @@ export const StageToolbar = React.memo(function StageToolbar({
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#F7F1E5]/55">Scrub Loop</span>
+                <span className="text-[#F7F1E5]/55">Preview Time</span>
                 <span
                   ref={timelineLabelRef}
                   className="font-mono tabular-nums text-[#8AE0D4]"
@@ -198,7 +205,7 @@ export const StageToolbar = React.memo(function StageToolbar({
               <input
                 ref={timelineInputRef}
                 type="range"
-                aria-label="Animation timeline scrubber"
+                aria-label="Preview time slider"
                 min={0}
                 max={timelineLoopSec}
                 step={0.02}
@@ -296,9 +303,9 @@ export const StageToolbar = React.memo(function StageToolbar({
           )}
 
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-[#F7F1E5]/48">Stage Overlays</span>
+            <span className="text-[11px] font-medium text-[#F7F1E5]/48">Display Extras</span>
             <label className="flex items-center justify-between py-1.5 cursor-pointer text-xs text-[#F7F1E5]/85 hover:text-[#F7F1E5]">
-              <span>Motion Trails</span>
+              <span>Movement Trails</span>
               <input
                 type="checkbox"
                 checked={showGhosts}
@@ -307,7 +314,7 @@ export const StageToolbar = React.memo(function StageToolbar({
               />
             </label>
             <label className="flex items-center justify-between py-1.5 cursor-pointer text-xs text-[#F7F1E5]/85 hover:text-[#F7F1E5]">
-              <span>Sticker Outline</span>
+              <span>Sticker Border</span>
               <input
                 type="checkbox"
                 checked={useStickerFilter}
@@ -316,7 +323,7 @@ export const StageToolbar = React.memo(function StageToolbar({
               />
             </label>
             <label className="flex items-center justify-between py-1.5 cursor-pointer text-xs text-[#F7F1E5]/85 hover:text-[#F7F1E5]">
-              <span>Layer Depth Labels</span>
+              <span>Show Part Count</span>
               <input
                 type="checkbox"
                 checked={debugDepth}
@@ -405,14 +412,14 @@ export const StageToolbar = React.memo(function StageToolbar({
           </>
         ) : (
           <div className="flex items-center gap-1.5 px-1.5 shrink-0">
-            <span className="font-mono text-[11px] tabular-nums text-[#8AE0D4] whitespace-nowrap">
-              3D · {dioramaDir}
+            <span className="text-[11px] font-medium text-[#8AE0D4] whitespace-nowrap">
+              3D · {DIRECTION_FRIENDLY[dioramaDir]}
             </span>
             <button
               type="button"
               onClick={onReset3DCamera}
-              title="Reset 3D camera"
-              aria-label="Reset 3D camera"
+              title="Center 3D view"
+              aria-label="Center 3D view"
               className="p-1 rounded-md text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -464,7 +471,7 @@ export const StageToolbar = React.memo(function StageToolbar({
             type="button"
             aria-pressed={showRig}
             onClick={onToggleRig}
-            title="Show draggable bone handles (R)"
+            title="Show pose handles"
             className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
               showRig
                 ? 'bg-[#E3B261]/20 text-[#F2CA85]'
@@ -472,14 +479,14 @@ export const StageToolbar = React.memo(function StageToolbar({
             }`}
           >
             <Move className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Bones</span>
+            <span className="hidden sm:inline">Handles</span>
           </button>
           <button
             type="button"
             aria-label="Display and zoom options"
             aria-expanded={openPopover === 'DISPLAY'}
             onClick={() => setOpenPopover((cur) => (cur === 'DISPLAY' ? null : 'DISPLAY'))}
-            title="Zoom & stage overlays"
+            title="Zoom and display extras"
             className={`relative p-1.5 rounded-lg transition-colors ${
               openPopover === 'DISPLAY' || hasDisplayOverlay
                 ? 'bg-white/[0.1] text-[#8AE0D4]'

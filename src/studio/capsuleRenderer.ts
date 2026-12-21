@@ -645,16 +645,11 @@ export function createStageStaticBackdrop(params: {
     }
     ctx.restore();
 
-    ctx.font = '500 10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(160, 226, 214, 0.44)';
-    ctx.fillText(`CROWN · ${capsuleHeightLabel}`, 30, Math.max(24, crownY - 8));
-    ctx.fillStyle = 'rgba(247, 241, 229, 0.38)';
-    ctx.fillText('FLOOR · Y=0', 30, Math.min(ch - 14, floorY + 15));
     if (isSitting) {
+      ctx.font = '500 10px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(227, 178, 97, 0.68)';
-      ctx.fillText('SEAT CUSHION', cw - 30, seatY - 7);
+      ctx.fillStyle = 'rgba(227, 178, 97, 0.72)';
+      ctx.fillText('Seat', cw - 30, seatY - 7);
       ctx.textAlign = 'left';
     }
   }
@@ -743,15 +738,19 @@ export function createStageStaticBackdrop(params: {
     ctx.arc(hx, hy, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Direction label below plinth
+    // Friendly angle label below plinth
+    const friendlyAngle =
+      v.dir === 'NE'
+        ? 'Back Right'
+        : v.dir === 'NW'
+          ? 'Back Left'
+          : v.dir === 'SE'
+            ? 'Front Right'
+            : 'Front Left';
     ctx.textAlign = 'center';
-    ctx.font = '600 11px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#F7F1E5';
-    ctx.fillText(meta.code, 0, ry + 20);
-
-    ctx.font = '500 10.5px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = 'rgba(247, 241, 229, 0.54)';
-    ctx.fillText(meta.subtitle, 0, ry + 35);
+    ctx.font = '600 11.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = isFocused ? '#F7F1E5' : 'rgba(247, 241, 229, 0.86)';
+    ctx.fillText(friendlyAngle, 0, ry + 22);
 
     ctx.restore();
   }
@@ -4842,7 +4841,7 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
       hudCtx.fillStyle = '#8AE0D4';
       hudCtx.textAlign = 'center';
       hudCtx.fillText(
-        `${depth.ordered.length} active · ${depth.culled.size} culled`,
+        `${depth.ordered.length} shown · ${depth.culled.size} hidden`,
         bx + 52,
         by + 12
       );

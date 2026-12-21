@@ -86,24 +86,24 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     ? [
         { id: 'SCULPT', label: 'Shape' },
         { id: 'ANGLES', label: 'Pose' },
-        { id: 'PHYSICS', label: 'Physics' },
-        { id: 'LAYERS', label: 'Layers' },
+        { id: 'PHYSICS', label: 'Bounce' },
+        { id: 'LAYERS', label: 'Order' },
       ]
     : [
         { id: 'SCULPT', label: 'Shape' },
         { id: 'ANGLES', label: 'Pose' },
-        { id: 'PHYSICS', label: 'Physics' },
+        { id: 'PHYSICS', label: 'Bounce' },
       ];
 
   const tabBar = (
     <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.07] space-y-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold text-[#F7F1E5]">Rig &amp; Proportions</h2>
+        <h2 className="text-[13px] font-semibold text-[#F7F1E5]">Body &amp; Pose</h2>
         <span className="text-[11px] text-[#F7F1E5]/48 truncate">{activeArchetypeLabel}</span>
       </div>
       <div
         role="tablist"
-        aria-label="Rig sections"
+        aria-label="Body and pose sections"
         className={`grid ${layersSlot ? 'grid-cols-4' : 'grid-cols-3'} gap-1 p-1 rounded-lg bg-[#0A1112]`}
       >
         {tabs.map(({ id, label }) => {
@@ -146,7 +146,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           {/* Mannequin Finish */}
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#F7F1E5]/85">Surface Finish</span>
+              <span className="text-xs font-semibold text-[#F7F1E5]/85">Preview Look</span>
               <button
                 type="button"
                 onClick={onResetProportions}
@@ -166,7 +166,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     : 'bg-white/[0.03] text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
                 }`}
               >
-                Felted Wool
+                Full Color
               </button>
               <button
                 type="button"
@@ -177,7 +177,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                     : 'bg-white/[0.03] text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
                 }`}
               >
-                Clay Study
+                Plain Clay
               </button>
             </div>
           </section>
@@ -205,11 +205,11 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   min={0.85}
                   max={1.15}
                   step={0.01}
-                  formatValue={(v) => `${v.toFixed(2)}×`}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
                   onChange={(v) => onUpdateProportions({ headScale: v })}
                 />
                 <StudioSlider
-                  label="Cheek Plushness"
+                  label="Cheek Roundness"
                   value={proportions.cheekPlushness}
                   defaultValue={DEFAULT_PROPORTIONS.cheekPlushness}
                   min={0}
@@ -220,23 +220,23 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   tone="warm"
                 />
                 <StudioSlider
-                  label="Neck Tuck"
+                  label="Neck Height"
                   value={proportions.neckSink}
                   defaultValue={DEFAULT_PROPORTIONS.neckSink}
                   min={-4}
                   max={4}
                   step={0.5}
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
+                  formatValue={(v) => (v === 0 ? 'Normal' : v > 0 ? `Lower ${v.toFixed(1)}` : `Higher ${Math.abs(v).toFixed(1)}`)}
                   onChange={(v) => onUpdateProportions({ neckSink: v })}
                 />
                 <StudioSlider
-                  label="Face Turn Depth"
+                  label="Head Turn Feel"
                   value={proportions.faceParallax}
                   defaultValue={DEFAULT_PROPORTIONS.faceParallax}
                   min={0}
                   max={2.0}
                   step={0.05}
-                  formatValue={(v) => `${v.toFixed(2)}×`}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
                   onChange={(v) => onUpdateProportions({ faceParallax: v })}
                   tone="warm"
                 />
@@ -261,13 +261,13 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             {openGroups.capsule && (
               <div className="space-y-3 pt-1">
                 <StudioSlider
-                  label="Height"
+                  label="Tallness"
                   value={proportions.capsuleHeight}
                   defaultValue={DEFAULT_PROPORTIONS.capsuleHeight}
                   min={1.15}
                   max={1.45}
                   step={0.01}
-                  formatValue={(v) => `${v.toFixed(2)}H`}
+                  formatValue={(v) => `${Math.round((v / 1.3) * 100)}%`}
                   onChange={(v) => onUpdateProportions({ capsuleHeight: v })}
                 />
                 <StudioSlider
@@ -312,13 +312,13 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   onChange={(v) => onUpdateProportions({ nubArmLength: v })}
                 />
                 <StudioSlider
-                  label="Arm Rest Angle"
+                  label="Arm Spread"
                   value={proportions.armRestSplay}
                   defaultValue={DEFAULT_PROPORTIONS.armRestSplay}
                   min={-14}
                   max={26}
                   step={0.5}
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
+                  formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
                   onChange={(v) => onUpdateProportions({ armRestSplay: v })}
                 />
                 <StudioSlider
@@ -526,7 +526,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 
             {capturedKeyframes.length === 0 ? (
               <p className="text-[11px] text-[#F7F1E5]/45 leading-relaxed">
-                Toggle Bones on the stage bar to drag joints directly, then save poses here.
+                Turn on Handles on the bottom bar to move your character directly, then save your favorite poses here.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -623,14 +623,14 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             </div>
           </section>
 
-          {/* Collapsible Spring Tuning */}
+          {/* Collapsible Bounciness */}
           <section className="pt-4 border-t border-white/[0.07]">
             <button
               type="button"
               onClick={() => toggleGroup('springs')}
               className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#F7F1E5]/72 hover:text-[#F7F1E5]"
             >
-              <span>Spring Tuning</span>
+              <span>Bounciness</span>
               {openGroups.springs ? (
                 <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
               ) : (
@@ -640,39 +640,39 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             {openGroups.springs && (
               <div className="space-y-3 pt-3">
                 <StudioSlider
-                  label="Spring Stiffness"
+                  label="Snappiness"
                   value={physics.springStiffness}
                   defaultValue={DEFAULT_PHYSICS.springStiffness}
                   min={35}
                   max={160}
                   step={1}
                   compact
-                  formatValue={(v) => `${Math.round(v)}`}
+                  formatValue={(v) => `${Math.round(((v - 35) / 125) * 100)}%`}
                   onChange={(v) => onUpdatePhysics({ springStiffness: v })}
                 />
                 <StudioSlider
-                  label="Spring Damping"
+                  label="Settle Smoothness"
                   value={physics.springDamping}
                   defaultValue={DEFAULT_PHYSICS.springDamping}
                   min={3}
                   max={18}
                   step={0.2}
                   compact
-                  formatValue={(v) => `${v.toFixed(1)}`}
+                  formatValue={(v) => `${Math.round(((v - 3) / 15) * 100)}%`}
                   onChange={(v) => onUpdatePhysics({ springDamping: v })}
                 />
               </div>
             )}
           </section>
 
-          {/* Collapsible Held Prop Offset */}
+          {/* Collapsible Hand Item Position */}
           <section className="pt-4 border-t border-white/[0.07]">
             <button
               type="button"
               onClick={() => toggleGroup('propSocket')}
               className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#F7F1E5]/72 hover:text-[#F7F1E5]"
             >
-              <span>Held Prop Alignment</span>
+              <span>Hand Item Position</span>
               {openGroups.propSocket ? (
                 <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
               ) : (
@@ -682,31 +682,31 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             {openGroups.propSocket && (
               <div className="space-y-3 pt-3">
                 <StudioSlider
-                  label="Prop Offset X"
+                  label="Left / Right"
                   value={physics.propSocketX}
                   defaultValue={DEFAULT_PHYSICS.propSocketX}
                   min={-16}
                   max={16}
                   step={0.5}
                   compact
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
+                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`}
                   onChange={(v) => onUpdatePhysics({ propSocketX: v })}
                   tone="warm"
                 />
                 <StudioSlider
-                  label="Prop Offset Y"
+                  label="Up / Down"
                   value={physics.propSocketY}
                   defaultValue={DEFAULT_PHYSICS.propSocketY}
                   min={-16}
                   max={16}
                   step={0.5}
                   compact
-                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}px`}
+                  formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`}
                   onChange={(v) => onUpdatePhysics({ propSocketY: v })}
                   tone="warm"
                 />
                 <label className="flex items-center justify-between pt-1 text-xs cursor-pointer">
-                  <span className="text-[#F7F1E5]/82">Keep Held Prop Level</span>
+                  <span className="text-[#F7F1E5]/82">Keep Item Upright</span>
                   <input
                     type="checkbox"
                     checked={physics.propAutoLevel}

@@ -125,14 +125,14 @@ export function ExpressionPanel({
                   liveFaceEnabled: !expression.liveFaceEnabled,
                 });
               }}
-              title="Toggle animated face expressions vs static wardrobe face"
+              title="Switch between animated moods and a simple still face"
               className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 expression.liveFaceEnabled
                   ? 'bg-[#52B3A6]/20 text-[#8AE0D4]'
                   : 'bg-white/[0.05] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
               }`}
             >
-              {expression.liveFaceEnabled ? 'Live Face' : 'Static'}
+              {expression.liveFaceEnabled ? 'Animated' : 'Simple'}
             </button>
             <button
               type="button"
@@ -190,7 +190,7 @@ export function ExpressionPanel({
           <>
             <div className="space-y-3" onPointerDown={() => onCheckpoint?.()}>
               <StudioSlider
-                label="Expression Strength"
+                label="Mood Strength"
                 value={expression.intensity}
                 defaultValue={1}
                 min={0}
@@ -217,11 +217,11 @@ export function ExpressionPanel({
                 >
                   <span className="flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#E3B261]" />
-                    <span>Tell &amp; Transition Feel</span>
+                    <span>Little Touches &amp; Feel</span>
                   </span>
                   <span className="flex items-center gap-1.5 text-[11px] text-[#F7F1E5]/48">
                     <span>
-                      {activeTell && activeTell.id !== 'none' ? activeTell.shortLabel : 'No tell'} ·{' '}
+                      {activeTell && activeTell.id !== 'none' ? activeTell.shortLabel : 'None'} ·{' '}
                       {activeFeel?.shortLabel ?? 'Natural'}
                     </span>
                     {showMoodExtras ? (
@@ -237,7 +237,7 @@ export function ExpressionPanel({
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                          Subtle Tell
+                          Little Touch
                         </span>
                         {expression.tellId !== 'none' && (
                           <button
@@ -281,15 +281,15 @@ export function ExpressionPanel({
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                          Transition Feel
+                          Movement Feel
                         </span>
                         <span className="text-[11px] text-[#7DD4C8]/80">
-                          {activeFeel?.label ?? 'Natural Acting'}
+                          {activeFeel?.label ?? 'Natural'}
                         </span>
                       </div>
                       <div
                         role="group"
-                        aria-label="Expression transition feel"
+                        aria-label="Movement feel"
                         className="grid grid-cols-4 gap-1"
                       >
                         {INFERENCE_SMOOTHING_OPTIONS.map((opt) => {
@@ -464,7 +464,7 @@ export function ExpressionPanel({
                   onClick={() => setShowEyeDetails((v) => !v)}
                   className="w-full flex items-center justify-between py-1 text-[11.5px] font-medium text-[#F7F1E5]/65 hover:text-[#F7F1E5]"
                 >
-                  <span>Eye &amp; Brow Fine-Tuning</span>
+                  <span>More Eye &amp; Brow Controls</span>
                   {showEyeDetails ? (
                     <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                   ) : (
@@ -475,7 +475,7 @@ export function ExpressionPanel({
                 {showEyeDetails && (
                   <div className="space-y-3 pt-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-[#F7F1E5]/50">Left / Right Link</span>
+                      <span className="text-[11px] text-[#F7F1E5]/50">Move Sides</span>
                       <button
                         type="button"
                         onClick={() => setLockSymmetry((v) => !v)}
@@ -484,12 +484,12 @@ export function ExpressionPanel({
                         {lockSymmetry ? (
                           <>
                             <Link2 className="w-3 h-3" />
-                            Symmetric
+                            Both Together
                           </>
                         ) : (
                           <>
                             <Unlink2 className="w-3 h-3 text-[#E3B261]" />
-                            <span className="text-[#E3B261]">Independent</span>
+                            <span className="text-[#E3B261]">Each Side</span>
                           </>
                         )}
                       </button>
@@ -534,7 +534,7 @@ export function ExpressionPanel({
                       onChange={(v) => onUpdateExpression({ eyeSquint: v })}
                     />
                     <StudioSlider
-                      label="Pupil Size"
+                      label="Eye Size"
                       value={expression.pupilScale}
                       defaultValue={1}
                       min={0.55}
@@ -545,7 +545,7 @@ export function ExpressionPanel({
                       onChange={(v) => onUpdateExpression({ pupilScale: v })}
                     />
                     <StudioSlider
-                      label="Eye Glisten"
+                      label="Eye Sparkle"
                       value={expression.eyeMoisture}
                       defaultValue={0.06}
                       min={0}
@@ -641,7 +641,7 @@ export function ExpressionPanel({
                     )}
 
                     <StudioSlider
-                      label="Brow Furrow"
+                      label="Brow Squeeze"
                       value={expression.browFurrow}
                       defaultValue={0}
                       min={0}
@@ -727,7 +727,7 @@ export function ExpressionPanel({
                   onClick={() => setShowMouthDetails((v) => !v)}
                   className="w-full flex items-center justify-between py-1 text-[11.5px] font-medium text-[#F7F1E5]/65 hover:text-[#F7F1E5]"
                 >
-                  <span>Mouth &amp; Living Motion</span>
+                  <span>More Mouth &amp; Blinks</span>
                   {showMouthDetails ? (
                     <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                   ) : (
@@ -749,7 +749,7 @@ export function ExpressionPanel({
                       onChange={(v) => onUpdateExpression({ mouthWidth: v })}
                     />
                     <StudioSlider
-                      label="Smirk Skew"
+                      label="Smile Tilt"
                       value={expression.mouthSkew}
                       defaultValue={0}
                       min={-1}
@@ -760,7 +760,7 @@ export function ExpressionPanel({
                       onChange={(v) => onUpdateExpression({ mouthSkew: v })}
                     />
                     <StudioSlider
-                      label="Lip Pucker"
+                      label="Pout"
                       value={expression.mouthPucker}
                       defaultValue={0}
                       min={0}
@@ -784,7 +784,7 @@ export function ExpressionPanel({
                     />
                     <div className="space-y-2 pt-2 border-t border-white/[0.06]">
                       <label className="flex items-center justify-between cursor-pointer">
-                        <span className="text-xs text-[#F7F1E5]/80">Auto-blink</span>
+                        <span className="text-xs text-[#F7F1E5]/80">Natural blinking</span>
                         <input
                           type="checkbox"
                           checked={expression.autoBlink}
@@ -798,7 +798,7 @@ export function ExpressionPanel({
                         />
                       </label>
                       <label className="flex items-center justify-between cursor-pointer">
-                        <span className="text-xs text-[#F7F1E5]/80">Subtle eye darts</span>
+                        <span className="text-xs text-[#F7F1E5]/80">Natural glancing</span>
                         <input
                           type="checkbox"
                           checked={expression.eyeDart}
@@ -825,7 +825,7 @@ export function ExpressionPanel({
             <div className="space-y-3">
               <span className="text-xs font-semibold text-[#F7F1E5]/85 block">Posture</span>
               <StudioSlider
-                label="Spine Curve"
+                label="Posture Lean"
                 value={expression.spineBend}
                 defaultValue={0.05}
                 min={-1}
@@ -847,7 +847,7 @@ export function ExpressionPanel({
                 onChange={(v) => onUpdateExpression({ shoulderShrug: v })}
               />
               <StudioSlider
-                label="Near Arm Curve"
+                label="Front Arm Bend"
                 value={expression.armCurveNear}
                 defaultValue={0.1}
                 min={-1}
@@ -857,7 +857,7 @@ export function ExpressionPanel({
                 onChange={(v) => onUpdateExpression({ armCurveNear: v })}
               />
               <StudioSlider
-                label="Far Arm Curve"
+                label="Back Arm Bend"
                 value={expression.armCurveFar}
                 defaultValue={-0.06}
                 min={-1}
@@ -875,7 +875,7 @@ export function ExpressionPanel({
                 onClick={() => setShowUpperBodyDetails((v) => !v)}
                 className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#F7F1E5]/72 hover:text-[#F7F1E5]"
               >
-                <span>Chest, Twist &amp; Neck</span>
+                <span>Chest, Twist &amp; Chin</span>
                 {showUpperBodyDetails ? (
                   <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                 ) : (
@@ -885,7 +885,7 @@ export function ExpressionPanel({
               {showUpperBodyDetails && (
                 <div className="space-y-3 pt-3">
                   <StudioSlider
-                    label="Chest Puff"
+                    label="Chest Out"
                     value={expression.chestPuff}
                     defaultValue={0.04}
                     min={-1}
@@ -907,7 +907,7 @@ export function ExpressionPanel({
                     onChange={(v) => onUpdateExpression({ shoulderTwist: v })}
                   />
                   <StudioSlider
-                    label="Head Tuck"
+                    label="Chin Tuck"
                     value={expression.headBob}
                     defaultValue={0}
                     min={-1}
@@ -928,7 +928,7 @@ export function ExpressionPanel({
                 onClick={() => setShowBreathDetails((v) => !v)}
                 className="w-full flex items-center justify-between py-1 text-xs font-medium text-[#F7F1E5]/72 hover:text-[#F7F1E5]"
               >
-                <span>Breathing &amp; Tremor</span>
+                <span>Breathing &amp; Shiver</span>
                 {showBreathDetails ? (
                   <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                 ) : (
@@ -956,11 +956,11 @@ export function ExpressionPanel({
                     max={2.4}
                     step={0.05}
                     compact
-                    formatValue={(v) => `${v.toFixed(2)}×`}
+                    formatValue={(v) => `${v.toFixed(1)}×`}
                     onChange={(v) => onUpdateExpression({ breathRate: v })}
                   />
                   <StudioSlider
-                    label="Shiver / Tremor"
+                    label="Shiver"
                     value={expression.shiverIntensity}
                     defaultValue={0}
                     min={0}

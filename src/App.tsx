@@ -51,19 +51,26 @@ type MobileSection = 'STAGE' | 'STYLE' | 'EXPRESS' | 'ANIMATE' | 'RIG';
 const TIMELINE_LOOP_SEC = 4.0;
 
 const WORKSPACE_TABS: { id: WorkspaceSection; label: string }[] = [
-  { id: 'STYLE', label: 'Style' },
-  { id: 'EXPRESS', label: 'Express' },
-  { id: 'ANIMATE', label: 'Animate' },
-  { id: 'RIG', label: 'Rig' },
+  { id: 'STYLE', label: 'Look' },
+  { id: 'EXPRESS', label: 'Mood' },
+  { id: 'ANIMATE', label: 'Motion' },
+  { id: 'RIG', label: 'Body' },
 ];
 
-const ANIMATE_VIEW_OPTS: { id: ActiveViewFilter; label: string }[] = [
-  { id: 'ALL', label: 'All 4' },
-  { id: 'SE', label: 'SE' },
-  { id: 'SW', label: 'SW' },
-  { id: 'NE', label: 'NE' },
-  { id: 'NW', label: 'NW' },
+const ANIMATE_VIEW_OPTS: { id: ActiveViewFilter; label: string; title: string }[] = [
+  { id: 'ALL', label: 'All', title: 'Show all 4 angles' },
+  { id: 'SE', label: 'Front R', title: 'Front right' },
+  { id: 'SW', label: 'Front L', title: 'Front left' },
+  { id: 'NE', label: 'Back R', title: 'Back right' },
+  { id: 'NW', label: 'Back L', title: 'Back left' },
 ];
+
+const DIRECTION_FRIENDLY: Record<Direction4, string> = {
+  SE: 'Front R',
+  SW: 'Front L',
+  NE: 'Back R',
+  NW: 'Back L',
+};
 
 export default function App() {
   const initialData = useMemo(() => loadStudioData(), []);
@@ -353,8 +360,8 @@ export default function App() {
         </div>
 
         <nav
-          aria-label="Studio workspaces"
-          className="hidden lg:flex items-center gap-1 p-1 rounded-lg bg-[#080F10] border border-white/[0.06]"
+          aria-label="Studio sections"
+          className="hidden lg:flex items-center gap-1 p-1 rounded-lg bg-[#080F10]"
         >
           {WORKSPACE_TABS.map((tab) => {
             const isActive = workspace === tab.id && isDrawerOpen;
@@ -414,7 +421,7 @@ export default function App() {
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            Export
+            Save &amp; Share
           </button>
         </div>
       </header>
@@ -450,7 +457,7 @@ export default function App() {
             aria-label="Studio tools panel"
             className={`${mobileSection !== 'STAGE' ? 'flex' : 'hidden'} ${
               isDrawerOpen ? 'lg:flex' : 'lg:hidden'
-            } flex-col w-full lg:w-[344px] xl:w-[360px] shrink-0 bg-[#111A1B] border-r border-white/[0.07] min-h-0`}
+            } flex-col w-full lg:w-[348px] xl:w-[364px] shrink-0 bg-[#111A1B] border-r border-white/[0.07] min-h-0`}
           >
             {activePanelSection === 'STYLE' && (
               <WardrobePanel
@@ -583,6 +590,7 @@ export default function App() {
                       <button
                         key={opt.id}
                         type="button"
+                        title={opt.title}
                         onClick={() => handleSelectView(opt.id)}
                         className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
                           activeView === opt.id
@@ -596,12 +604,13 @@ export default function App() {
                   </div>
                 )}
                 {stageMode === '3D' && (
-                  <div className="flex items-center gap-1 px-1 text-[11px] font-mono tabular-nums text-[#8AE0D4]">
-                    <span>3D · {dioramaDir}</span>
+                  <div className="flex items-center gap-1 px-1 text-[11px] font-medium text-[#8AE0D4]">
+                    <span>3D · {DIRECTION_FRIENDLY[dioramaDir]}</span>
                     <button
                       type="button"
                       onClick={() => setResetCameraTrigger((n) => n + 1)}
-                      aria-label="Reset 3D camera"
+                      aria-label="Center 3D view"
+                      title="Center 3D view"
                       className="p-0.5 rounded hover:bg-white/10 text-[#F7F1E5]/70"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -651,7 +660,7 @@ export default function App() {
                 ) : (
                   <>
                     <span className="hidden sm:inline text-[11px] text-[#F7F1E5]/65 whitespace-nowrap">
-                      Drag handles on character to pose
+                      Drag the dots on your character to pose
                     </span>
                     <button
                       type="button"
@@ -826,10 +835,10 @@ export default function App() {
         {(
           [
             { id: 'STAGE', label: 'Stage', icon: Compass },
-            { id: 'STYLE', label: 'Style', icon: Shirt },
-            { id: 'EXPRESS', label: 'Express', icon: Smile },
-            { id: 'ANIMATE', label: 'Animate', icon: Film },
-            { id: 'RIG', label: 'Rig', icon: Sliders },
+            { id: 'STYLE', label: 'Look', icon: Shirt },
+            { id: 'EXPRESS', label: 'Mood', icon: Smile },
+            { id: 'ANIMATE', label: 'Motion', icon: Film },
+            { id: 'RIG', label: 'Body', icon: Sliders },
           ] as const
         ).map(({ id, label, icon: Icon }) => {
           const active = mobileSection === id;
