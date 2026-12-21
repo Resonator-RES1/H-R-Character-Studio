@@ -3,21 +3,20 @@ import {
   Bookmark,
   ChevronDown,
   ChevronRight,
-  Compass,
   RotateCcw,
   Trash2,
   Wind,
 } from 'lucide-react';
 import {
+  BODY_ARCHETYPE_BY_ID,
   DEFAULT_PHYSICS,
   DEFAULT_POSE,
   DEFAULT_PROPORTIONS,
   QUICK_POSE_PRESETS,
-  SIMULATION_ANIM_PRESETS,
 } from './constants';
 import { StudioSlider } from './StudioSlider';
 import type {
-  AnimPresetId,
+  BodyArchetypeId,
   CapsulePhysicsConfig,
   CapsulePoseConfig,
   CapsuleProportionsConfig,
@@ -25,21 +24,18 @@ import type {
   MannequinFinishId,
 } from './types';
 
-export type InspectorWorkspace = 'SCULPT' | 'POSE';
-type PoseSubTab = 'ANGLES' | 'POSES' | 'PHYSICS';
+export type TechnicalSubTab = 'SCULPT' | 'ANGLES' | 'PHYSICS';
 
 interface InspectorPanelProps {
-  workspace: InspectorWorkspace;
   finish: MannequinFinishId;
   onSelectFinish: (finish: MannequinFinishId) => void;
+  activeArchetypeId?: BodyArchetypeId;
   proportions: CapsuleProportionsConfig;
   onUpdateProportions: (patch: Partial<CapsuleProportionsConfig>) => void;
   pose: CapsulePoseConfig;
   onUpdatePose: (patch: Partial<CapsulePoseConfig>) => void;
   physics: CapsulePhysicsConfig;
   onUpdatePhysics: (patch: Partial<CapsulePhysicsConfig>) => void;
-  animPreset: AnimPresetId;
-  onSelectAnimPreset: (preset: AnimPresetId) => void;
   onResetProportions: () => void;
   onResetPose: () => void;
   onTriggerPhysicsImpulse: () => void;
@@ -50,17 +46,15 @@ interface InspectorPanelProps {
 }
 
 export const InspectorPanel = React.memo(function InspectorPanel({
-  workspace,
   finish,
   onSelectFinish,
+  activeArchetypeId,
   proportions,
   onUpdateProportions,
   pose,
   onUpdatePose,
   physics,
   onUpdatePhysics,
-  animPreset,
-  onSelectAnimPreset,
   onResetProportions,
   onResetPose,
   onTriggerPhysicsImpulse,
@@ -69,7 +63,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   onApplyKeyframe,
   onDeleteKeyframe,
 }: InspectorPanelProps) {
-  const [poseSubTab, setPoseSubTab] = useState<PoseSubTab>('ANGLES');
+  const [subTab, setSubTab] = useState<TechnicalSubTab>('SCULPT');
   const [newPoseName, setNewPoseName] = useState('');
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     head: true,
@@ -81,25 +75,66 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  if (workspace === 'SCULPT') {
+  const activeArchetypeLabel =
+    BODY_ARCHETYPE_BY_ID[activeArchetypeId ?? 'classic_bean']?.label ?? 'Classic Bean';
+
+  const tabBar = (
+    <div className="shrink-0 px-4 pt-3 pb-2.5 border-b border-white/[0.07] space-y-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-xs font-semibold text-[#F7F1E5]">Sculpt &amp; Rig</h2>
+        <span className="text-[11px] text-[#F7F1E5]/48 truncate">{activeArchetypeLabel}</span>
+      </div>
+      <div
+        role="tablist"
+        aria-label="Technical controls"
+        className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0B1213] border border-white/[0.06]"
+      >
+        {(
+          [
+            { id: 'SCULPT' as const, label: 'Sculpt' },
+            { id: 'ANGLES' as const, label: 'Pose & 2.5D' },
+            { id: 'PHYSICS' as const, label: 'Physics' },
+          ] as const
+        ).map(({ id, label }) => {
+          const active = subTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(id)}
+              className={`py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                active
+                  ? 'bg-[#1D2E30] text-[#F7F1E5]'
+                  : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  if (subTab === 'SCULPT') {
     return (
       <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-        <div className="shrink-0 px-4 py-3 border-b border-white/[0.07] flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-semibold text-[#F7F1E5]">Capsule Proportions</h2>
-            <p className="text-[11px] text-[#F7F1E5]/50">Style 4 felted wool sculptor</p>
-          </div>
-          <button
-            type="button"
-            onClick={onResetProportions}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#7DD4C8] hover:bg-white/5 transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset All
-          </button>
-        </div>
-
+        {tabBar}
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#F7F1E5]/55">Capsule Proportions</span>
+            <button
+              type="button"
+              onClick={onResetProportions}
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#7DD4C8] hover:bg-white/5 transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset
+            </button>
+          </div>
+
           {/* Mannequin Finish */}
           <section className="space-y-2">
             <div className="text-[11px] font-medium text-[#F7F1E5]/55">Mannequin Finish</div>
@@ -296,47 +331,14 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     );
   }
 
-  // POSE & 2.5D WORKSPACE
+  // POSE & 2.5D + PHYSICS WORKSPACE
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-      <div className="shrink-0 p-3 border-b border-white/[0.07]">
-        <div
-          role="tablist"
-          aria-label="Pose controls"
-          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]"
-        >
-          {(
-            [
-              { id: 'ANGLES' as const, label: '2.5D Angles', icon: Compass },
-              { id: 'POSES' as const, label: 'Poses', icon: Bookmark },
-              { id: 'PHYSICS' as const, label: 'Physics', icon: Wind },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => {
-            const active = poseSubTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPoseSubTab(id)}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[#1D2E30] text-[#F7F1E5]'
-                    : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#52B3A6]' : ''}`} />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {tabBar}
 
-      {/* SUB-TAB 1: SIMPLIFIED CAPSULE 2.5D ANGLES */}
-      {poseSubTab === 'ANGLES' && (
-        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-4">
+      {/* SUB-TAB: 2.5D ANGLES + QUICK POSES + KEYFRAMES */}
+      {subTab === 'ANGLES' && (
+        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[#F7F1E5]/55">Quick Poses</span>
@@ -468,6 +470,18 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               onChange={(v) => onUpdatePose({ armReach: v })}
               compact
             />
+            <StudioSlider
+              label="Elbow Bend"
+              value={pose.armElbow ?? 0}
+              defaultValue={DEFAULT_POSE.armElbow}
+              min={-90}
+              max={135}
+              step={1}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
+              onChange={(v) => onUpdatePose({ armElbow: v })}
+              tone="warm"
+              compact
+            />
           </section>
 
           <section className="pt-3 border-t border-white/[0.07]">
@@ -483,47 +497,18 @@ export const InspectorPanel = React.memo(function InspectorPanel({
               tone="warm"
             />
           </section>
-        </div>
-      )}
 
-      {/* SUB-TAB 2: MAIN-GAME SIMULATION POSES & SAVED KEYFRAMES */}
-      {poseSubTab === 'POSES' && (
-        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
-          <section className="space-y-2.5">
-            <div>
-              <h2 className="text-xs font-semibold text-[#F7F1E5]">Simulation Pose Previews</h2>
-              <p className="text-[11px] text-[#F7F1E5]/50">
-                Main-game café action states for live sign-off
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {SIMULATION_ANIM_PRESETS.map((item) => {
-                const active = animPreset === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={item.desc}
-                    onClick={() => onSelectAnimPreset(item.id)}
-                    className={`last:odd:col-span-2 px-3 py-2 rounded-lg border text-xs font-medium text-left transition-colors ${
-                      active
-                        ? 'bg-[#D4603A]/20 border-[#D4603A]/80 text-[#F7F1E5]'
-                        : 'bg-[#0E1617]/75 border-white/[0.07] text-[#F7F1E5]/75 hover:bg-[#192627] hover:text-[#F7F1E5]'
-                    }`}
-                  >
-                    {item.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
+          {/* Saved Keyframes inside Pose & 2.5D */}
           <section className="space-y-2.5 pt-4 border-t border-white/[0.07]">
-            <h2 className="text-xs font-semibold text-[#F7F1E5]">Save Current Pose</h2>
-            <p className="text-xs text-[#F7F1E5]/55 leading-relaxed">
-              Toggle Skeleton to drag Head Look-At, Body Roll, or Hand Sockets directly on stage,
-              then capture poses to recall anytime.
-            </p>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#F7F1E5]/85 flex items-center gap-1.5">
+                <Bookmark className="w-3.5 h-3.5 text-[#52B3A6]" />
+                Saved Keyframes
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/45">
+                {capturedKeyframes.length}
+              </span>
+            </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -537,33 +522,21 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                 aria-label="Pose keyframe name"
                 value={newPoseName}
                 onChange={(e) => setNewPoseName(e.target.value)}
-                placeholder="Pose name (optional)"
-                className="flex-1 min-w-0 px-2.5 py-2 rounded-md bg-[#0E1617] border border-white/10 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+                placeholder="Name this pose..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#0E1617] border border-white/10 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
               />
               <button
                 type="submit"
-                className="px-3 py-2 rounded-md bg-[#D4603A] hover:bg-[#DF6D47] text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
+                className="px-3 py-1.5 rounded-md bg-[#D4603A] hover:bg-[#DF6D47] text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
               >
                 Capture
               </button>
             </form>
-          </section>
-
-          <section className="space-y-2 pt-3 border-t border-white/[0.07]">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#F7F1E5]/80">Saved Keyframes</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/45">
-                {capturedKeyframes.length}
-              </span>
-            </div>
 
             {capturedKeyframes.length === 0 ? (
-              <div className="p-4 rounded-lg bg-[#0E1617]/60 border border-white/[0.07] text-center space-y-1">
-                <div className="text-xs font-medium text-[#F7F1E5]/75">No saved poses yet</div>
-                <div className="text-[11px] text-[#F7F1E5]/45">
-                  Tweak angles or drag skeleton nodes and click Capture.
-                </div>
-              </div>
+              <p className="text-[11px] text-[#F7F1E5]/45">
+                Turn on Bones in Test to drag nodes directly on stage, then capture poses here.
+              </p>
             ) : (
               <div className="space-y-1.5">
                 {capturedKeyframes.map((kf) => (
@@ -597,8 +570,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         </div>
       )}
 
-      {/* SUB-TAB 3: SECONDARY MOTION, LOCOMOTION & PROP SOCKETS */}
-      {poseSubTab === 'PHYSICS' && (
+      {/* SUB-TAB: PHYSICS */}
+      {subTab === 'PHYSICS' && (
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">

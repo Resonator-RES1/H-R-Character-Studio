@@ -1,21 +1,78 @@
 import {
-  buildCapsuleSvgPath,
   clamp,
+  computeBentArmGeometry,
+  computeCapsuleContour,
   computeCapsuleMetrics,
+  getCapsuleHalfWidthAtY,
   type CapsuleGeometryMetrics,
 } from './capsuleEngine';
+export { getCapsuleHalfWidthAtY };
 import { DIRECTION_META } from './constants';
+import { drawExpressionTell, drawExpressiveFace } from './expressionRenderer';
+import {
+  drawExtendedApron,
+  drawExtendedEyewear,
+  drawExtendedFace,
+  drawExtendedGarment,
+  drawExtendedHairBack,
+  drawExtendedHairFront,
+  drawExtendedHeadwear,
+  drawExtendedProp,
+  drawExtendedScarfOrBag,
+  drawFrontHairDetail,
+  drawHairSheenAndStrands,
+  type ExtendedPatternHelpers,
+} from './wardrobeExtendedRenderer';
+import {
+  drawAtelierApron,
+  drawAtelierEyewear,
+  drawAtelierFace,
+  drawAtelierGarment,
+  drawAtelierHairBack,
+  drawAtelierHairFront,
+  drawAtelierHeadwear,
+  drawAtelierProp,
+  drawAtelierScarfOrBag,
+  drawFootwearOverlay,
+} from './wardrobeAtelierRenderer';
+import {
+  drawHairAccessories,
+  drawHairExtensions,
+  drawHairSideLocks,
+} from './hairLayerRenderer';
+import {
+  drawFaceDetail,
+  drawFacialHair,
+  drawLegwearOverlay,
+  drawNeckwear,
+  drawOuterwear,
+  drawWaistBelt,
+  drawWristwear,
+} from './wardrobeMultiPartRenderer';
+import {
+  drawAllAgesApron,
+  drawAllAgesEyewear,
+  drawAllAgesFootwear,
+  drawAllAgesGarment,
+  drawAllAgesHairBack,
+  drawAllAgesHairFront,
+  drawAllAgesHeadwear,
+  drawAllAgesProp,
+  drawAllAgesScarfOrBag,
+} from './wardrobeAllAgesRenderer';
 import type {
   ActiveViewFilter,
   CapsuleEvaluatedFrame,
   CapsuleLayerId,
   CapsuleNodeId,
   CapsuleRigPreset,
+  ColorMediumId,
   Direction4,
   MannequinFinishId,
   PropStyleId,
   SolvedCapsuleDepthResult,
   VectorPatternId,
+  WristwearStyleId,
 } from './types';
 
 export interface StageViewSlot {
@@ -41,9 +98,14 @@ interface PatternBank {
   ribbedKnit: CanvasPattern | null;
   stripedCotton: CanvasPattern | null;
   wovenCanvas: CanvasPattern | null;
+  pastelGrain: CanvasPattern | null;
+  watercolorWash: CanvasPattern | null;
+  oilImpasto: CanvasPattern | null;
+  copicStroke: CanvasPattern | null;
 }
 
 let cachedPatterns: PatternBank | null = null;
+let activeRenderMedium: ColorMediumId = 'felted_wool';
 
 /** Deterministic seeded PRNG so felted wool grain is 100% reproducible without Math.random() */
 function mulberry32(seed: number): () => number {
@@ -151,11 +213,94 @@ function getPatternBank(targetCtx: CanvasRenderingContext2D): PatternBank {
     cCtx.fillRect(7, 7, 2.5, 2.5);
   }
 
+  // 5. Pastel Chalk dusty paper tooth (72x72 deterministic grain)
+  const pastelCanvas = document.createElement('canvas');
+  pastelCanvas.width = 72;
+  pastelCanvas.height = 72;
+  const pCtx = pastelCanvas.getContext('2d');
+  if (pCtx) {
+    const rand = mulberry32(99103);
+    for (let i = 0; i < 340; i++) {
+      const x = rand() * 72;
+      const y = rand() * 72;
+      const r = 0.7 + rand() * 1.6;
+      pCtx.fillStyle = rand() > 0.35 ? 'rgba(255, 250, 245, 0.14)' : 'rgba(92, 68, 56, 0.055)';
+      pCtx.beginPath();
+      pCtx.arc(x, y, r, 0, Math.PI * 2);
+      pCtx.fill();
+    }
+  }
+
+  // 6. Watercolor Wash cold-press granulation & luminous pigment bloom (96x96)
+  const waterCanvas = document.createElement('canvas');
+  waterCanvas.width = 96;
+  waterCanvas.height = 96;
+  const wcCtx = waterCanvas.getContext('2d');
+  if (wcCtx) {
+    const rand = mulberry32(55217);
+    for (let i = 0; i < 18; i++) {
+      const x = rand() * 96;
+      const y = rand() * 96;
+      const rad = 10 + rand() * 18;
+      const g = wcCtx.createRadialGradient(x, y, 1, x, y, rad);
+      if (i % 2 === 0) {
+        g.addColorStop(0, 'rgba(255, 252, 246, 0.14)');
+        g.addColorStop(0.75, 'rgba(255, 252, 246, 0.02)');
+        g.addColorStop(1, 'rgba(72, 54, 48, 0.07)');
+      } else {
+        g.addColorStop(0, 'rgba(64, 52, 68, 0.075)');
+        g.addColorStop(1, 'rgba(64, 52, 68, 0)');
+      }
+      wcCtx.fillStyle = g;
+      wcCtx.beginPath();
+      wcCtx.arc(x, y, rad, 0, Math.PI * 2);
+      wcCtx.fill();
+    }
+  }
+
+  // 7. Oil Painting directional bristle impasto & linen weave (64x64)
+  const oilCanvas = document.createElement('canvas');
+  oilCanvas.width = 64;
+  oilCanvas.height = 64;
+  const oCtx = oilCanvas.getContext('2d');
+  if (oCtx) {
+    const rand = mulberry32(77319);
+    oCtx.lineCap = 'round';
+    for (let i = 0; i < 65; i++) {
+      const x = rand() * 64;
+      const y = rand() * 64;
+      const len = 8 + rand() * 12;
+      const ang = -0.58 + (rand() - 0.5) * 0.28;
+      oCtx.strokeStyle = rand() > 0.48 ? 'rgba(255, 246, 232, 0.10)' : 'rgba(32, 20, 14, 0.11)';
+      oCtx.lineWidth = 1.6 + rand() * 1.8;
+      oCtx.beginPath();
+      oCtx.moveTo(x, y);
+      oCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      oCtx.stroke();
+    }
+  }
+
+  // 8. Copic Marker clean alcohol-ink directional sheen bands (48x48)
+  const copicCanvas = document.createElement('canvas');
+  copicCanvas.width = 48;
+  copicCanvas.height = 48;
+  const cpCtx = copicCanvas.getContext('2d');
+  if (cpCtx) {
+    cpCtx.fillStyle = 'rgba(255, 255, 255, 0.055)';
+    cpCtx.fillRect(0, 0, 18, 48);
+    cpCtx.fillStyle = 'rgba(42, 34, 48, 0.035)';
+    cpCtx.fillRect(24, 0, 10, 48);
+  }
+
   cachedPatterns = {
     woolGrain: targetCtx.createPattern(woolCanvas, 'repeat'),
     ribbedKnit: targetCtx.createPattern(knitCanvas, 'repeat'),
     stripedCotton: targetCtx.createPattern(stripeCanvas, 'repeat'),
     wovenCanvas: targetCtx.createPattern(canvasTex, 'repeat'),
+    pastelGrain: targetCtx.createPattern(pastelCanvas, 'repeat'),
+    watercolorWash: targetCtx.createPattern(waterCanvas, 'repeat'),
+    oilImpasto: targetCtx.createPattern(oilCanvas, 'repeat'),
+    copicStroke: targetCtx.createPattern(copicCanvas, 'repeat'),
   };
   return cachedPatterns;
 }
@@ -170,8 +315,50 @@ export function shadeHex(hex: string, delta: number): string {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
-function resolveColor(hex: string, finish: MannequinFinishId, greyFallback: string): string {
-  return finish === 'GREYSCALE_STUDY' ? greyFallback : hex;
+function applyMediumToHex(hex: string, medium: ColorMediumId): string {
+  if (medium === 'felted_wool') return hex;
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const num = parseInt(clean, 16);
+  let r = (num >> 16) & 255;
+  let g = (num >> 8) & 255;
+  let b = num & 255;
+
+  if (medium === 'pastel_chalk') {
+    // Lift softly toward warm chalk paper (#F8F2EA)
+    r = Math.round(r * 0.74 + 248 * 0.26);
+    g = Math.round(g * 0.74 + 242 * 0.26);
+    b = Math.round(b * 0.74 + 234 * 0.26);
+  } else if (medium === 'watercolor') {
+    // Luminous cold-press translucency lift
+    r = Math.round(r * 0.85 + 250 * 0.15);
+    g = Math.round(g * 0.85 + 246 * 0.15);
+    b = Math.round(b * 0.85 + 240 * 0.15);
+  } else if (medium === 'oil_painting') {
+    // Rich deepened impasto pigment with gentle saturation boost
+    const avg = (r + g + b) / 3;
+    r = clamp(Math.round((avg + (r - avg) * 1.12) * 0.91), 0, 255);
+    g = clamp(Math.round((avg + (g - avg) * 1.12) * 0.90), 0, 255);
+    b = clamp(Math.round((avg + (b - avg) * 1.12) * 0.90), 0, 255);
+  } else if (medium === 'copic_marker') {
+    // Crisp alcohol-marker saturation boost
+    const avg = (r + g + b) / 3;
+    r = clamp(Math.round(avg + (r - avg) * 1.18 + 4), 0, 255);
+    g = clamp(Math.round(avg + (g - avg) * 1.18 + 4), 0, 255);
+    b = clamp(Math.round(avg + (b - avg) * 1.18 + 4), 0, 255);
+  }
+
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function resolveColor(
+  hex: string,
+  finish: MannequinFinishId,
+  greyFallback: string,
+  medium: ColorMediumId = 'felted_wool'
+): string {
+  if (finish === 'GREYSCALE_STUDY') return greyFallback;
+  return applyMediumToHex(hex, medium);
 }
 
 function applyPatternOverlay(
@@ -180,23 +367,44 @@ function applyPatternOverlay(
   finish: MannequinFinishId,
   patterns: PatternBank
 ): void {
-  if (finish === 'GREYSCALE_STUDY' || patternId === 'flat_matte') return;
-  const pat =
-    patternId === 'ribbed_knit'
-      ? patterns.ribbedKnit
-      : patternId === 'striped_cotton'
-        ? patterns.stripedCotton
-        : patternId === 'woven_canvas'
-          ? patterns.wovenCanvas
-          : patterns.woolGrain;
-  if (pat) {
-    ctx.fillStyle = pat;
-    ctx.fill();
+  if (finish === 'GREYSCALE_STUDY') return;
+
+  // Apply fabric weave pattern if not flat_matte
+  if (patternId !== 'flat_matte') {
+    const pat =
+      patternId === 'ribbed_knit'
+        ? patterns.ribbedKnit
+        : patternId === 'striped_cotton'
+          ? patterns.stripedCotton
+          : patternId === 'woven_canvas'
+            ? patterns.wovenCanvas
+            : activeRenderMedium === 'felted_wool'
+              ? patterns.woolGrain
+              : null;
+    if (pat) {
+      ctx.fillStyle = pat;
+      ctx.fill();
+    }
   }
-  if (patternId !== 'felted_wool' && patterns.woolGrain) {
+
+  // Apply active artistic Color Medium surface finish across the fill
+  const mediumPat =
+    activeRenderMedium === 'pastel_chalk'
+      ? patterns.pastelGrain
+      : activeRenderMedium === 'watercolor'
+        ? patterns.watercolorWash
+        : activeRenderMedium === 'oil_painting'
+          ? patterns.oilImpasto
+          : activeRenderMedium === 'copic_marker'
+            ? patterns.copicStroke
+            : patternId !== 'felted_wool' && patternId !== 'flat_matte'
+              ? patterns.woolGrain
+              : null;
+
+  if (mediumPat) {
     ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.fillStyle = patterns.woolGrain;
+    ctx.globalAlpha = activeRenderMedium === 'felted_wool' ? 0.45 : 0.85;
+    ctx.fillStyle = mediumPat;
     ctx.fill();
     ctx.restore();
   }
@@ -248,94 +456,212 @@ export function createStageStaticBackdrop(params: {
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Studio drafting table background
-  const bg = ctx.createRadialGradient(cw * 0.5, ch * 0.44, 40, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.72);
-  bg.addColorStop(0, '#142224');
-  bg.addColorStop(1, '#0D1516');
+  // Deep-pine atelier drafting mat with soft central lighting pool
+  const bg = ctx.createRadialGradient(
+    cw * 0.5,
+    ch * 0.43,
+    Math.min(cw, ch) * 0.06,
+    cw * 0.5,
+    ch * 0.5,
+    Math.max(cw, ch) * 0.78
+  );
+  bg.addColorStop(0, '#182C2B');
+  bg.addColorStop(0.45, '#122121');
+  bg.addColorStop(1, '#0A1313');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, cw, ch);
 
-  // Subtle blueprint grid
-  ctx.strokeStyle = 'rgba(82, 179, 166, 0.045)';
-  ctx.lineWidth = 1;
+  // Dual-tier dark green drafting grid (minor 24px, major 96px)
   const minor = 24;
+  const major = minor * 4;
+  const offsetX = Math.round((cw % major) * 0.5);
+  const offsetY = Math.round((ch % major) * 0.5);
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(88, 186, 168, 0.05)';
   ctx.beginPath();
-  for (let x = 0; x <= cw; x += minor) {
+  for (let x = offsetX % minor; x <= cw; x += minor) {
     ctx.moveTo(x + 0.5, 0);
     ctx.lineTo(x + 0.5, ch);
   }
-  for (let y = 0; y <= ch; y += minor) {
+  for (let y = offsetY % minor; y <= ch; y += minor) {
     ctx.moveTo(0, y + 0.5);
     ctx.lineTo(cw, y + 0.5);
   }
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(82, 179, 166, 0.085)';
+  ctx.strokeStyle = 'rgba(92, 194, 174, 0.105)';
   ctx.beginPath();
-  for (let x = 0; x <= cw; x += minor * 4) {
+  for (let x = offsetX % major; x <= cw; x += major) {
     ctx.moveTo(x + 0.5, 0);
     ctx.lineTo(x + 0.5, ch);
   }
-  for (let y = 0; y <= ch; y += minor * 4) {
+  for (let y = offsetY % major; y <= ch; y += major) {
     ctx.moveTo(0, y + 0.5);
     ctx.lineTo(cw, y + 0.5);
   }
   ctx.stroke();
 
-  // Horizontal datum guide lines (Floor Y=0, Crown Height, optional Chair Cushion datum)
+  // Subtle '+' crosshair ticks at major grid intersections
+  ctx.strokeStyle = 'rgba(130, 224, 206, 0.16)';
+  ctx.beginPath();
+  for (let x = offsetX % major; x <= cw; x += major) {
+    for (let y = offsetY % major; y <= ch; y += major) {
+      ctx.moveTo(x - 3.5 + 0.5, y + 0.5);
+      ctx.lineTo(x + 3.5 + 0.5, y + 0.5);
+      ctx.moveTo(x + 0.5, y - 3.5 + 0.5);
+      ctx.lineTo(x + 0.5, y + 3.5 + 0.5);
+    }
+  }
+  ctx.stroke();
+
+  // Soft warm stage glow behind the puppet horizon line so silhouettes read cleanly
+  if (!isGrid2x2) {
+    const horizonGlow = ctx.createRadialGradient(
+      cw * 0.5,
+      floorY - (floorY - crownY) * 0.42,
+      20,
+      cw * 0.5,
+      floorY - (floorY - crownY) * 0.35,
+      Math.max(cw * 0.46, 260)
+    );
+    horizonGlow.addColorStop(0, 'rgba(247, 232, 202, 0.065)');
+    horizonGlow.addColorStop(0.55, 'rgba(92, 186, 168, 0.035)');
+    horizonGlow.addColorStop(1, 'rgba(10, 19, 19, 0)');
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 0, cw, ch);
+  }
+
+  // Subtle atmospheric darkening below floor plane to ground the stage
+  if (!isGrid2x2 && floorY < ch) {
+    const floorShade = ctx.createLinearGradient(0, floorY, 0, ch);
+    floorShade.addColorStop(0, 'rgba(8, 16, 16, 0.24)');
+    floorShade.addColorStop(1, 'rgba(6, 12, 12, 0.48)');
+    ctx.fillStyle = floorShade;
+    ctx.fillRect(0, floorY, cw, ch - floorY);
+  }
+
+  // Outer vignette keeps eye drawn calmly toward the active puppet(s)
+  const vig = ctx.createRadialGradient(
+    cw * 0.5,
+    ch * 0.48,
+    Math.min(cw, ch) * 0.28,
+    cw * 0.5,
+    ch * 0.5,
+    Math.max(cw, ch) * 0.72
+  );
+  vig.addColorStop(0, 'rgba(8, 16, 16, 0)');
+  vig.addColorStop(1, 'rgba(5, 11, 11, 0.46)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Subtle drafting corner framing brackets
+  if (cw >= 380 && ch >= 300) {
+    const m = 18;
+    const arm = 14;
+    ctx.strokeStyle = 'rgba(116, 210, 194, 0.22)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(m, m + arm);
+    ctx.lineTo(m, m);
+    ctx.lineTo(m + arm, m);
+    // Top-right
+    ctx.moveTo(cw - m - arm, m);
+    ctx.lineTo(cw - m, m);
+    ctx.lineTo(cw - m, m + arm);
+    // Bottom-left
+    ctx.moveTo(m, ch - m - arm);
+    ctx.lineTo(m, ch - m);
+    ctx.lineTo(m + arm, ch - m);
+    // Bottom-right
+    ctx.moveTo(cw - m - arm, ch - m);
+    ctx.lineTo(cw - m, ch - m);
+    ctx.lineTo(cw - m, ch - m - arm);
+    ctx.stroke();
+  }
+
+  // Quiet horizontal datum guides (Floor baseline, Crown height, optional Chair cushion)
   if (!isGrid2x2) {
     ctx.save();
-    ctx.setLineDash([5, 5]);
     ctx.lineWidth = 1;
 
-    ctx.strokeStyle = 'rgba(82, 179, 166, 0.24)';
+    // Crisp floor baseline with edge fade
+    const floorGrad = ctx.createLinearGradient(24, 0, cw - 24, 0);
+    floorGrad.addColorStop(0, 'rgba(92, 194, 174, 0)');
+    floorGrad.addColorStop(0.12, 'rgba(92, 194, 174, 0.34)');
+    floorGrad.addColorStop(0.88, 'rgba(92, 194, 174, 0.34)');
+    floorGrad.addColorStop(1, 'rgba(92, 194, 174, 0)');
+    ctx.strokeStyle = floorGrad;
     ctx.beginPath();
-    ctx.moveTo(20, floorY + 0.5);
-    ctx.lineTo(cw - 20, floorY + 0.5);
+    ctx.moveTo(24, floorY + 0.5);
+    ctx.lineTo(cw - 24, floorY + 0.5);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(82, 179, 166, 0.16)';
+    // Subtle dashed crown datum
+    ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = 'rgba(130, 224, 206, 0.16)';
     ctx.beginPath();
-    ctx.moveTo(20, crownY + 0.5);
-    ctx.lineTo(cw - 20, crownY + 0.5);
+    ctx.moveTo(32, crownY + 0.5);
+    ctx.lineTo(cw - 32, crownY + 0.5);
     ctx.stroke();
 
     if (isSitting) {
-      ctx.strokeStyle = 'rgba(227, 178, 97, 0.34)';
+      ctx.strokeStyle = 'rgba(227, 178, 97, 0.32)';
       ctx.beginPath();
-      ctx.moveTo(20, seatY + 0.5);
-      ctx.lineTo(cw - 20, seatY + 0.5);
+      ctx.moveTo(32, seatY + 0.5);
+      ctx.lineTo(cw - 32, seatY + 0.5);
       ctx.stroke();
     }
     ctx.restore();
 
-    ctx.font = '500 10.5px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(138, 224, 212, 0.55)';
-    ctx.fillText(`Crown Datum · ${capsuleHeightLabel}`, 24, Math.max(18, crownY - 7));
-    ctx.fillStyle = 'rgba(247, 241, 229, 0.45)';
-    ctx.fillText('Floor Datum (Root Y = 0.0)', 24, floorY + 14);
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(160, 226, 214, 0.44)';
+    ctx.fillText(`CROWN · ${capsuleHeightLabel}`, 30, Math.max(24, crownY - 8));
+    ctx.fillStyle = 'rgba(247, 241, 229, 0.38)';
+    ctx.fillText('FLOOR · Y=0', 30, Math.min(ch - 14, floorY + 15));
     if (isSitting) {
-      ctx.fillStyle = 'rgba(227, 178, 97, 0.72)';
-      ctx.fillText('Seat Cushion Datum', cw - 146, seatY - 6);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(227, 178, 97, 0.68)';
+      ctx.fillText('SEAT CUSHION', cw - 30, seatY - 7);
+      ctx.textAlign = 'left';
     }
   }
 
-  // Per-direction isometric ground compass rings & captions
+  // Per-direction studio plinth discs & crisp turnaround captions
   for (let i = 0; i < views.length; i++) {
     const v = views[i];
     const meta = DIRECTION_META[v.dir];
-    const rx = 56 * v.scale;
-    const ry = 19 * v.scale;
+    const isFocused = activeView === v.dir;
+    const rx = 60 * v.scale;
+    const ry = 19.5 * v.scale;
 
     ctx.save();
     ctx.translate(v.cx, v.floorY);
+
+    // Subtle soft plinth pool beneath feet
+    const plinthPool = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.15);
+    plinthPool.addColorStop(
+      0,
+      isFocused ? 'rgba(212, 96, 58, 0.13)' : 'rgba(92, 194, 174, 0.095)'
+    );
+    plinthPool.addColorStop(0.65, 'rgba(92, 194, 174, 0.025)');
+    plinthPool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.save();
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = plinthPool;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     // Subtle chair stool block behind puppet when in Sit & Sip
     if (isSitting) {
       const sw = 44 * v.scale;
       const sh = 14 * v.scale;
-      ctx.fillStyle = 'rgba(182, 131, 86, 0.18)';
-      ctx.strokeStyle = 'rgba(227, 178, 97, 0.45)';
+      ctx.fillStyle = 'rgba(182, 131, 86, 0.2)';
+      ctx.strokeStyle = 'rgba(227, 178, 97, 0.48)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.roundRect(-sw * 0.5, -sh - 3 * v.scale, sw, sh, 4 * v.scale);
@@ -343,42 +669,59 @@ export function createStageStaticBackdrop(params: {
       ctx.stroke();
     }
 
-    // Isometric ground ring
-    ctx.strokeStyle =
-      activeView === v.dir ? 'rgba(212, 96, 58, 0.65)' : 'rgba(82, 179, 166, 0.25)';
-    ctx.lineWidth = activeView === v.dir ? 1.5 : 1;
+    // Outer calibrated isometric plinth ring
+    ctx.strokeStyle = isFocused
+      ? 'rgba(222, 118, 78, 0.65)'
+      : 'rgba(98, 198, 178, 0.26)';
+    ctx.lineWidth = isFocused ? 1.5 : 1;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 30-degree isometric axes
-    ctx.strokeStyle = 'rgba(82, 179, 166, 0.14)';
+    // Inner subtle dashed compass ring
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(130, 224, 206, 0.14)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(-rx * 0.86, -ry * 0.5);
-    ctx.lineTo(rx * 0.86, ry * 0.5);
-    ctx.moveTo(-rx * 0.86, ry * 0.5);
-    ctx.lineTo(rx * 0.86, -ry * 0.5);
+    ctx.ellipse(0, 0, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 30-degree isometric axes
+    ctx.strokeStyle = 'rgba(104, 202, 184, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.88, -ry * 0.5);
+    ctx.lineTo(rx * 0.88, ry * 0.5);
+    ctx.moveTo(-rx * 0.88, ry * 0.5);
+    ctx.lineTo(rx * 0.88, -ry * 0.5);
     ctx.stroke();
 
-    // Small ground facing tick arrow
-    const hx = meta.headingVec.x * rx * 1.05;
-    const hy = meta.headingVec.y * ry * 1.15;
+    // Small crisp ground facing tick arrow
+    const hx = meta.headingVec.x * rx * 1.1;
+    const hy = meta.headingVec.y * ry * 1.18;
+    const bx = meta.headingVec.x * rx * 0.76;
+    const by = meta.headingVec.y * ry * 0.82;
     ctx.strokeStyle = meta.accentHex;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(hx * 0.72, hy * 0.72);
+    ctx.moveTo(bx, by);
     ctx.lineTo(hx, hy);
     ctx.stroke();
+    ctx.fillStyle = meta.accentHex;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 2.2, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Direction label below ellipse
+    // Direction label below plinth
     ctx.textAlign = 'center';
-    ctx.font = '600 11.5px "JetBrains Mono", monospace';
+    ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.fillStyle = '#F7F1E5';
-    ctx.fillText(meta.code, 0, ry + 18);
+    ctx.fillText(meta.code, 0, ry + 20);
 
     ctx.font = '500 10.5px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = meta.accentHex;
-    ctx.fillText(meta.subtitle, 0, ry + 33);
+    ctx.fillStyle = 'rgba(247, 241, 229, 0.54)';
+    ctx.fillText(meta.subtitle, 0, ry + 35);
 
     ctx.restore();
   }
@@ -386,75 +729,20 @@ export function createStageStaticBackdrop(params: {
   return canvas;
 }
 
-/** Traces the seamless Style 4 teardrop capsule silhouette on a 2D context (centered on Body COM) */
-function traceCapsulePath(ctx: CanvasRenderingContext2D, m: CapsuleGeometryMetrics): void {
-  const path2d = new Path2D(buildCapsuleSvgPath(m));
-  // Fallback trace via bezierCurveTo so clip() & stroke() work consistently everywhere
-  const topY = m.crownLocalY;
-  const botY = m.bottomLocalY;
-  const h = m.bodyHeight;
-  const cheekY = topY + h * 0.36;
-  const midY = topY + h * 0.64;
-  const rTop = m.topHalfW;
-  const rCheek = m.cheekHalfW;
-  const rBase = m.baseHalfW;
-  void path2d;
-
+/** Traces the single-source-of-truth Style 4 sculpted head-neck-belly silhouette on a 2D context */
+function traceCapsulePath(
+  ctx: CanvasRenderingContext2D,
+  m: CapsuleGeometryMetrics,
+  spineBend = 0,
+  chestPuff = 0
+): void {
+  const contour = computeCapsuleContour(m, spineBend, chestPuff);
   ctx.beginPath();
-  ctx.moveTo(0, topY);
-  ctx.bezierCurveTo(rTop * 0.68, topY, rCheek * 0.96, topY + h * 0.13, rCheek, cheekY);
-  ctx.bezierCurveTo(
-    rCheek * 1.03,
-    topY + h * 0.5,
-    rBase * 1.04,
-    midY + h * 0.14,
-    rBase * 0.92,
-    botY - h * 0.12
-  );
-  ctx.bezierCurveTo(rBase * 0.78, botY + 1.5, rBase * 0.36, botY + 3.2, 0, botY + 3.2);
-  ctx.bezierCurveTo(-rBase * 0.36, botY + 3.2, -rBase * 0.78, botY + 1.5, -rBase * 0.92, botY - h * 0.12);
-  ctx.bezierCurveTo(
-    -rBase * 1.04,
-    midY + h * 0.14,
-    -rCheek * 1.03,
-    topY + h * 0.5,
-    -rCheek,
-    cheekY
-  );
-  ctx.bezierCurveTo(-rCheek * 0.96, topY + h * 0.13, -rTop * 0.68, topY, 0, topY);
+  ctx.moveTo(contour.startX, contour.startY);
+  for (const seg of contour.segments) {
+    ctx.bezierCurveTo(seg.cp1x, seg.cp1y, seg.cp2x, seg.cp2y, seg.x, seg.y);
+  }
   ctx.closePath();
-}
-
-/**
- * Approximates the exact horizontal half-width of the seamless Style 4 teardrop capsule
- * at a given local Y (relative to Body COM = 0). Keeps collars, scarves, cuffs, and hats
- * hugging the baseline contour tightly across every proportion slider value.
- */
-export function getCapsuleHalfWidthAtY(m: CapsuleGeometryMetrics, y: number): number {
-  const topY = m.crownLocalY;
-  const botY = m.bottomLocalY;
-  const h = Math.max(1, botY - topY);
-  const t = clamp((y - topY) / h, 0, 1);
-
-  if (t < 0.36) {
-    // Rounded upper dome blending smoothly from 0 at apex to cheekHalfW
-    const u = t / 0.36;
-    const dome = Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
-    const blended = dome * 0.72 + Math.pow(u, 0.55) * 0.28;
-    return m.cheekHalfW * blended;
-  }
-  if (t < 0.64) {
-    const u = (t - 0.36) / 0.28;
-    const s = u * u * (3 - 2 * u);
-    return m.cheekHalfW + (m.midHalfW - m.cheekHalfW) * s;
-  }
-  if (t < 0.88) {
-    const u = (t - 0.64) / 0.24;
-    const s = u * u * (3 - 2 * u);
-    return m.midHalfW + (m.baseHalfW * 0.99 - m.midHalfW) * s;
-  }
-  const u = (t - 0.88) / 0.12;
-  return m.baseHalfW * 0.99 * Math.sqrt(Math.max(0, 1 - u * u * 0.92));
 }
 
 function drawNubArm(
@@ -462,7 +750,8 @@ function drawNubArm(
   x: number,
   y: number,
   rotation: number,
-  length: number,
+  upperLen: number,
+  forearmLen: number,
   fillHex: string,
   patternId: VectorPatternId,
   inkHex: string,
@@ -470,18 +759,44 @@ function drawNubArm(
   finish: MannequinFinishId,
   patterns: PatternBank,
   isFar: boolean,
-  woolHandHex?: string
+  woolHandHex?: string,
+  bendRad = 0,
+  wristwear?: { style: WristwearStyleId; colorHex: string; h: ExtendedPatternHelpers }
 ): void {
-  const topR = 8.4;
-  const tipR = 7.2;
+  const g = computeBentArmGeometry(upperLen, forearmLen, bendRad);
+  const { topR, elbowR, tipR } = g;
   const baseFill = isFar ? shadeHex(fillHex, -16) : fillHex;
 
   const traceArmShape = () => {
     ctx.beginPath();
     ctx.moveTo(-topR, 0);
-    ctx.quadraticCurveTo(-topR * 1.08, length * 0.52, -tipR, length - tipR * 0.25);
-    ctx.arc(0, length - tipR * 0.25, tipR, Math.PI, 0, true);
-    ctx.quadraticCurveTo(topR * 1.08, length * 0.52, topR, 0);
+
+    if (g.bendRad <= -0.005) {
+      // Forward flex: outer convex arc on left (-X), crisp rounded crook on right (+X)
+      ctx.lineTo(-elbowR, g.elbowY);
+      ctx.arc(0, g.elbowY, elbowR, Math.PI, Math.PI + g.bendRad, true);
+      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
+      ctx.lineTo(g.innerForearmX, g.innerForearmY);
+      ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerUpperX, g.innerUpperY);
+      ctx.lineTo(topR, 0);
+    } else if (g.bendRad >= 0.005) {
+      // Backward flex: crisp rounded crook on left (-X), outer convex arc on right (+X)
+      ctx.lineTo(g.innerUpperX, g.innerUpperY);
+      ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerForearmX, g.innerForearmY);
+      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
+      ctx.lineTo(g.elbowRightX, g.elbowRightY);
+      ctx.arc(0, g.elbowY, elbowR, g.bendRad, 0, true);
+      ctx.lineTo(topR, 0);
+    } else {
+      ctx.lineTo(-elbowR, g.elbowY);
+      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
+      ctx.lineTo(elbowR, g.elbowY);
+      ctx.lineTo(topR, 0);
+    }
+
     ctx.arc(0, 0, topR, 0, Math.PI, true);
     ctx.closePath();
   };
@@ -492,7 +807,12 @@ function drawNubArm(
 
   traceArmShape();
 
-  const grad = ctx.createLinearGradient(-topR, 0, topR, length);
+  const grad = ctx.createLinearGradient(
+    -topR,
+    0,
+    Math.max(topR, g.tipCx + tipR),
+    Math.max(g.elbowY, g.tipCy + tipR)
+  );
   grad.addColorStop(0, shadeHex(baseFill, 14));
   grad.addColorStop(0.55, baseFill);
   grad.addColorStop(1, shadeHex(baseFill, -20));
@@ -503,10 +823,13 @@ function drawNubArm(
   ctx.clip();
   applyPatternOverlay(ctx, patternId, finish, patterns);
 
-  // Cozy knitted wrist cuff + peeking wool nub hand when wearing a torso garment
+  // Cozy knitted wrist cuff + peeking wool nub hand when wearing a torso garment (tracks bent forearm!)
   if (woolHandHex) {
-    const cuffY = length - tipR * 1.15;
     const handColor = isFar ? shadeHex(woolHandHex, -18) : woolHandHex;
+    ctx.save();
+    ctx.translate(g.tipCx, g.tipCy);
+    ctx.rotate(g.bendRad);
+    const cuffY = -tipR * 0.9;
     // Peeking felted wool hand tip
     ctx.fillStyle = handColor;
     ctx.beginPath();
@@ -538,6 +861,7 @@ function drawNubArm(
       ctx.lineTo(rx, cuffY + 3.1);
       ctx.stroke();
     }
+    ctx.restore();
   }
   ctx.restore();
 
@@ -548,7 +872,107 @@ function drawNubArm(
   ctx.lineCap = 'round';
   ctx.stroke();
 
+  if (g.showCrease) {
+    const creaseAlpha = clamp((Math.abs(g.bendRad) - 0.36) / 0.6, 0, 1) * 0.58;
+    ctx.save();
+    ctx.globalAlpha *= creaseAlpha;
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = Math.max(1.1, inkWidth * 0.58);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(g.creaseStartX, g.creaseStartY);
+    ctx.lineTo(g.creaseEndX, g.creaseEndY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (wristwear && wristwear.style !== 'none') {
+    ctx.save();
+    ctx.translate(g.tipCx, g.tipCy);
+    ctx.rotate(g.bendRad);
+    drawWristwear({
+      ctx,
+      style: wristwear.style,
+      colorHex: wristwear.colorHex,
+      inkHex,
+      inkW: inkWidth,
+      armLength: upperLen + forearmLen,
+      armCurve: -g.bendRad / 0.45,
+      armThickness: tipR * 2,
+      isFar,
+      finish,
+      h: wristwear.h,
+    });
+    ctx.restore();
+  }
+
   ctx.restore();
+}
+
+interface PropSocketProfile {
+  /** Outward X offset from hand tip (multiplied by outwardSign) */
+  ox: number;
+  /** Y offset from hand tip (negative lifts above palm) */
+  oy: number;
+  /** Calibrated scale relative to ~72px capsule body width */
+  scale: number;
+  /** How the rounded wool nub hand meets the prop */
+  grip: 'tray' | 'cup_wrap' | 'handle' | 'flat_hold' | 'hanging';
+  /** Mirror asymmetric +X handles/spouts away from torso */
+  mirrorToOutward: boolean;
+  /** Relative thumb/clasp nub position inside the hand frame */
+  claspX: number;
+  claspY: number;
+}
+
+const PROP_SOCKET_PROFILES: Record<Exclude<PropStyleId, 'none'>, PropSocketProfile> = {
+  // Core 5
+  latte_mug: { ox: 5.5, oy: -4.5, scale: 1.08, grip: 'cup_wrap', mirrorToOutward: true, claspX: -1.5, claspY: 1.0 },
+  cafe_tray: { ox: 7.5, oy: -8.5, scale: 1.06, grip: 'tray', mirrorToOutward: true, claspX: 0, claspY: -1.5 },
+  notebook: { ox: 4.5, oy: -4.0, scale: 1.06, grip: 'flat_hold', mirrorToOutward: true, claspX: -2.0, claspY: 2.5 },
+  pastry_bag: { ox: 4.5, oy: -3.5, scale: 1.06, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.5, claspY: 2.0 },
+  takeaway_cup: { ox: 4.5, oy: -4.5, scale: 1.08, grip: 'cup_wrap', mirrorToOutward: false, claspX: -1.5, claspY: 1.5 },
+  // Extended 11
+  espresso_shot: { ox: 5.5, oy: -6.0, scale: 1.12, grip: 'tray', mirrorToOutward: true, claspX: 0, claspY: -1.0 },
+  matcha_bowl: { ox: 5.5, oy: -6.5, scale: 1.12, grip: 'tray', mirrorToOutward: false, claspX: 0, claspY: -1.0 },
+  teapot_ceramic: { ox: 7.5, oy: -5.0, scale: 1.08, grip: 'handle', mirrorToOutward: true, claspX: -2.0, claspY: 1.0 },
+  croissant_plate: { ox: 6.5, oy: -7.5, scale: 1.1, grip: 'tray', mirrorToOutward: false, claspX: 0, claspY: -1.2 },
+  french_press: { ox: 6.0, oy: -7.0, scale: 1.08, grip: 'handle', mirrorToOutward: true, claspX: -1.5, claspY: 1.5 },
+  milk_pitcher: { ox: 6.5, oy: -5.0, scale: 1.1, grip: 'handle', mirrorToOutward: true, claspX: -1.8, claspY: 0.8 },
+  menu_board: { ox: 6.5, oy: -7.0, scale: 1.14, grip: 'flat_hold', mirrorToOutward: false, claspX: -2.0, claspY: 3.5 },
+  broom_whisk: { ox: 6.0, oy: -6.5, scale: 1.24, grip: 'handle', mirrorToOutward: true, claspX: 0.5, claspY: 0.5 },
+  tote_bouquet: { ox: 6.5, oy: -4.0, scale: 1.14, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.0, claspY: 3.0 },
+  open_book: { ox: 7.5, oy: -5.5, scale: 1.16, grip: 'tray', mirrorToOutward: false, claspX: 0, claspY: 0.5 },
+  watering_can: { ox: 8.0, oy: -4.0, scale: 1.14, grip: 'handle', mirrorToOutward: true, claspX: -2.0, claspY: 0.5 },
+  // Atelier 8
+  donut_glazed: { ox: 5.5, oy: -5.5, scale: 1.14, grip: 'cup_wrap', mirrorToOutward: false, claspX: -1.5, claspY: 2.0 },
+  iced_latte: { ox: 5.0, oy: -5.5, scale: 1.12, grip: 'cup_wrap', mirrorToOutward: false, claspX: -1.5, claspY: 2.0 },
+  cinnamon_roll: { ox: 6.0, oy: -7.0, scale: 1.12, grip: 'tray', mirrorToOutward: false, claspX: 0, claspY: -1.0 },
+  cake_slice: { ox: 6.5, oy: -7.5, scale: 1.12, grip: 'tray', mirrorToOutward: false, claspX: 0, claspY: -1.0 },
+  coffee_bag: { ox: 5.0, oy: -4.5, scale: 1.1, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.5, claspY: 2.5 },
+  espresso_portafilter: { ox: 8.5, oy: -2.0, scale: 1.18, grip: 'handle', mirrorToOutward: true, claspX: 0, claspY: 0.5 },
+  lantern_warm: { ox: 4.5, oy: 13.5, scale: 1.16, grip: 'hanging', mirrorToOutward: false, claspX: 0.5, claspY: -0.5 },
+  umbrella_folded: { ox: 6.0, oy: -2.0, scale: 1.24, grip: 'handle', mirrorToOutward: true, claspX: 0, claspY: 0.5 },
+  // All-Ages 12
+  baby_rattle: { ox: 5.5, oy: -4.0, scale: 1.04, grip: 'handle', mirrorToOutward: false, claspX: 0, claspY: 1.5 },
+  teddy_plush: { ox: 6.5, oy: -5.5, scale: 1.12, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.5, claspY: 3.0 },
+  wooden_spoon: { ox: 5.5, oy: -4.5, scale: 1.06, grip: 'handle', mirrorToOutward: false, claspX: 0, claspY: 2.0 },
+  walking_cane: { ox: 6.5, oy: 6.0, scale: 1.16, grip: 'handle', mirrorToOutward: true, claspX: 0, claspY: -1.0 },
+  knitting_needles: { ox: 6.0, oy: -4.5, scale: 1.08, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.0, claspY: 2.5 },
+  rolled_newspaper: { ox: 6.5, oy: -3.5, scale: 1.06, grip: 'flat_hold', mirrorToOutward: false, claspX: 0, claspY: 1.5 },
+  smartphone: { ox: 5.0, oy: -5.5, scale: 1.04, grip: 'cup_wrap', mirrorToOutward: false, claspX: -1.0, claspY: 1.5 },
+  vintage_radio: { ox: 6.5, oy: -5.5, scale: 1.08, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.5, claspY: 2.5 },
+  bouquet_roses: { ox: 6.5, oy: -5.0, scale: 1.12, grip: 'handle', mirrorToOutward: false, claspX: -1.0, claspY: 2.5 },
+  juice_box: { ox: 5.0, oy: -5.0, scale: 1.04, grip: 'cup_wrap', mirrorToOutward: false, claspX: -1.0, claspY: 1.5 },
+  clipboard_order: { ox: 6.5, oy: -5.0, scale: 1.08, grip: 'flat_hold', mirrorToOutward: false, claspX: -1.5, claspY: 2.5 },
+  balloon_string: { ox: 5.0, oy: -6.0, scale: 1.08, grip: 'handle', mirrorToOutward: false, claspX: 0, claspY: 1.0 },
+};
+
+interface HeldPropDrawOptions {
+  isOffHand?: boolean;
+  isFront?: boolean;
+  handColorHex?: string;
+  propAutoLevel?: boolean;
 }
 
 function drawHeldProp(
@@ -559,60 +983,143 @@ function drawHeldProp(
   rotation: number,
   inkHex: string,
   inkWidth: number,
-  finish: MannequinFinishId
+  finish: MannequinFinishId,
+  opts: HeldPropDrawOptions = {}
 ): void {
   if (propStyle === 'none') return;
   const isGrey = finish === 'GREYSCALE_STUDY';
+  const isFront = opts.isFront ?? true;
+  const isOffHand = opts.isOffHand ?? false;
+  const outwardSign = isOffHand ? (isFront ? 1 : -1) : isFront ? -1 : 1;
+  const handHex = opts.handColorHex ?? (isGrey ? '#CFD5DC' : '#F4ECE0');
+  const profile = PROP_SOCKET_PROFILES[propStyle];
+
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(rotation);
+  ctx.rotate(opts.propAutoLevel ? rotation * 0.15 : rotation);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
+  // Supporting wool palm pad tucked beneath trays/plates so they sit visibly on the hand
+  if (profile.grip === 'tray') {
+    ctx.fillStyle = handHex;
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = Math.max(1.2, inkWidth * 0.85);
+    ctx.beginPath();
+    ctx.ellipse(profile.claspX + outwardSign * 1.2, profile.claspY + 1.8, 6.2, 4.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Render prop anchored to socket profile with outward X mirroring for asymmetric handles/spouts
+  ctx.save();
+  ctx.translate(profile.ox * outwardSign, profile.oy);
+  ctx.scale(profile.mirrorToOutward ? outwardSign * profile.scale : profile.scale, profile.scale);
+
+  // Soft contact shadow directly underneath tray/plate props
+  if (profile.grip === 'tray') {
+    ctx.fillStyle = 'rgba(28, 16, 10, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(0, 5.2, propStyle === 'cafe_tray' ? 19 : 11.5, 3.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   if (propStyle === 'latte_mug') {
-    // Handle
+    // Saucer base peeking beneath mug
+    ctx.fillStyle = isGrey ? '#BEC5CC' : '#E7DEC8';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(0, 9.2, 12.2, 3.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Handle pointing outward (+X)
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth + 1.8;
     ctx.beginPath();
-    ctx.arc(9.5, -1, 5.2, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.arc(9.8, -1, 5.4, -Math.PI * 0.45, Math.PI * 0.45);
     ctx.stroke();
     ctx.strokeStyle = isGrey ? '#D8DCE0' : '#F7EFE3';
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Ceramic mug body
-    ctx.fillStyle = isGrey ? '#CFD4D9' : '#F6EEE2';
+    // Volumetric ceramic mug body
+    const mugGrad = ctx.createLinearGradient(-10, -11, 10, 9);
+    mugGrad.addColorStop(0, isGrey ? '#DEE2E6' : '#FAF3E8');
+    mugGrad.addColorStop(0.65, isGrey ? '#CFD4D9' : '#F2E8D8');
+    mugGrad.addColorStop(1, isGrey ? '#B2BAC2' : '#D9CCB7');
+    ctx.fillStyle = mugGrad;
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
-    ctx.roundRect(-9.5, -11, 19, 20, [3, 3, 6, 6]);
+    ctx.roundRect(-9.5, -11, 19, 20, [3, 3, 6.5, 6.5]);
     ctx.fill();
+    ctx.stroke();
+
+    // Café accent band + specular ceramic glaze arc
+    ctx.fillStyle = isGrey ? '#8A929A' : '#B86A4B';
+    ctx.fillRect(-8.8, 0.5, 17.6, 3.2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-5.8, -6.5);
+    ctx.lineTo(-5.8, 5.0);
     ctx.stroke();
 
     // Coffee crema rim
     ctx.fillStyle = isGrey ? '#7B838B' : '#7A4C31';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.8;
     ctx.beginPath();
     ctx.ellipse(0, -10.5, 8.2, 2.8, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Tiny foam heart dot
-    ctx.fillStyle = isGrey ? '#E6E9EC' : '#F7EFE3';
+    // Tiny foam heart latte art
+    ctx.fillStyle = isGrey ? '#E6E9EC' : '#F9F2E8';
     ctx.beginPath();
-    ctx.ellipse(0, -10.5, 3, 1.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(-1.4, -10.6, 1.8, 0.9, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(1.4, -10.6, 1.8, 0.9, 0.35, 0, Math.PI * 2);
     ctx.fill();
+
+    // Warm steam wisps
+    ctx.strokeStyle = 'rgba(255, 248, 236, 0.58)';
+    ctx.lineWidth = 1.25;
+    for (const sx of [-3.2, 2.2]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -14.2);
+      ctx.quadraticCurveTo(sx + 1.8, -17.2, sx - 0.6, -20.5);
+      ctx.stroke();
+    }
   } else if (propStyle === 'cafe_tray') {
-    // Wooden café tray
-    ctx.fillStyle = isGrey ? '#9EA6AE' : '#A97149';
+    // Raised rim wooden café tray with wood grain
+    ctx.fillStyle = isGrey ? '#929AA2' : '#96613D';
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
-    ctx.roundRect(-24, -4, 48, 8.5, 4);
+    ctx.roundRect(-24, -4.5, 48, 9.0, 4.2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = isGrey ? '#ACB4BC' : '#B77F55';
+    ctx.beginPath();
+    ctx.roundRect(-21, -3.2, 42, 4.2, 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(59, 40, 30, 0.25)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-19, -0.5);
+    ctx.lineTo(19, -0.5);
+    ctx.stroke();
 
-    // Mini cup on tray
+    // Mini cup with handle & steam on tray
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(-15.5, -10, 2.8, Math.PI * 0.55, Math.PI * 1.45);
+    ctx.stroke();
     ctx.fillStyle = isGrey ? '#DCE0E4' : '#F7F0E4';
+    ctx.lineWidth = inkWidth * 0.85;
     ctx.beginPath();
     ctx.roundRect(-15, -16, 12, 12.5, [2, 2, 4, 4]);
     ctx.fill();
@@ -621,15 +1128,36 @@ function drawHeldProp(
     ctx.beginPath();
     ctx.ellipse(-9, -15.5, 5, 1.7, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Cozy croissant / pastry mound
-    ctx.fillStyle = isGrey ? '#B9C0C7' : '#D99B48';
+    ctx.strokeStyle = 'rgba(255, 248, 236, 0.52)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.ellipse(9, -8.5, 9.5, 5.5, -0.1, 0, Math.PI * 2);
+    ctx.moveTo(-9, -18.5);
+    ctx.quadraticCurveTo(-7.2, -21, -9.5, -23.5);
+    ctx.stroke();
+
+    // Cozy flaky croissant with laminated ridges
+    ctx.fillStyle = isGrey ? '#B9C0C7' : '#D99B48';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(9, -8.5, 9.8, 5.8, -0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(116, 62, 24, 0.45)';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(4.5, -12.2);
+    ctx.lineTo(5.8, -4.4);
+    ctx.moveTo(9.5, -13.2);
+    ctx.lineTo(10.5, -3.8);
+    ctx.moveTo(14.0, -11.8);
+    ctx.lineTo(14.8, -4.8);
+    ctx.stroke();
   } else if (propStyle === 'notebook') {
-    ctx.fillStyle = isGrey ? '#9DA5AD' : '#4E6B7E';
+    const coverGrad = ctx.createLinearGradient(-10, -13, 10, 12);
+    coverGrad.addColorStop(0, isGrey ? '#A9B1B9' : '#5D7D92');
+    coverGrad.addColorStop(1, isGrey ? '#878F97' : '#3E5768');
+    ctx.fillStyle = coverGrad;
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
@@ -637,12 +1165,39 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
 
-    // Cream page edge
+    // Cream page edge with subtle ruling ticks
     ctx.fillStyle = isGrey ? '#E1E5E9' : '#F5ECE0';
     ctx.fillRect(6, -11, 2.8, 21);
+    ctx.strokeStyle = 'rgba(92, 68, 52, 0.28)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(6.3, -6);
+    ctx.lineTo(8.5, -6);
+    ctx.moveTo(6.3, 0);
+    ctx.lineTo(8.5, 0);
+    ctx.moveTo(6.3, 6);
+    ctx.lineTo(8.5, 6);
+    ctx.stroke();
 
-    // Ribbon bookmark
+    // Stitched spine & elastic strap
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(-6.5, -12);
+    ctx.lineTo(-6.5, 11);
+    ctx.stroke();
+    ctx.fillStyle = isGrey ? '#606870' : '#3A4A54';
+    ctx.fillRect(2.5, -12.5, 2.2, 24);
+    // Embossed gold emblem dot on front cover
+    ctx.fillStyle = isGrey ? '#DCE2E8' : '#E5BA64';
+    ctx.beginPath();
+    ctx.roundRect(-3.8, -6.5, 5.2, 5.2, 1.2);
+    ctx.fill();
+
+    // Ribbon bookmark tail
     ctx.fillStyle = isGrey ? '#687179' : '#D4603A';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.78;
     ctx.beginPath();
     ctx.moveTo(-2, 11);
     ctx.lineTo(3, 11);
@@ -653,8 +1208,11 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
   } else if (propStyle === 'pastry_bag') {
-    // Kraft bakery paper bag
-    ctx.fillStyle = isGrey ? '#C1C7CD' : '#D5A978';
+    // Kraft bakery paper bag with volume fold
+    const bagGrad = ctx.createLinearGradient(-11, -12, 11, 14);
+    bagGrad.addColorStop(0, isGrey ? '#CCD2D8' : '#DEB483');
+    bagGrad.addColorStop(1, isGrey ? '#A9B0B7' : '#BD8D5D');
+    ctx.fillStyle = bagGrad;
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
@@ -666,21 +1224,47 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
 
-    // Folded top cuff
+    // Kraft crinkle fold lines + twine bow accent
+    ctx.strokeStyle = 'rgba(116, 76, 40, 0.3)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -7);
+    ctx.lineTo(-7.2, 11);
+    ctx.moveTo(4.2, -5);
+    ctx.lineTo(6.0, 9);
+    ctx.stroke();
+    ctx.strokeStyle = isGrey ? '#E6EAEE' : '#F4ECE0';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-9.4, -8.5);
+    ctx.lineTo(9.4, -8.5);
+    ctx.stroke();
+
+    // Scalloped folded top cuff
     ctx.fillStyle = isGrey ? '#AFB6BD' : '#C39463';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.9;
     ctx.beginPath();
     ctx.roundRect(-9.5, -15, 19, 6, 2);
     ctx.fill();
     ctx.stroke();
 
-    // Bakery seal sticker
+    // Bakery seal sticker with cream highlight ring
     ctx.fillStyle = isGrey ? '#7B838B' : '#C85A38';
     ctx.beginPath();
-    ctx.arc(0, -10, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, -10, 3.6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = isGrey ? '#E2E6EA' : '#FAF0E2';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, -10, 2.3, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (propStyle === 'takeaway_cup') {
-    // Tapered paper cup
-    ctx.fillStyle = isGrey ? '#D8DCE0' : '#F5EDE0';
+    // Tapered paper cup with subtle shadow gradient
+    const cupGrad = ctx.createLinearGradient(-8.5, -10, 8.5, 12);
+    cupGrad.addColorStop(0, isGrey ? '#E4E8EC' : '#FBF5EA');
+    cupGrad.addColorStop(1, isGrey ? '#C2C8CE' : '#E3D5BE');
+    ctx.fillStyle = cupGrad;
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
@@ -692,7 +1276,7 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
 
-    // Kraft heat sleeve
+    // Corrugated kraft heat sleeve + tiny café bean stamp
     ctx.fillStyle = isGrey ? '#A5ADB5' : '#C38D5C';
     ctx.beginPath();
     ctx.moveTo(-7.8, -3);
@@ -702,13 +1286,60 @@ function drawHeldProp(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(84, 52, 26, 0.25)';
+    ctx.lineWidth = 0.85;
+    for (const rx of [-5, -2.5, 2.5, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -2.2);
+      ctx.lineTo(rx * 0.88, 5.2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = isGrey ? '#687078' : '#5E3824';
+    ctx.beginPath();
+    ctx.ellipse(0, 1.6, 2.2, 1.5, -0.35, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Lid
+    // Dome lid + drink slot + steam
     ctx.fillStyle = isGrey ? '#EAEEF1' : '#FAF4EA';
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth * 0.9;
     ctx.beginPath();
     ctx.roundRect(-10, -14.5, 20, 5, 2.5);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = inkHex;
+    ctx.fillRect(-2.5, -13.5, 5, 1.6);
+    ctx.strokeStyle = 'rgba(255, 248, 236, 0.52)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, -16.5);
+    ctx.quadraticCurveTo(1.8, -19.2, -0.5, -22.2);
+    ctx.stroke();
+  } else {
+    if (!drawExtendedProp(ctx, propStyle, inkHex, inkWidth, finish)) {
+      if (!drawAtelierProp(ctx, propStyle, inkHex, inkWidth, finish)) {
+        drawAllAgesProp(ctx, propStyle, inkHex, inkWidth, finish);
+      }
+    }
+  }
+  ctx.restore();
+
+  // Tactile rounded wool hand-wrap clasp nub seated ON TOP of held items so they feel genuinely gripped!
+  if (profile.grip === 'cup_wrap' || profile.grip === 'handle' || profile.grip === 'flat_hold' || profile.grip === 'hanging') {
+    ctx.fillStyle = handHex;
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = Math.max(1.2, inkWidth * 0.82);
+    const rx = profile.grip === 'hanging' ? 4.4 : 4.8;
+    const ry = profile.grip === 'flat_hold' ? 3.8 : 4.2;
+    ctx.beginPath();
+    ctx.ellipse(profile.claspX, profile.claspY, rx, ry, outwardSign * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Subtle sunlit knuckle highlight
+    ctx.fillStyle = 'rgba(255, 250, 242, 0.35)';
+    ctx.beginPath();
+    ctx.arc(profile.claspX - outwardSign * 1.1, profile.claspY - 1.1, 1.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -724,19 +1355,41 @@ function drawCapsulePuppetCore(
   layerOpacity: Record<CapsuleLayerId, number>
 ): void {
   const { wardrobe, proportions, finish, physics } = preset;
+  const medium: ColorMediumId = wardrobe.colorMedium ?? 'felted_wool';
+  const prevMedium = activeRenderMedium;
+  activeRenderMedium = medium;
+  try {
   const m = computeCapsuleMetrics(proportions);
   const isFront = frame.orientation === 'FRONT_34';
-  const inkHex = resolveColor(wardrobe.inkHex, finish, '#2A3136');
+  const inkHex = resolveColor(wardrobe.inkHex, finish, '#2A3136', 'felted_wool');
   const inkW = wardrobe.inkWidth;
 
-  const woolHex = resolveColor(wardrobe.woolBaseHex, finish, '#D6DADE');
-  const feetHex = resolveColor(wardrobe.feetTintHex, finish, '#BFC5CB');
-  const garmentHex = resolveColor(wardrobe.garmentHex, finish, '#B3BAC1');
-  const apronHex = resolveColor(wardrobe.apronHex, finish, '#89929B');
-  const scarfHex = resolveColor(wardrobe.scarfOrBagHex, finish, '#7A838C');
-  const hairHex = resolveColor(wardrobe.hairHex, finish, '#69727B');
-  const hatHex = resolveColor(wardrobe.hatHex, finish, '#9DA6AF');
-  const eyeHex = resolveColor(wardrobe.eyewearHex, finish, '#2A3136');
+  const woolHex = resolveColor(wardrobe.woolBaseHex, finish, '#D6DADE', medium);
+  const feetHex = resolveColor(wardrobe.feetTintHex, finish, '#BFC5CB', medium);
+  const footwearHex = resolveColor(wardrobe.footwearHex ?? '#5C4334', finish, '#7A838C', medium);
+  const garmentHex = resolveColor(wardrobe.garmentHex, finish, '#B3BAC1', medium);
+  const apronHex = resolveColor(wardrobe.apronHex, finish, '#89929B', medium);
+  const scarfHex = resolveColor(wardrobe.scarfOrBagHex, finish, '#7A838C', medium);
+  const hairHex = resolveColor(wardrobe.hairHex, finish, '#69727B', medium);
+  const hairAccessoryHex = resolveColor(
+    wardrobe.hairAccessoryHex ?? '#E6B86A',
+    finish,
+    '#C4CAD0',
+    medium
+  );
+  const hatHex = resolveColor(wardrobe.hatHex, finish, '#9DA6AF', medium);
+  const eyeHex = resolveColor(wardrobe.eyewearHex, finish, '#2A3136', 'felted_wool');
+  const outerwearHex = resolveColor(wardrobe.outerwearHex ?? '#7D5B47', finish, '#8E949C', medium);
+  const neckwearHex = resolveColor(wardrobe.neckwearHex ?? '#C85A38', finish, '#9EA4AC', medium);
+  const waistBeltHex = resolveColor(wardrobe.waistBeltHex ?? '#6A4730', finish, '#787E86', medium);
+  const facialHairHex = resolveColor(wardrobe.facialHairHex ?? '#5A3B2A', finish, '#70767D', medium);
+  const faceDetailHex = resolveColor(wardrobe.faceDetailHex ?? '#B67A5A', finish, '#8B9096', 'felted_wool');
+  const legwearHex = resolveColor(wardrobe.legwearHex ?? '#EAE0D0', finish, '#C4C9CE', medium);
+  const wristwearHex = resolveColor(wardrobe.wristwearHex ?? '#6A4730', finish, '#7E848C', medium);
+  const wristwearCfg =
+    wardrobe.wristwearStyle && wardrobe.wristwearStyle !== 'none'
+      ? { style: wardrobe.wristwearStyle, colorHex: wristwearHex }
+      : undefined;
 
   const isLayerVisible = (id: CapsuleLayerId): boolean => {
     if (soloLayers.size > 0) return soloLayers.has(id);
@@ -757,6 +1410,19 @@ function drawCapsulePuppetCore(
     wardrobe.garmentStyle !== 'none' ? garmentHex : woolHex;
   const armPattern =
     wardrobe.garmentStyle !== 'none' ? wardrobe.garmentPattern : 'felted_wool';
+
+  const traceCurvedCapsule = (
+    targetCtx: CanvasRenderingContext2D,
+    gm: CapsuleGeometryMetrics
+  ) => traceCapsulePath(targetCtx, gm, frame.spineBend, frame.chestPuff);
+
+  const extHelpers: ExtendedPatternHelpers = {
+    shadeHex,
+    applyPattern: (targetCtx, pat, targetFinish) =>
+      applyPatternOverlay(targetCtx, pat, targetFinish, patterns),
+    traceCapsule: traceCurvedCapsule,
+    halfWidthAtY: getCapsuleHalfWidthAtY,
+  };
 
   const drawSingleLayer = (layerId: CapsuleLayerId) => {
     switch (layerId) {
@@ -805,28 +1471,95 @@ function drawCapsulePuppetCore(
             ctx.translate(node.x, node.y);
             ctx.rotate(node.rotation);
             ctx.scale(node.scaleX, node.scaleY);
-            const fill = isFar ? shadeHex(feetHex, -20) : feetHex;
-            const grad = ctx.createRadialGradient(2.5, -6, 2, 1, -2, 15);
-            grad.addColorStop(0, shadeHex(fill, 14));
-            grad.addColorStop(1, shadeHex(fill, -16));
+
+            const legwearStyle = wardrobe.legwearStyle ?? 'none';
+            const renderLegwearFn =
+              legwearStyle !== 'none'
+                ? () => {
+                    drawLegwearOverlay({
+                      ctx,
+                      style: legwearStyle,
+                      colorHex: legwearHex,
+                      inkHex,
+                      inkW,
+                      isFront,
+                      isFar,
+                      finish,
+                      h: extHelpers,
+                    });
+                  }
+                : undefined;
+            if (wardrobe.footwearStyle && wardrobe.footwearStyle !== 'none') {
+              const shoeArgs = {
+                ctx,
+                style: wardrobe.footwearStyle,
+                colorHex: footwearHex,
+                pattern: wardrobe.footwearPattern ?? 'flat_matte',
+                feetHex,
+                inkHex,
+                inkW,
+                isFront,
+                isFar,
+                finish,
+                h: extHelpers,
+                renderLegwear: renderLegwearFn,
+              };
+              const drewShoe = drawFootwearOverlay(shoeArgs) || drawAllAgesFootwear(shoeArgs);
+              if (drewShoe) {
+                ctx.restore();
+                return;
+              }
+            }
+
+            const fill = isFar ? shadeHex(feetHex, -18) : feetHex;
+            const grad = ctx.createRadialGradient(2.2, -9.5, 2, 0.5, -5.5, 18);
+            grad.addColorStop(0, shadeHex(fill, 15));
+            grad.addColorStop(0.65, fill);
+            grad.addColorStop(1, shadeHex(fill, -18));
             ctx.fillStyle = grad;
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
-            // Directional 3/4 rounded stub foot pointing forward (+X toward the heading arrow!)
-            const toePull = isFront ? 13.0 : 12.2;
-            const heelPull = isFront ? -9.0 : -9.8;
-            ctx.beginPath();
-            ctx.moveTo(heelPull, -1.2);
-            ctx.bezierCurveTo(heelPull - 0.8, -11.8, toePull - 3.0, -11.8, toePull - 0.8, -3.0);
-            ctx.quadraticCurveTo(toePull + 1.4, 2.2, toePull - 3.2, 4.2);
-            ctx.lineTo(heelPull + 2.4, 4.2);
-            ctx.quadraticCurveTo(heelPull - 0.5, 4.0, heelPull, -1.2);
-            ctx.closePath();
+            // Plump softly-tapered vertical wool stub leg/paw (matches Reference Images 1 & 3)
+            const toePull = isFront ? 10.4 : 9.8;
+            const heelPull = isFront ? -8.6 : -9.2;
+            const legTopY = -18.5;
+            const traceLeg = () => {
+              ctx.beginPath();
+              ctx.moveTo(heelPull + 0.6, legTopY + 3.2);
+              ctx.bezierCurveTo(heelPull + 0.8, legTopY - 2.0, toePull - 1.8, legTopY - 2.0, toePull - 1.2, legTopY + 3.2);
+              ctx.bezierCurveTo(toePull - 0.5, -7.8, toePull + 1.2, -1.6, toePull - 0.8, 2.0);
+              ctx.quadraticCurveTo(toePull - 2.6, 4.7, (heelPull + toePull) * 0.5, 4.5);
+              ctx.quadraticCurveTo(heelPull + 2.0, 4.6, heelPull + 0.1, 1.8);
+              ctx.bezierCurveTo(heelPull - 1.0, -2.4, heelPull - 0.3, -8.8, heelPull + 0.6, legTopY + 3.2);
+              ctx.closePath();
+            };
+            traceLeg();
             ctx.fill();
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
+            // Smooth hip-socket shadow fading softly down the leg (zero sharp oval seam)
+            const legAoGrad = ctx.createLinearGradient(0, legTopY + 2, 0, -4);
+            legAoGrad.addColorStop(0, 'rgba(62, 40, 26, 0.24)');
+            legAoGrad.addColorStop(0.6, 'rgba(62, 40, 26, 0.08)');
+            legAoGrad.addColorStop(1, 'rgba(62, 40, 26, 0)');
+            ctx.fillStyle = legAoGrad;
+            ctx.fillRect(heelPull - 3, legTopY, toePull - heelPull + 6, 18);
             ctx.restore();
+            if (legwearStyle !== 'none') {
+              drawLegwearOverlay({
+                ctx,
+                style: legwearStyle,
+                colorHex: legwearHex,
+                inkHex,
+                inkW,
+                isFront,
+                isFar,
+                finish,
+                h: extHelpers,
+              });
+            }
+            traceLeg();
             ctx.stroke();
             ctx.restore();
           };
@@ -837,7 +1570,8 @@ function drawCapsulePuppetCore(
       }
 
       case 'L03': {
-        if (wardrobe.hairBackStyle === 'none') break;
+        const hairSideStyle = wardrobe.hairSideStyle ?? 'none';
+        if (wardrobe.hairBackStyle === 'none' && (isFront || hairSideStyle === 'none')) break;
         withLayerOpacity('L03', () => {
           const l = frame.layers.L03;
           ctx.save();
@@ -846,74 +1580,265 @@ function drawCapsulePuppetCore(
           ctx.scale(frame.squashX, frame.squashY);
 
           const hasHat = wardrobe.hatStyle !== 'none';
+          // In NE/NW rear views, subtle foreshortened side-lock wisps peek out behind cheeks
+          if (!isFront && hairSideStyle !== 'none') {
+            drawHairSideLocks({
+              ctx,
+              style: hairSideStyle,
+              m,
+              hairHex,
+              accentHex: hairAccessoryHex,
+              inkHex,
+              inkW,
+              isFront: false,
+              hasHat,
+              parallaxX: 0,
+              parallaxY: 0,
+              finish,
+              h: extHelpers,
+            });
+          }
+          if (wardrobe.hairBackStyle === 'none') {
+            ctx.restore();
+            return;
+          }
+          const backHairArgs = {
+            ctx,
+            style: wardrobe.hairBackStyle,
+            m,
+            hairHex,
+            accentHex: hatHex,
+            inkHex,
+            inkW,
+            isFront,
+            hasHat,
+            finish,
+            h: extHelpers,
+          };
+          if (
+            drawExtendedHairBack(backHairArgs) ||
+            drawAtelierHairBack(backHairArgs) ||
+            drawAllAgesHairBack(backHairArgs)
+          ) {
+            ctx.restore();
+            return;
+          }
           const grad = ctx.createRadialGradient(
-            isFront ? 8 : -8,
+            isFront ? 8 : -12,
             m.crownLocalY + 26,
             6,
-            0,
+            isFront ? 0 : -4,
             m.crownLocalY + m.bodyHeight * 0.45,
-            m.baseHalfW * 1.5
+            m.baseHalfW * 1.48
           );
-          grad.addColorStop(0, shadeHex(hairHex, 20));
-          grad.addColorStop(0.58, hairHex);
-          grad.addColorStop(1, shadeHex(hairHex, -24));
+          grad.addColorStop(0, shadeHex(hairHex, 22));
+          grad.addColorStop(0.56, hairHex);
+          grad.addColorStop(1, shadeHex(hairHex, -26));
           ctx.fillStyle = grad;
           ctx.strokeStyle = inkHex;
           ctx.lineWidth = inkW;
           ctx.lineJoin = 'round';
 
           const style = wardrobe.hairBackStyle;
-          const topY = m.crownLocalY - (hasHat ? 0.5 : 3.5);
-          const cheekW = m.cheekHalfW + (hasHat ? 2.0 : 3.8);
-          const baseW = m.baseHalfW + (hasHat ? 1.5 : 3.0);
+          const topY = m.crownLocalY - (hasHat ? 0.5 : 3.8);
+          const cheekW = m.cheekHalfW + (hasHat ? 1.8 : 3.6);
+          const neckW = m.neckHalfW + (hasHat ? 2.4 : 4.0);
+          const baseW = m.baseHalfW + (hasHat ? 1.2 : 2.6);
+          const rearCx = -11.0;
+          const lScale = isFront ? 1.0 : 1.07;
+          const rScale = isFront ? 1.0 : 0.88;
+          const domePeakX = isFront ? 0 : -4.8;
+          const hemCx = isFront ? 0 : rearCx;
 
           const traceBackHair = () => {
             ctx.beginPath();
             if (style === 'soft_bob') {
-              const hemY = m.faceLocalY + 29;
-              ctx.moveTo(0, topY);
-              ctx.bezierCurveTo(cheekW * 0.78, topY, cheekW * 1.03, topY + 22, cheekW * 1.02, hemY - 6);
-              ctx.quadraticCurveTo(cheekW * 0.96, hemY + 10, cheekW * 0.58, hemY + 12);
-              ctx.quadraticCurveTo(0, hemY + 16, -cheekW * 0.58, hemY + 12);
-              ctx.quadraticCurveTo(-cheekW * 0.96, hemY + 10, -cheekW * 1.02, hemY - 6);
-              ctx.bezierCurveTo(-cheekW * 1.03, topY + 22, -cheekW * 0.78, topY, 0, topY);
+              // Sculpted inward-curling rounded bob with 3/4 depth bias (-X full rear curve, +X tucked side)
+              const hemY = m.neckLocalY + 13;
+              ctx.moveTo(domePeakX, topY);
+              ctx.bezierCurveTo(
+                domePeakX + cheekW * 0.68 * rScale,
+                topY - 1.2,
+                cheekW * 1.07 * rScale,
+                topY + 18,
+                cheekW * 1.04 * rScale,
+                m.faceLocalY + 11
+              );
+              ctx.bezierCurveTo(
+                cheekW * 1.03 * rScale,
+                hemY - 2,
+                neckW * 1.12 * rScale,
+                hemY + 6,
+                hemCx + neckW * 0.72 * rScale,
+                hemY + 9
+              );
+              ctx.quadraticCurveTo(hemCx + neckW * 0.34 * rScale, hemY + 13, hemCx, hemY + 11);
+              ctx.quadraticCurveTo(
+                hemCx - neckW * 0.34 * lScale,
+                hemY + 13,
+                -neckW * 0.72 * lScale,
+                hemY + 9
+              );
+              ctx.bezierCurveTo(
+                -neckW * 1.12 * lScale,
+                hemY + 6,
+                -cheekW * 1.03 * lScale,
+                hemY - 2,
+                -cheekW * 1.04 * lScale,
+                m.faceLocalY + 11
+              );
+              ctx.bezierCurveTo(
+                -cheekW * 1.07 * lScale,
+                topY + 18,
+                domePeakX - cheekW * 0.68 * lScale,
+                topY - 1.2,
+                domePeakX,
+                topY
+              );
             } else if (style === 'long_curtain') {
-              const hemY = m.bottomLocalY - 12;
-              ctx.moveTo(0, topY);
-              ctx.bezierCurveTo(cheekW * 0.80, topY, baseW * 1.03, topY + 34, baseW * 1.01, hemY - 6);
-              ctx.quadraticCurveTo(baseW * 0.86, hemY + 9, baseW * 0.52, hemY + 5);
-              ctx.quadraticCurveTo(baseW * 0.2, hemY + 11, 0, hemY + 7);
-              ctx.quadraticCurveTo(-baseW * 0.2, hemY + 11, -baseW * 0.52, hemY + 5);
-              ctx.quadraticCurveTo(-baseW * 0.86, hemY + 9, -baseW * 1.01, hemY - 6);
-              ctx.bezierCurveTo(-baseW * 1.03, topY + 34, -cheekW * 0.80, topY, 0, topY);
+              // Layered cascading hair tapering slightly at neck pinch then flaring gently past waist
+              const hemY = m.bottomLocalY - 11;
+              ctx.moveTo(domePeakX, topY);
+              ctx.bezierCurveTo(
+                domePeakX + cheekW * 0.72 * rScale,
+                topY - 1,
+                cheekW * 1.04 * rScale,
+                topY + 22,
+                neckW * 1.10 * rScale,
+                m.neckLocalY + 2
+              );
+              ctx.bezierCurveTo(
+                baseW * 1.05 * rScale,
+                m.chestLocalY + 18,
+                baseW * 1.06 * rScale,
+                hemY - 12,
+                baseW * 0.92 * rScale,
+                hemY + 1
+              );
+              ctx.quadraticCurveTo(
+                hemCx + baseW * 0.74 * rScale,
+                hemY + 10,
+                hemCx + baseW * 0.54 * rScale,
+                hemY + 2
+              );
+              ctx.quadraticCurveTo(
+                hemCx + baseW * 0.34 * rScale,
+                hemY + 13,
+                hemCx + baseW * 0.14 * rScale,
+                hemY + 5
+              );
+              ctx.quadraticCurveTo(hemCx, hemY + 14, hemCx - baseW * 0.14 * lScale, hemY + 5);
+              ctx.quadraticCurveTo(
+                hemCx - baseW * 0.34 * lScale,
+                hemY + 13,
+                hemCx - baseW * 0.54 * lScale,
+                hemY + 2
+              );
+              ctx.quadraticCurveTo(
+                -baseW * 0.74 * lScale,
+                hemY + 10,
+                -baseW * 0.92 * lScale,
+                hemY + 1
+              );
+              ctx.bezierCurveTo(
+                -baseW * 1.06 * lScale,
+                hemY - 12,
+                -baseW * 1.05 * lScale,
+                m.chestLocalY + 18,
+                -neckW * 1.10 * lScale,
+                m.neckLocalY + 2
+              );
+              ctx.bezierCurveTo(
+                -cheekW * 1.04 * lScale,
+                topY + 22,
+                domePeakX - cheekW * 0.72 * lScale,
+                topY - 1,
+                domePeakX,
+                topY
+              );
             } else if (style === 'low_buns') {
-              const hemY = m.faceLocalY + 22;
-              ctx.moveTo(0, topY);
-              ctx.bezierCurveTo(cheekW * 0.78, topY, cheekW * 0.98, topY + 20, cheekW * 0.96, hemY - 4);
-              ctx.quadraticCurveTo(cheekW * 0.5, hemY + 11, 0, hemY + 10);
-              ctx.quadraticCurveTo(-cheekW * 0.5, hemY + 11, -cheekW * 0.96, hemY - 4);
-              ctx.bezierCurveTo(-cheekW * 0.98, topY + 20, -cheekW * 0.78, topY, 0, topY);
+              const hemY = m.neckLocalY + 5;
+              ctx.moveTo(domePeakX, topY);
+              ctx.bezierCurveTo(
+                domePeakX + cheekW * 0.7 * rScale,
+                topY - 1,
+                cheekW * 1.02 * rScale,
+                topY + 18,
+                cheekW * 0.96 * rScale,
+                m.faceLocalY + 9
+              );
+              ctx.quadraticCurveTo(
+                neckW * 1.02 * rScale,
+                hemY + 6,
+                hemCx + neckW * 0.45 * rScale,
+                hemY + 9
+              );
+              ctx.quadraticCurveTo(hemCx, hemY + 11, hemCx - neckW * 0.45 * lScale, hemY + 9);
+              ctx.quadraticCurveTo(-neckW * 1.02 * lScale, hemY + 6, -cheekW * 0.96 * lScale, m.faceLocalY + 9);
+              ctx.bezierCurveTo(
+                -cheekW * 1.02 * lScale,
+                topY + 18,
+                domePeakX - cheekW * 0.7 * lScale,
+                topY - 1,
+                domePeakX,
+                topY
+              );
             } else {
-              // fluffy_puff: softly sculpted cloud curls hugging the head silhouette
-              const hemY = m.faceLocalY + 22;
-              ctx.moveTo(0, topY);
-              ctx.bezierCurveTo(cheekW * 0.74, topY, cheekW * 1.05, topY + 16, cheekW * 1.02, m.faceLocalY + 4);
-              ctx.quadraticCurveTo(cheekW * 1.12, m.faceLocalY + 19, cheekW * 0.82, hemY + 8);
-              ctx.quadraticCurveTo(cheekW * 0.36, hemY + 14, 0, hemY + 10);
-              ctx.quadraticCurveTo(-cheekW * 0.36, hemY + 14, -cheekW * 0.82, hemY + 8);
-              ctx.quadraticCurveTo(-cheekW * 1.12, m.faceLocalY + 19, -cheekW * 1.02, m.faceLocalY + 4);
-              ctx.bezierCurveTo(-cheekW * 1.05, topY + 16, -cheekW * 0.74, topY, 0, topY);
+              // fluffy_puff: organic scalloped cloud curls with 3/4 asymmetry
+              const hemY = m.neckLocalY + 9;
+              ctx.moveTo(domePeakX, topY);
+              ctx.bezierCurveTo(
+                domePeakX + cheekW * 0.65 * rScale,
+                topY - 3,
+                cheekW * 1.08 * rScale,
+                topY + 10,
+                cheekW * 1.06 * rScale,
+                m.faceLocalY - 3
+              );
+              ctx.quadraticCurveTo(
+                cheekW * 1.18 * rScale,
+                m.faceLocalY + 10,
+                cheekW * 1.0 * rScale,
+                m.faceLocalY + 17
+              );
+              ctx.quadraticCurveTo(
+                neckW * 1.14 * rScale,
+                hemY + 4,
+                hemCx + neckW * 0.68 * rScale,
+                hemY + 8
+              );
+              ctx.quadraticCurveTo(hemCx + neckW * 0.3 * rScale, hemY + 14, hemCx, hemY + 9);
+              ctx.quadraticCurveTo(
+                hemCx - neckW * 0.3 * lScale,
+                hemY + 14,
+                -neckW * 0.68 * lScale,
+                hemY + 8
+              );
+              ctx.quadraticCurveTo(-neckW * 1.14 * lScale, hemY + 4, -cheekW * 1.0 * lScale, m.faceLocalY + 17);
+              ctx.quadraticCurveTo(-cheekW * 1.18 * lScale, m.faceLocalY + 10, -cheekW * 1.06 * lScale, m.faceLocalY - 3);
+              ctx.bezierCurveTo(
+                -cheekW * 1.08 * lScale,
+                topY + 10,
+                domePeakX - cheekW * 0.65 * lScale,
+                topY - 3,
+                domePeakX,
+                topY
+              );
             }
             ctx.closePath();
           };
 
-          // Twin buns tucked snugly with 3/4 depth bias matching the facing arrow
+          // Twin buns tucked with true 3/4 depth stagger (-1 outer silhouette rim vs +1 near-cheek swing)
           if (style === 'low_buns') {
             for (const side of [-1, 1]) {
               const isNearSide = isFront ? side === -1 : side === 1;
-              const bx = side * (cheekW * (isNearSide ? 0.90 : 0.80)) + (isFront ? 2.5 : -2.5);
-              const by = m.faceLocalY + (isNearSide ? 14 : 11);
-              const br = isNearSide ? 12.6 : 11.0;
+              const bx = isFront
+                ? side * (cheekW * (isNearSide ? 0.90 : 0.80)) + 2.5
+                : side < 0
+                  ? -cheekW * 0.96
+                  : cheekW * 0.62;
+              const by = m.faceLocalY + (isFront ? (isNearSide ? 14 : 11) : isNearSide ? 14 : 10);
+              const br = isNearSide ? 12.8 : 10.6;
               ctx.save();
               ctx.beginPath();
               ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -925,7 +1850,12 @@ function drawCapsulePuppetCore(
               ctx.strokeStyle = inkHex;
               ctx.lineWidth = inkW;
               ctx.stroke();
-              // Cozy fabric hair tie hugging the bun base
+              // Cozy fabric hair tie hugging the bun base + swirl coil highlight
+              ctx.strokeStyle = 'rgba(255, 248, 236, 0.28)';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.arc(bx, by, br * 0.56, -Math.PI * 0.8, Math.PI * 0.5);
+              ctx.stroke();
               ctx.strokeStyle = finish === 'GREYSCALE_STUDY' ? '#8A929A' : shadeHex(wardrobe.apronHex, 8);
               ctx.lineWidth = 3.0;
               ctx.beginPath();
@@ -940,37 +1870,19 @@ function drawCapsulePuppetCore(
           ctx.save();
           ctx.clip();
           applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
-
-          // Cozy layered hair volume sheen & subtle sculpted strands converging toward back-center (-X in NE)
-          if (!isFront) {
-            const backApexX = -7.0;
-            ctx.strokeStyle = 'rgba(255, 248, 236, 0.22)';
-            ctx.lineWidth = 3.4;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.arc(backApexX * 0.45, topY + 26, cheekW * 0.56, -Math.PI * 0.72, -Math.PI * 0.26);
-            ctx.stroke();
-
-            ctx.strokeStyle = 'rgba(59, 40, 30, 0.17)';
-            ctx.lineWidth = 1.4;
-            const endY = style === 'long_curtain' ? m.bottomLocalY - 12 : m.faceLocalY + 28;
-            for (const f of [-0.52, -0.18, 0.18, 0.52]) {
-              ctx.beginPath();
-              ctx.moveTo(backApexX * 0.5 + f * cheekW * 0.42, topY + 12);
-              ctx.quadraticCurveTo(backApexX * 0.35 + f * cheekW * 0.9, (topY + endY) * 0.52, backApexX * 0.25 + f * cheekW * 0.78, endY - 4);
-              ctx.stroke();
-            }
-            // Soft cast shadow under hat curving UP across the back of the head (NE/NW)
-            if (hasHat) {
-              ctx.fillStyle = 'rgba(32, 18, 12, 0.24)';
-              ctx.beginPath();
-              ctx.ellipse(0, topY + 18, cheekW * 1.05, 8.0, -0.05, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            // Subtle bottom-edge AO shading
-            ctx.fillStyle = 'rgba(34, 18, 12, 0.14)';
-            ctx.fillRect(-baseW - 6, (style === 'long_curtain' ? m.bottomLocalY - 22 : m.faceLocalY + 16), (baseW + 6) * 2, 24);
-          }
+          const endY = style === 'long_curtain' ? m.bottomLocalY - 12 : style === 'soft_bob' ? m.faceLocalY + 38 : m.faceLocalY + 28;
+          drawHairSheenAndStrands(ctx, {
+            hairHex,
+            topY,
+            endY,
+            halfW: style === 'long_curtain' ? baseW : cheekW,
+            isFront,
+            hasHat,
+            cx: isFront ? 3.5 : -11.5,
+            waveAmp: style === 'fluffy_puff' ? 6.0 : style === 'long_curtain' ? 4.5 : 2.2,
+            strandFracs: style === 'long_curtain' ? [-0.72, -0.44, -0.16, 0.14, 0.42, 0.7] : [-0.62, -0.28, 0.08, 0.42, 0.68],
+            shadeHex,
+          });
           ctx.restore();
           traceBackHair();
           ctx.strokeStyle = inkHex;
@@ -991,7 +1903,8 @@ function drawCapsulePuppetCore(
             l.x,
             l.y,
             l.rotation,
-            m.armLength,
+            m.upperArmLength,
+            m.forearmLength,
             armBaseFill,
             armPattern,
             inkHex,
@@ -999,7 +1912,9 @@ function drawCapsulePuppetCore(
             finish,
             patterns,
             true,
-            wardrobe.garmentStyle !== 'none' ? woolHex : undefined
+            wardrobe.garmentStyle !== 'none' ? woolHex : undefined,
+            frame.farElbowBendRad,
+            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined
           );
         });
         // Split off-hand prop (Z04b Front / Z03b Back) right after Far Nub Arm
@@ -1009,12 +1924,18 @@ function drawCapsulePuppetCore(
             drawHeldProp(
               ctx,
               wardrobe.offHandPropStyle,
-              fh.x - physics.propSocketX * 0.7,
-              fh.y + physics.propSocketY,
+              fh.x,
+              fh.y,
               fh.rotation,
               inkHex,
               inkW,
-              finish
+              finish,
+              {
+                isOffHand: true,
+                isFront,
+                handColorHex: shadeHex(woolHex, -18),
+                propAutoLevel: physics.propAutoLevel,
+              }
             );
           });
         }
@@ -1029,19 +1950,19 @@ function drawCapsulePuppetCore(
           ctx.rotate(com.rotation);
           ctx.scale(com.scaleX, com.scaleY);
 
-          traceCapsulePath(ctx, m);
+          traceCurvedCapsule(ctx, m);
 
-          // Warm volumetric felted wool shading
+          // Warm volumetric felted wool shading centered on plump head dome & belly
           const radGrad = ctx.createRadialGradient(
-            isFront ? 12 : -10,
-            m.crownLocalY + m.bodyHeight * 0.28,
+            isFront ? 10 : -10,
+            m.crownLocalY + m.bodyHeight * 0.25,
             8,
             0,
             m.crownLocalY + m.bodyHeight * 0.56,
-            m.bodyHeight * 0.78
+            m.bodyHeight * 0.80
           );
-          radGrad.addColorStop(0, shadeHex(woolHex, 16));
-          radGrad.addColorStop(0.62, woolHex);
+          radGrad.addColorStop(0, shadeHex(woolHex, 18));
+          radGrad.addColorStop(0.58, woolHex);
           radGrad.addColorStop(1, shadeHex(woolHex, -26));
           ctx.fillStyle = radGrad;
           ctx.fill();
@@ -1049,25 +1970,41 @@ function drawCapsulePuppetCore(
           ctx.save();
           ctx.clip();
 
-          // Soft ambient wool shadow crescent at base & rear rim
-          ctx.fillStyle = 'rgba(72, 48, 32, 0.11)';
+          // Soft sculpted under-chin / neck-pinch ambient occlusion shadow (fades cleanly to alpha 0)
+          ctx.save();
+          ctx.translate(isFront ? 2.5 : -2.5, m.neckLocalY + 2.2);
+          ctx.scale(1, 0.32);
+          const neckR = m.neckHalfW * 1.15;
+          const neckShade = ctx.createRadialGradient(0, 0, neckR * 0.12, 0, 0, neckR);
+          neckShade.addColorStop(0, 'rgba(78, 52, 34, 0.17)');
+          neckShade.addColorStop(0.55, 'rgba(78, 52, 34, 0.08)');
+          neckShade.addColorStop(1, 'rgba(78, 52, 34, 0)');
+          ctx.fillStyle = neckShade;
           ctx.beginPath();
-          ctx.ellipse(
-            isFront ? -m.baseHalfW * 0.52 : m.baseHalfW * 0.45,
-            m.bottomLocalY - 12,
-            m.baseHalfW * 0.92,
-            m.bodyHeight * 0.34,
-            isFront ? 0.25 : -0.25,
-            0,
-            Math.PI * 2
-          );
+          ctx.arc(0, 0, neckR, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
 
-          // Warm felt rim light along top-right dome
-          ctx.strokeStyle = 'rgba(255, 250, 240, 0.35)';
-          ctx.lineWidth = 4;
+          // Soft ambient wool shadow gradient at lower belly & rear rim (no crisp sticker border)
+          ctx.save();
+          ctx.translate(isFront ? -m.baseHalfW * 0.36 : m.baseHalfW * 0.36, m.bottomLocalY - 4);
+          ctx.scale(1, 0.68);
+          const bellyR = m.baseHalfW * 1.22;
+          const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.15, 0, 0, bellyR);
+          bellyShade.addColorStop(0, 'rgba(72, 48, 32, 0.16)');
+          bellyShade.addColorStop(0.6, 'rgba(72, 48, 32, 0.07)');
+          bellyShade.addColorStop(1, 'rgba(72, 48, 32, 0)');
+          ctx.fillStyle = bellyShade;
           ctx.beginPath();
-          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.95, m.topHalfW * 0.86, -Math.PI * 0.76, -Math.PI * 0.18);
+          ctx.arc(0, 0, bellyR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Warm felt rim light along upper round head dome
+          ctx.strokeStyle = 'rgba(255, 250, 240, 0.34)';
+          ctx.lineWidth = 4.0;
+          ctx.beginPath();
+          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.92, m.topHalfW * 0.88, -Math.PI * 0.78, -Math.PI * 0.18);
           ctx.stroke();
 
           // Subtle hand-felted fiber grain overlay
@@ -1075,8 +2012,8 @@ function drawCapsulePuppetCore(
 
           ctx.restore();
 
-          // Re-trace seamless teardrop contour so outer espresso ink outline never strokes inner rim arc
-          traceCapsulePath(ctx, m);
+          // Re-trace sculpted contour so outer espresso ink outline never strokes inner rim arc
+          traceCurvedCapsule(ctx, m);
           ctx.strokeStyle = inkHex;
           ctx.lineWidth = inkW;
           ctx.lineJoin = 'round';
@@ -1088,7 +2025,8 @@ function drawCapsulePuppetCore(
       }
 
       case 'L06': {
-        if (wardrobe.garmentStyle === 'none') break;
+        const outerwearStyle = wardrobe.outerwearStyle ?? 'none';
+        if (wardrobe.garmentStyle === 'none' && outerwearStyle === 'none') break;
         withLayerOpacity('L06', () => {
           const com = frame.nodes.bodyCom;
           const style = wardrobe.garmentStyle;
@@ -1097,16 +2035,62 @@ function drawCapsulePuppetCore(
           ctx.rotate(com.rotation);
           ctx.scale(com.scaleX, com.scaleY);
 
+          const drawOuterIfSet = () => {
+            if (outerwearStyle !== 'none') {
+              drawOuterwear({
+                ctx,
+                style: outerwearStyle,
+                m,
+                colorHex: outerwearHex,
+                pattern: wardrobe.outerwearPattern ?? 'felted_wool',
+                inkHex,
+                inkW,
+                isFront,
+                finish,
+                h: extHelpers,
+              });
+            }
+          };
+
+          if (style === 'none') {
+            drawOuterIfSet();
+            ctx.restore();
+            return;
+          }
+
+          const garmentArgs = {
+            ctx,
+            style,
+            m,
+            colorHex: garmentHex,
+            pattern: wardrobe.garmentPattern,
+            woolHex,
+            inkHex,
+            inkW,
+            isFront,
+            finish,
+            h: extHelpers,
+          };
+          if (
+            drawExtendedGarment(garmentArgs) ||
+            drawAtelierGarment(garmentArgs) ||
+            drawAllAgesGarment(garmentArgs)
+          ) {
+            drawOuterIfSet();
+            ctx.restore();
+            return;
+          }
+
           // Direction-aware collar: dips downward in front (SE/SW) and curves upward across nape in rear (NE/NW)
           const collarY = m.chestLocalY - (style === 'turtleneck' ? 11 : 7) + (isFront ? 0 : -1.5);
           const collarDrop = isFront ? (style === 'cardigan' ? 11.5 : 9.0) : -3.5;
-          const collarCenterX = isFront ? 9.0 : -7.5;
+          const collarCenterX = isFront ? 9.0 : -10.5;
           const hemY = m.bottomLocalY + 5;
           const collarHalfW = getCapsuleHalfWidthAtY(m, collarY) + 1.5;
 
           // Clip strictly inside the seamless teardrop capsule contour
           ctx.save();
-          traceCapsulePath(ctx, m);
+          traceCurvedCapsule(ctx, m);
           ctx.clip();
 
           // Soft ambient drop shadow cast upward onto wool under the collar
@@ -1201,11 +2185,16 @@ function drawCapsulePuppetCore(
             ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#707780' : '#7E5438';
             for (const by of [collarY + 18, collarY + 30]) {
               ctx.beginPath();
-              ctx.arc(cx - 14.5, by, 2.2, 0, Math.PI * 2);
+              ctx.arc(cx - 14.5, by, 2.3, 0, Math.PI * 2);
               ctx.fill();
               ctx.strokeStyle = inkHex;
               ctx.lineWidth = 1;
               ctx.stroke();
+              ctx.fillStyle = 'rgba(255, 246, 232, 0.55)';
+              ctx.beginPath();
+              ctx.arc(cx - 15.1, by - 0.6, 0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#707780' : '#7E5438';
             }
           }
 
@@ -1232,7 +2221,22 @@ function drawCapsulePuppetCore(
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
-              // Cozy curved drawstrings with rounded aglets
+              // Topstitched pocket border
+              ctx.save();
+              ctx.setLineDash([2, 2.2]);
+              ctx.strokeStyle = 'rgba(255, 248, 236, 0.34)';
+              ctx.lineWidth = 0.9;
+              ctx.beginPath();
+              ctx.moveTo(px - 11.5, py + 2.2);
+              ctx.quadraticCurveTo(px, py + 4.4, px + 11.5, py + 2.2);
+              ctx.stroke();
+              ctx.restore();
+              // Cozy curved drawstrings with metal grommets & rounded aglets
+              ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#707780' : '#4E382A';
+              ctx.beginPath();
+              ctx.arc(px - 5, collarY + 5, 1.5, 0, Math.PI * 2);
+              ctx.arc(px + 5, collarY + 5, 1.5, 0, Math.PI * 2);
+              ctx.fill();
               ctx.strokeStyle = finish === 'GREYSCALE_STUDY' ? '#E8ECEF' : '#F6EEE1';
               ctx.lineWidth = 2.1;
               ctx.lineCap = 'round';
@@ -1242,6 +2246,11 @@ function drawCapsulePuppetCore(
               ctx.moveTo(px + 5, collarY + 5);
               ctx.quadraticCurveTo(px + 8, collarY + 11, px + 6.5, collarY + 15.5);
               ctx.stroke();
+              ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#C0C6CC' : '#DFB45E';
+              ctx.beginPath();
+              ctx.arc(px - 5.5, collarY + 16, 1.3, 0, Math.PI * 2);
+              ctx.arc(px + 6.5, collarY + 15.5, 1.3, 0, Math.PI * 2);
+              ctx.fill();
             } else {
               // Draped plush rear hood flowing seamlessly from the upward-curving rear neckline
               const hx = collarCenterX;
@@ -1340,12 +2349,15 @@ function drawCapsulePuppetCore(
             ctx.moveTo(-m.baseHalfW - 2, cuffTopY);
             ctx.quadraticCurveTo(collarCenterX, cuffTopY + cuffDrop, m.baseHalfW + 2, cuffTopY);
             ctx.stroke();
-            // Subtle vertical knit rib ticks along hem
+            // Subtle vertical knit rib ticks foreshortened in 3/4 along hem
             ctx.strokeStyle = 'rgba(59, 40, 30, 0.16)';
-            for (let rx = -34; rx <= 34; rx += 7) {
+            for (const f of [-0.82, -0.56, -0.28, 0.02, 0.34, 0.68]) {
+              const rx = collarCenterX + f * m.baseHalfW * (f > 0 && !isFront ? 0.76 : 0.96);
+              const tArc = (1 - Math.min(1, Math.abs(rx - collarCenterX) / Math.max(1, m.baseHalfW)));
+              const ryTop = cuffTopY + 2.5 + cuffDrop * 0.45 * tArc;
               ctx.beginPath();
-              ctx.moveTo(rx, cuffTopY + 2.5);
-              ctx.lineTo(rx, m.bottomLocalY + 2.5);
+              ctx.moveTo(rx, ryTop);
+              ctx.lineTo(rx * 0.98, m.bottomLocalY + 2.5);
               ctx.stroke();
             }
           }
@@ -1376,7 +2388,7 @@ function drawCapsulePuppetCore(
           ctx.restore();
 
           // Re-stroke outer capsule border cleanly
-          traceCapsulePath(ctx, m);
+          traceCurvedCapsule(ctx, m);
           ctx.strokeStyle = inkHex;
           ctx.lineWidth = inkW;
           ctx.stroke();
@@ -1414,14 +2426,15 @@ function drawCapsulePuppetCore(
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'ribbed_knit', finish, patterns);
-            // Soft vertical knit pleats curving around the roll
+            // Soft vertical knit pleats curving around the 3/4 off-center neck roll
             ctx.strokeStyle = 'rgba(32, 20, 14, 0.22)';
             ctx.lineWidth = 1.25;
-            for (const f of [-0.65, -0.35, -0.05, 0.25, 0.55]) {
-              const x = f * rollW;
+            for (const f of [-0.72, -0.44, -0.14, 0.18, 0.52]) {
+              const xTop = collarCenterX + f * rollW * (f > 0 && !isFront ? 0.72 : 0.95);
+              if (xTop < -rollW * 1.05 || xTop > rollW * 1.05) continue;
               ctx.beginPath();
-              ctx.moveTo(x, collarY - 6);
-              ctx.quadraticCurveTo(x * 1.06, collarY + rollDrop * 0.4, x * 0.98, collarY + rollDrop + 4);
+              ctx.moveTo(xTop, collarY + rollDrop * 0.35 - 6);
+              ctx.quadraticCurveTo(xTop + (isFront ? 1.5 : -2.0), collarY + rollDrop * 0.55, xTop * 0.98, collarY + rollDrop + 5);
               ctx.stroke();
             }
             ctx.restore();
@@ -1431,13 +2444,37 @@ function drawCapsulePuppetCore(
             ctx.stroke();
           }
 
+          if (outerwearStyle !== 'none') {
+            drawOuterwear({
+              ctx,
+              style: outerwearStyle,
+              m,
+              colorHex: outerwearHex,
+              pattern: wardrobe.outerwearPattern ?? 'felted_wool',
+              inkHex,
+              inkW,
+              isFront,
+              finish,
+              h: extHelpers,
+            });
+          }
+
           ctx.restore();
         });
         break;
       }
 
       case 'L07': {
-        if (wardrobe.apronStyle === 'none' && wardrobe.scarfOrBagStyle === 'none') break;
+        const neckwearStyle = wardrobe.neckwearStyle ?? 'none';
+        const waistBeltStyle = wardrobe.waistBeltStyle ?? 'none';
+        if (
+          wardrobe.apronStyle === 'none' &&
+          wardrobe.scarfOrBagStyle === 'none' &&
+          neckwearStyle === 'none' &&
+          waistBeltStyle === 'none'
+        ) {
+          break;
+        }
         withLayerOpacity('L07', () => {
           const com = frame.nodes.bodyCom;
           ctx.save();
@@ -1446,7 +2483,24 @@ function drawCapsulePuppetCore(
           ctx.scale(com.scaleX, com.scaleY);
 
           // 1. Apron Overlay (Snug curved canvas wrap + soft cast shadows + sculpted rear bow)
-          if (wardrobe.apronStyle !== 'none') {
+          const apronArgs = {
+            ctx,
+            style: wardrobe.apronStyle,
+            m,
+            colorHex: apronHex,
+            pattern: wardrobe.apronPattern,
+            inkHex,
+            inkW,
+            isFront,
+            finish,
+            h: extHelpers,
+          };
+          if (
+            wardrobe.apronStyle !== 'none' &&
+            !drawExtendedApron(apronArgs) &&
+            !drawAtelierApron(apronArgs) &&
+            !drawAllAgesApron(apronArgs)
+          ) {
             const isBib = wardrobe.apronStyle === 'bib_apron';
             const waistY = m.chestLocalY + 12;
             const apronBottomY = m.bottomLocalY + 2;
@@ -1455,7 +2509,7 @@ function drawCapsulePuppetCore(
             const shoulderEdgeHW = getCapsuleHalfWidthAtY(m, shoulderExitY) + 5;
 
             ctx.save();
-            traceCapsulePath(ctx, m);
+            traceCurvedCapsule(ctx, m);
             ctx.clip();
 
             if (isFront) {
@@ -1579,15 +2633,30 @@ function drawCapsulePuppetCore(
                 ctx.roundRect(cx - 12.5, waistY + 8, 25, 15.5, [2, 2, 6.5, 6.5]);
                 ctx.fill();
                 ctx.stroke();
-                // Double pocket top rim highlight
-                ctx.strokeStyle = 'rgba(255, 244, 226, 0.3)';
+                // Double pocket top rim highlight + dashed perimeter stitch
+                ctx.strokeStyle = 'rgba(255, 244, 226, 0.36)';
                 ctx.lineWidth = 1.1;
                 ctx.beginPath();
                 ctx.moveTo(cx - 10, waistY + 10.2);
                 ctx.lineTo(cx + 10, waistY + 10.2);
                 ctx.stroke();
+                ctx.save();
+                ctx.setLineDash([1.8, 2.0]);
+                ctx.strokeStyle = 'rgba(255, 244, 226, 0.28)';
+                ctx.lineWidth = 0.85;
+                ctx.beginPath();
+                ctx.roundRect(cx - 10.5, waistY + 10.5, 21, 11, [1, 1, 4.5, 4.5]);
+                ctx.stroke();
+                ctx.restore();
+                // Tucked wooden barista pen corner
+                ctx.strokeStyle = finish === 'GREYSCALE_STUDY' ? '#C4CAD0' : '#E2B45E';
+                ctx.lineWidth = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(cx + 7.5, waistY + 8.5);
+                ctx.lineTo(cx + 9.0, waistY + 3.0);
+                ctx.stroke();
               } else {
-                // Split café waist pockets
+                // Split café waist pockets with contrast stitch
                 ctx.fillStyle = shadeHex(apronHex, -9);
                 ctx.strokeStyle = inkHex;
                 ctx.lineWidth = inkW * 0.78;
@@ -1599,14 +2668,27 @@ function drawCapsulePuppetCore(
                 ctx.moveTo(cx, waistY + 11);
                 ctx.lineTo(cx, waistY + 25);
                 ctx.stroke();
+                ctx.save();
+                ctx.setLineDash([1.8, 2.0]);
+                ctx.strokeStyle = 'rgba(255, 244, 226, 0.34)';
+                ctx.lineWidth = 0.85;
+                ctx.beginPath();
+                ctx.moveTo(cx - 14.5, waistY + 13.5);
+                ctx.lineTo(cx + 14.5, waistY + 13.5);
+                ctx.stroke();
+                ctx.restore();
               }
 
-              // Brass bib grommets
+              // Brass bib grommets with tiny specular highlights
               if (isBib) {
-                ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#D6DADE' : '#E5B869';
                 for (const gx of [cx - 16.5, cx + 16.5]) {
+                  ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#D6DADE' : '#E5B869';
                   ctx.beginPath();
-                  ctx.arc(gx, waistY - 10.5, 2.0, 0, Math.PI * 2);
+                  ctx.arc(gx, waistY - 10.5, 2.2, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.fillStyle = 'rgba(255, 255, 244, 0.7)';
+                  ctx.beginPath();
+                  ctx.arc(gx - 0.6, waistY - 11.1, 0.7, 0, Math.PI * 2);
                   ctx.fill();
                 }
               }
@@ -1658,9 +2740,9 @@ function drawCapsulePuppetCore(
                 ctx.lineCap = 'round';
                 ctx.beginPath();
                 ctx.moveTo(-shoulderEdgeHW, shoulderExitY);
-                ctx.quadraticCurveTo(cx * 0.72, m.chestLocalY + 2, 17, waistY + 4);
+                ctx.quadraticCurveTo(cx * 0.72, m.chestLocalY + 2, cx + 19, waistY + 4);
                 ctx.moveTo(shoulderEdgeHW, shoulderExitY);
-                ctx.quadraticCurveTo(cx * 0.72, m.chestLocalY + 2, -20, waistY + 4);
+                ctx.quadraticCurveTo(cx * 0.72, m.chestLocalY + 2, cx - 19, waistY + 4);
                 ctx.stroke();
                 ctx.strokeStyle = inkHex;
                 ctx.lineWidth = 6.5;
@@ -1750,7 +2832,7 @@ function drawCapsulePuppetCore(
             ctx.restore();
 
             // Re-stroke the seamless outer capsule ink line cleanly so clipped apron edges & straps wrap crisply around the silhouette
-            traceCapsulePath(ctx, m);
+            traceCurvedCapsule(ctx, m);
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.lineJoin = 'round';
@@ -1758,124 +2840,162 @@ function drawCapsulePuppetCore(
           }
 
           // 2. Plush Wrap-Around Knit Scarf or Curved Crossbody Satchel (sub-slot inside L07)
-          if (wardrobe.scarfOrBagStyle === 'knit_scarf') {
-            const sy = m.chestLocalY - 3 + (isFront ? 0 : -1.5);
-            const scarfHW = getCapsuleHalfWidthAtY(m, sy) + 3.2;
-            const arcDrop = isFront ? 10.5 : -3.5;
-            const tx = isFront ? 15.5 : -13.0;
+          const scarfArgs = {
+            ctx,
+            style: wardrobe.scarfOrBagStyle,
+            m,
+            colorHex: scarfHex,
+            inkHex,
+            inkW,
+            isFront,
+            finish,
+            h: extHelpers,
+          };
+          if (
+            wardrobe.scarfOrBagStyle !== 'none' &&
+            (drawExtendedScarfOrBag(scarfArgs) ||
+              drawAtelierScarfOrBag(scarfArgs) ||
+              drawAllAgesScarfOrBag(scarfArgs))
+          ) {
+            // Handled by extended/atelier 360° accessory renderer
+          } else if (wardrobe.scarfOrBagStyle === 'knit_scarf') {
+            // Snugly hugs the sculpted Style 4 neck pinch instead of sitting low across the chest
+            const sy = m.neckLocalY + 3.2 + (isFront ? 0.5 : -1.2);
+            const scarfHW = getCapsuleHalfWidthAtY(m, sy) + 2.8;
+            const arcDrop = isFront ? 8.2 : -3.4;
+            const scx = isFront ? 3.5 : -10.0;
+            const tx = isFront ? 13.5 : -12.0;
 
             // Soft under-scarf cast shadow onto torso/sweater
             ctx.fillStyle = 'rgba(34, 20, 14, 0.22)';
             ctx.beginPath();
-            ctx.moveTo(-scarfHW + 2, sy + 5);
-            ctx.quadraticCurveTo(0, sy + arcDrop + 11, scarfHW - 2, sy + 5);
-            ctx.lineTo(scarfHW - 2, sy + 11);
-            ctx.quadraticCurveTo(0, sy + arcDrop + 16, -scarfHW + 2, sy + 11);
+            ctx.moveTo(-scarfHW + 2, sy + 4.5);
+            ctx.quadraticCurveTo(scx, sy + arcDrop + 10, scarfHW - 2, sy + 4.5);
+            ctx.lineTo(scarfHW - 2, sy + 10.2);
+            ctx.quadraticCurveTo(scx, sy + arcDrop + 14.5, -scarfHW + 2, sy + 10.2);
             ctx.closePath();
             ctx.fill();
 
-            // Hanging fringed scarf tails & knot belong ONLY on the FRONT view (SE / SW), never dangling from the back!
+            // Hanging fringed scarf tails belong ONLY on the FRONT view (SE / SW)
             if (isFront) {
-              // Two plush swaying curved scarf tails with fringe tassels (behind front collar wrap)
               ctx.save();
-              ctx.translate(tx, sy + 7.5);
-              ctx.rotate(frame.apronLagRad * 1.1);
+              ctx.translate(tx, sy + arcDrop * 0.65 + 5.5);
+              ctx.rotate(frame.apronLagRad * 1.1 - 0.06);
 
-              // Back shorter tail peeking sideways
+              // Back shorter tail peeking subtly sideways
               ctx.save();
-              ctx.rotate(0.16);
+              ctx.rotate(0.22);
               ctx.fillStyle = shadeHex(scarfHex, -18);
               ctx.strokeStyle = inkHex;
-              ctx.lineWidth = inkW * 0.88;
+              ctx.lineWidth = inkW * 0.85;
               ctx.beginPath();
-              ctx.moveTo(-5.5, 0);
-              ctx.quadraticCurveTo(-6.5, 11, -5.8, 19);
-              ctx.quadraticCurveTo(0, 21.5, 5.8, 19);
-              ctx.quadraticCurveTo(6.5, 11, 5.5, 0);
+              ctx.moveTo(-4.8, 0);
+              ctx.quadraticCurveTo(-5.8, 10, -5.2, 18);
+              ctx.quadraticCurveTo(0, 20.5, 5.2, 18);
+              ctx.quadraticCurveTo(5.8, 10, 4.8, 0);
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
               ctx.restore();
 
-              // Front main tail with soft wool shading & fringe
-              const tailGrad = ctx.createLinearGradient(-7, 0, 7, 24);
+              // Front gently flaring tapered tail with ribbed wool knit & fringe
+              const tailGrad = ctx.createLinearGradient(-6, 0, 6, 25);
               tailGrad.addColorStop(0, shadeHex(scarfHex, 14));
               tailGrad.addColorStop(1, shadeHex(scarfHex, -14));
+              const traceTail = () => {
+                ctx.beginPath();
+                ctx.moveTo(-6.0, 0);
+                ctx.quadraticCurveTo(-7.2, 12, -7.6, 23);
+                ctx.quadraticCurveTo(0, 25.8, 7.6, 23);
+                ctx.quadraticCurveTo(7.2, 12, 6.0, 0);
+                ctx.closePath();
+              };
               ctx.fillStyle = tailGrad;
               ctx.strokeStyle = inkHex;
-              ctx.lineWidth = inkW * 0.9;
-              ctx.beginPath();
-              ctx.moveTo(-7.2, 0);
-              ctx.quadraticCurveTo(-8.5, 12, -7.8, 22);
-              ctx.quadraticCurveTo(0, 24.8, 7.8, 22);
-              ctx.quadraticCurveTo(8.5, 12, 7.2, 0);
-              ctx.closePath();
+              ctx.lineWidth = inkW * 0.88;
+              traceTail();
               ctx.fill();
               ctx.save();
               ctx.clip();
               applyPatternOverlay(ctx, 'ribbed_knit', finish, patterns);
               ctx.restore();
+              traceTail();
               ctx.stroke();
 
-              // Cute tiny rounded scarf fringe tassels
-              ctx.strokeStyle = inkHex;
-              ctx.lineWidth = 2.1;
+              // Cozy rounded knit fringe tassels
               ctx.lineCap = 'round';
-              for (const fx of [-5, -1.7, 1.7, 5]) {
+              for (const fx of [-5.2, -1.8, 1.8, 5.2]) {
+                ctx.strokeStyle = inkHex;
+                ctx.lineWidth = 2.2;
                 ctx.beginPath();
-                ctx.moveTo(fx, 22.8);
-                ctx.lineTo(fx, 26.8);
+                ctx.moveTo(fx, 23.8);
+                ctx.lineTo(fx, 27.6);
                 ctx.stroke();
                 ctx.strokeStyle = shadeHex(scarfHex, 16);
-                ctx.lineWidth = 1.0;
+                ctx.lineWidth = 1.05;
                 ctx.stroke();
-                ctx.strokeStyle = inkHex;
-                ctx.lineWidth = 2.1;
               }
               ctx.restore();
             }
 
-            // Main plump wrap-around knit ring hugging exact capsule contour
-            const scarfGrad = ctx.createLinearGradient(-scarfHW, sy - 6, scarfHW, sy + 12);
-            scarfGrad.addColorStop(0, shadeHex(scarfHex, -20));
-            scarfGrad.addColorStop(0.55, shadeHex(scarfHex, 16));
-            scarfGrad.addColorStop(1, shadeHex(scarfHex, -18));
+            // Main plump wrap-around knit ring hugging exact neck-pinch contour
+            const scarfGrad = ctx.createLinearGradient(-scarfHW, sy - 5, scarfHW, sy + 11);
+            scarfGrad.addColorStop(0, shadeHex(scarfHex, isFront ? -20 : -12));
+            scarfGrad.addColorStop(isFront ? 0.55 : 0.36, shadeHex(scarfHex, 16));
+            scarfGrad.addColorStop(1, shadeHex(scarfHex, isFront ? -18 : -26));
             const traceScarfRing = () => {
               ctx.beginPath();
-              ctx.moveTo(-scarfHW, sy - 5.5);
-              ctx.quadraticCurveTo(0, sy + arcDrop - 9, scarfHW, sy - 5.5);
-              ctx.quadraticCurveTo(scarfHW + 3.2, sy + 2.5, scarfHW - 1, sy + 8.5);
-              ctx.quadraticCurveTo(0, sy + arcDrop + 8.5, -scarfHW + 1, sy + 8.5);
-              ctx.quadraticCurveTo(-scarfHW - 3.2, sy + 2.5, -scarfHW, sy - 5.5);
+              ctx.moveTo(-scarfHW, sy - 5.2);
+              ctx.quadraticCurveTo(scx, sy + arcDrop - 7.8, scarfHW, sy - 5.2);
+              ctx.quadraticCurveTo(scarfHW + 2.8, sy + 1.8, scarfHW - 0.8, sy + 7.6);
+              ctx.quadraticCurveTo(scx, sy + arcDrop + 7.6, -scarfHW + 0.8, sy + 7.6);
+              ctx.quadraticCurveTo(-scarfHW - 2.8, sy + 1.8, -scarfHW, sy - 5.2);
               ctx.closePath();
             };
             ctx.fillStyle = scarfGrad;
             ctx.strokeStyle = inkHex;
-            ctx.lineWidth = inkW * 0.92;
+            ctx.lineWidth = inkW * 0.9;
             traceScarfRing();
             ctx.fill();
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'ribbed_knit', finish, patterns);
-            // Cozy scarf fold crease curving across center
             ctx.strokeStyle = 'rgba(42, 24, 16, 0.22)';
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 1.45;
             ctx.beginPath();
-            ctx.moveTo(-scarfHW, sy + 1.5);
-            ctx.quadraticCurveTo(0, sy + arcDrop + 0.5, scarfHW, sy + 1.5);
+            ctx.moveTo(-scarfHW, sy + 1.2);
+            ctx.quadraticCurveTo(scx, sy + arcDrop + 0.4, scarfHW, sy + 1.2);
             ctx.stroke();
             ctx.restore();
             traceScarfRing();
             ctx.strokeStyle = inkHex;
-            ctx.lineWidth = inkW * 0.92;
+            ctx.lineWidth = inkW * 0.9;
             ctx.stroke();
 
-            // Small cozy front knot tuck resting above the tail (FRONT_34 only)
+            // Soft pinched folded knit tuck (replaces awkward floating oval sticker knot)
             if (isFront) {
-              ctx.fillStyle = shadeHex(scarfHex, 8);
+              const ky = sy + arcDrop * 0.62 + 2.0;
+              const knotGrad = ctx.createLinearGradient(tx - 6, ky - 4, tx + 6, ky + 6);
+              knotGrad.addColorStop(0, shadeHex(scarfHex, 16));
+              knotGrad.addColorStop(1, shadeHex(scarfHex, -16));
+              ctx.fillStyle = knotGrad;
+              ctx.strokeStyle = inkHex;
+              ctx.lineWidth = inkW * 0.82;
               ctx.beginPath();
-              ctx.ellipse(tx, sy + arcDrop * 0.72 + 2, 8.2, 6.2, -0.1, 0, Math.PI * 2);
+              ctx.moveTo(tx - 6.6, ky - 3.6);
+              ctx.quadraticCurveTo(tx, ky - 5.2, tx + 6.6, ky - 3.6);
+              ctx.quadraticCurveTo(tx + 7.6, ky + 1.2, tx + 5.8, ky + 4.8);
+              ctx.quadraticCurveTo(tx, ky + 6.0, tx - 5.8, ky + 4.8);
+              ctx.quadraticCurveTo(tx - 7.6, ky + 1.2, tx - 6.6, ky - 3.6);
+              ctx.closePath();
               ctx.fill();
+              ctx.stroke();
+              // Soft diagonal wrap crease
+              ctx.strokeStyle = 'rgba(42, 24, 16, 0.26)';
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(tx - 4.4, ky - 1.2);
+              ctx.quadraticCurveTo(tx, ky + 1.6, tx + 4.6, ky + 0.8);
               ctx.stroke();
             }
           } else if (wardrobe.scarfOrBagStyle === 'crossbody_satchel') {
@@ -1891,7 +3011,7 @@ function drawCapsulePuppetCore(
 
             // Clip leather strap cleanly to the outer capsule edge so it wraps continuously over the shoulder
             ctx.save();
-            traceCapsulePath(ctx, m);
+            traceCurvedCapsule(ctx, m);
             ctx.clip();
 
             // Soft contact shadow under leather strap
@@ -1914,7 +3034,7 @@ function drawCapsulePuppetCore(
             ctx.stroke();
             ctx.restore();
 
-            traceCapsulePath(ctx, m);
+            traceCurvedCapsule(ctx, m);
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.stroke();
@@ -2002,6 +3122,33 @@ function drawCapsulePuppetCore(
             }
           }
 
+          if (waistBeltStyle !== 'none') {
+            drawWaistBelt({
+              ctx,
+              style: waistBeltStyle,
+              m,
+              colorHex: waistBeltHex,
+              inkHex,
+              inkW,
+              isFront,
+              finish,
+              h: extHelpers,
+            });
+          }
+          if (neckwearStyle !== 'none') {
+            drawNeckwear({
+              ctx,
+              style: neckwearStyle,
+              m,
+              colorHex: neckwearHex,
+              inkHex,
+              inkW,
+              isFront,
+              finish,
+              h: extHelpers,
+            });
+          }
+
           ctx.restore();
         });
         break;
@@ -2009,7 +3156,16 @@ function drawCapsulePuppetCore(
 
       case 'L08': {
         if (!isFront) break;
-        if (wardrobe.faceStyle === 'none' && wardrobe.eyewearStyle === 'none') break;
+        const facialHairStyle = wardrobe.facialHairStyle ?? 'none';
+        const faceDetailStyle = wardrobe.faceDetailStyle ?? 'none';
+        if (
+          wardrobe.faceStyle === 'none' &&
+          wardrobe.eyewearStyle === 'none' &&
+          facialHairStyle === 'none' &&
+          faceDetailStyle === 'none'
+        ) {
+          break;
+        }
         withLayerOpacity('L08', () => {
           const l = frame.layers.L08;
           ctx.save();
@@ -2023,20 +3179,40 @@ function drawCapsulePuppetCore(
           const rightEyeX = eyeSpread * 0.92;
 
           if (wardrobe.faceStyle !== 'none') {
-            // Rosy felted cheek blush
-            ctx.fillStyle =
-              finish === 'GREYSCALE_STUDY' ? 'rgba(130, 140, 148, 0.35)' : 'rgba(229, 138, 122, 0.56)';
-            ctx.beginPath();
-            ctx.ellipse(leftEyeX - 5, 6.5, 6.2, 3.8, 0, 0, Math.PI * 2);
-            ctx.ellipse(rightEyeX + 4.5, 6.5, 6.2, 3.8, 0, 0, Math.PI * 2);
-            ctx.fill();
+            if (frame.expression.liveFaceEnabled) {
+              drawExpressiveFace(ctx, frame.expression, leftEyeX, rightEyeX, inkHex, finish);
+            } else {
+            // Soft radial rosy felted cheek blush with subtle pastel highlight flecks
+            for (const bx of [leftEyeX - 5, rightEyeX + 4.5]) {
+              const blushGrad = ctx.createRadialGradient(bx, 6.5, 0.5, bx, 6.5, 6.6);
+              if (finish === 'GREYSCALE_STUDY') {
+                blushGrad.addColorStop(0, 'rgba(122, 132, 140, 0.42)');
+                blushGrad.addColorStop(1, 'rgba(122, 132, 140, 0)');
+              } else {
+                blushGrad.addColorStop(0, 'rgba(232, 132, 118, 0.62)');
+                blushGrad.addColorStop(1, 'rgba(232, 132, 118, 0)');
+              }
+              ctx.fillStyle = blushGrad;
+              ctx.beginPath();
+              ctx.ellipse(bx, 6.5, 6.8, 4.2, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(255, 248, 244, 0.45)';
+              ctx.beginPath();
+              ctx.arc(bx - 1.2, 5.6, 0.9, 0, Math.PI * 2);
+              ctx.fill();
+            }
 
             ctx.fillStyle = inkHex;
             ctx.strokeStyle = inkHex;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
 
-            if (wardrobe.faceStyle === 'happy_beam') {
+            if (
+              drawExtendedFace(ctx, wardrobe.faceStyle, leftEyeX, rightEyeX, inkHex, finish) ||
+              drawAtelierFace(ctx, wardrobe.faceStyle, leftEyeX, rightEyeX, inkHex, finish)
+            ) {
+              // Handled by extended/atelier expression renderer
+            } else if (wardrobe.faceStyle === 'happy_beam') {
               ctx.lineWidth = 2.4;
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
@@ -2062,36 +3238,101 @@ function drawCapsulePuppetCore(
               ctx.moveTo(-2.5, 6.5);
               ctx.quadraticCurveTo(1, 8.8, 4.5, 6.5);
               ctx.stroke();
+            } else if (wardrobe.faceStyle === 'calm_focus') {
+              // Distinct serene eyes with gentle eyelids & soft horizontal brows
+              for (const ex of [leftEyeX, rightEyeX]) {
+                ctx.beginPath();
+                ctx.ellipse(ex, 0.1, 3.0, 3.4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.arc(ex - 0.9, -1.2, 1.05, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = inkHex;
+                // Subtle calm upper lid & steady brow
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.moveTo(ex - 3.6, -2.5);
+                ctx.lineTo(ex + 3.6, -2.2);
+                ctx.stroke();
+                ctx.lineWidth = 1.45;
+                ctx.beginPath();
+                ctx.moveTo(ex - 4.0, -6.8);
+                ctx.quadraticCurveTo(ex, -7.6, ex + 4.0, -6.6);
+                ctx.stroke();
+              }
+              ctx.lineWidth = 2.0;
+              ctx.beginPath();
+              ctx.moveTo(-2.8, 6.7);
+              ctx.quadraticCurveTo(1.2, 8.0, 4.8, 6.5);
+              ctx.stroke();
             } else {
-              // cozy_smile or calm_focus: glossy espresso dot eyes
+              // cozy_smile: glossy espresso dot eyes with lash taper & double catchlight
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
                 ctx.ellipse(ex, -0.5, 3.2, 4.1, 0, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.lineWidth = 1.45;
+                ctx.beginPath();
+                ctx.arc(ex, -0.7, 3.7, Math.PI * 1.15, Math.PI * 1.85);
+                ctx.stroke();
                 ctx.fillStyle = '#FFFFFF';
                 ctx.beginPath();
-                ctx.arc(ex - 1, -2.1, 1.2, 0, Math.PI * 2);
+                ctx.arc(ex - 1, -2.1, 1.25, 0, Math.PI * 2);
+                ctx.arc(ex + 1.0, 0.9, 0.55, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.fillStyle = inkHex;
               }
               ctx.lineWidth = 2.1;
               ctx.beginPath();
-              if (wardrobe.faceStyle === 'calm_focus') {
-                ctx.moveTo(-2.5, 6.8);
-                ctx.quadraticCurveTo(1, 8.4, 4.8, 6.4);
-              } else {
-                ctx.moveTo(-3.8, 5.6);
-                ctx.quadraticCurveTo(1, 10.2, 5.8, 5.6);
-              }
+              ctx.moveTo(-3.8, 5.6);
+              ctx.quadraticCurveTo(1, 10.2, 5.8, 5.6);
               ctx.stroke();
             }
+            }
+          }
+
+          // Face Details (freckles, dimples, laugh lines, stickers)
+          if (faceDetailStyle !== 'none') {
+            drawFaceDetail({
+              ctx,
+              style: faceDetailStyle,
+              colorHex: faceDetailHex,
+              inkHex,
+              inkW,
+              leftEyeX,
+              rightEyeX,
+              finish,
+              h: extHelpers,
+            });
+          }
+
+          // Facial Hair (mustaches, stubble, beards)
+          if (facialHairStyle !== 'none') {
+            drawFacialHair({
+              ctx,
+              style: facialHairStyle,
+              colorHex: facialHairHex,
+              inkHex,
+              inkW,
+              leftEyeX,
+              rightEyeX,
+              finish,
+              h: extHelpers,
+            });
           }
 
           // Eyewear sub-slot inside L08
           if (wardrobe.eyewearStyle !== 'none') {
             ctx.strokeStyle = eyeHex;
             ctx.lineWidth = 1.9;
-            if (wardrobe.eyewearStyle === 'round_glasses' || wardrobe.eyewearStyle === 'tea_shades') {
+            if (
+              drawExtendedEyewear(ctx, wardrobe.eyewearStyle, leftEyeX, rightEyeX, eyeHex) ||
+              drawAtelierEyewear(ctx, wardrobe.eyewearStyle, leftEyeX, rightEyeX, eyeHex) ||
+              drawAllAgesEyewear(ctx, wardrobe.eyewearStyle, leftEyeX, rightEyeX, eyeHex, finish, extHelpers)
+            ) {
+              // Handled by extended/atelier/all-ages eyewear renderer
+            } else if (wardrobe.eyewearStyle === 'round_glasses' || wardrobe.eyewearStyle === 'tea_shades') {
               ctx.fillStyle =
                 wardrobe.eyewearStyle === 'tea_shades'
                   ? 'rgba(130, 88, 54, 0.36)'
@@ -2101,22 +3342,65 @@ function drawCapsulePuppetCore(
                 ctx.arc(ex, -0.5, 8.2, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.stroke();
+                // Diagonal glass sheen bar
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.44)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(ex - 4.2, -1.6);
+                ctx.lineTo(ex - 1.4, -4.8);
+                ctx.stroke();
+                ctx.restore();
               }
-              // Bridge
+              // Bridge + temple arms + brass hinge rivets
               ctx.beginPath();
               ctx.moveTo(leftEyeX + 8.2, -0.8);
               ctx.quadraticCurveTo(1, -3, rightEyeX - 8.2, -0.8);
+              ctx.moveTo(leftEyeX - 8.2, -0.8);
+              ctx.lineTo(leftEyeX - 15.8, -0.2);
+              ctx.moveTo(rightEyeX + 8.2, -0.8);
+              ctx.lineTo(rightEyeX + 14.8, -0.2);
               ctx.stroke();
+              ctx.fillStyle = '#E5BC6E';
+              ctx.beginPath();
+              ctx.arc(leftEyeX - 8.1, -0.8, 1.0, 0, Math.PI * 2);
+              ctx.arc(rightEyeX + 8.1, -0.8, 1.0, 0, Math.PI * 2);
+              ctx.fill();
             } else if (wardrobe.eyewearStyle === 'half_rim') {
+              // Faint glass fill + crisp upper brow rim + snug side temple wrap arms
+              ctx.fillStyle = 'rgba(255, 252, 245, 0.16)';
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
-                ctx.arc(ex, -0.2, 8.2, Math.PI * 1.05, Math.PI * 1.95);
+                ctx.arc(ex, -0.2, 8.2, Math.PI * 1.04, Math.PI * 1.96);
+                ctx.fill();
                 ctx.stroke();
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(ex, -0.2, 8.2, Math.PI * 1.08, Math.PI * 1.92);
+                ctx.stroke();
+                ctx.lineWidth = 1.9;
               }
+              // Bridge
               ctx.beginPath();
               ctx.moveTo(leftEyeX + 7.5, -1.5);
-              ctx.lineTo(rightEyeX - 7.5, -1.5);
+              ctx.quadraticCurveTo(0.8, -3.4, rightEyeX - 7.5, -1.5);
               ctx.stroke();
+              // Snug temple arms curving gently toward cheek edges
+              ctx.lineWidth = 1.65;
+              ctx.beginPath();
+              ctx.moveTo(leftEyeX - 8.0, -1.2);
+              ctx.quadraticCurveTo(leftEyeX - 13.5, -2.0, leftEyeX - 17.5, -0.2);
+              ctx.moveTo(rightEyeX + 8.0, -1.2);
+              ctx.quadraticCurveTo(rightEyeX + 12.8, -2.0, rightEyeX + 16.0, -0.3);
+              ctx.stroke();
+              // Subtle lens top gloss
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+              ctx.lineWidth = 1.1;
+              for (const ex of [leftEyeX, rightEyeX]) {
+                ctx.beginPath();
+                ctx.arc(ex, -0.2, 5.4, Math.PI * 1.2, Math.PI * 1.55);
+                ctx.stroke();
+              }
             }
           }
 
@@ -2126,7 +3410,16 @@ function drawCapsulePuppetCore(
       }
 
       case 'L09': {
-        if (!isFront || wardrobe.hairFrontStyle === 'none') break;
+        const hairSideStyle = wardrobe.hairSideStyle ?? 'none';
+        const hairExtensionStyle = wardrobe.hairExtensionStyle ?? 'none';
+        if (
+          !isFront ||
+          (wardrobe.hairFrontStyle === 'none' &&
+            hairSideStyle === 'none' &&
+            hairExtensionStyle === 'none')
+        ) {
+          break;
+        }
         withLayerOpacity('L09', () => {
           const com = frame.nodes.bodyCom;
           const hasHat = wardrobe.hatStyle !== 'none';
@@ -2138,41 +3431,116 @@ function drawCapsulePuppetCore(
           ctx.rotate(com.rotation + frame.hairLagRad * 0.22);
           ctx.scale(com.scaleX, com.scaleY);
 
-          const topY = m.crownLocalY - (hasHat ? 0.5 : 1.5);
-          const edgeY = m.faceLocalY - 7 + parallaxY;
-          const domeW = getCapsuleHalfWidthAtY(m, edgeY) + (hasHat ? 1.5 : 2.8);
-          const partShiftX = 8.0 + parallaxX;
+          // 1. Top extensions (behind front bangs / beneath full hats)
+          if (hairExtensionStyle !== 'none') {
+            drawHairExtensions({
+              ctx,
+              style: hairExtensionStyle,
+              m,
+              hairHex,
+              accentHex: hairAccessoryHex,
+              inkHex,
+              inkW,
+              isFront: true,
+              hasHat,
+              parallaxX,
+              parallaxY,
+              finish,
+              h: extHelpers,
+            });
+          }
 
-          // Trace top edge cleanly along the exact teardrop dome so ZERO bare-wool crescent gap ever peeks out!
+          // 2. Side locks hugging outside curved cheeks
+          if (hairSideStyle !== 'none') {
+            drawHairSideLocks({
+              ctx,
+              style: hairSideStyle,
+              m,
+              hairHex,
+              accentHex: hairAccessoryHex,
+              inkHex,
+              inkW,
+              isFront: true,
+              hasHat,
+              parallaxX,
+              parallaxY,
+              finish,
+              h: extHelpers,
+            });
+          }
+
+          if (wardrobe.hairFrontStyle === 'none') {
+            ctx.restore();
+            return;
+          }
+
+          const hairFrontArgs = {
+            ctx,
+            style: wardrobe.hairFrontStyle,
+            m,
+            hairHex,
+            inkHex,
+            inkW,
+            hasHat,
+            parallaxX,
+            parallaxY,
+            finish,
+            h: extHelpers,
+          };
+          if (
+            drawExtendedHairFront(hairFrontArgs) ||
+            drawAtelierHairFront(hairFrontArgs) ||
+            drawAllAgesHairFront(hairFrontArgs)
+          ) {
+            ctx.restore();
+            return;
+          }
+
+          const topY = m.crownLocalY - (hasHat ? 0.5 : 2.2);
+          // Lifted above happy eye arcs & brows so bangs frame the forehead cleanly
+          const edgeY = m.faceLocalY - 10.8 + parallaxY;
+          const domeW = getCapsuleHalfWidthAtY(m, edgeY + 2) + (hasHat ? 1.8 : 3.2);
+          const partShiftX = 5.5 + parallaxX * 0.85;
+
+          // Trace top edge cleanly along spherical dome with organic tapered cheek-framing locks
           const traceBangs = () => {
             ctx.beginPath();
             if (wardrobe.hairFrontStyle === 'tuft_curl') {
-              const cyOff = hasHat ? 5.5 : 0;
-              const tx = 6.5 + parallaxX;
-              ctx.moveTo(-10 + tx, topY + 22 + cyOff);
-              ctx.quadraticCurveTo(-4 + tx, topY + 5 + cyOff, 8 + tx, topY + 9 + cyOff);
-              ctx.quadraticCurveTo(17 + tx, topY + 13 + cyOff, 11 + tx, topY + 23 + cyOff);
-              ctx.quadraticCurveTo(4 + tx, topY + 20 + cyOff, -1 + tx, topY + 26 + cyOff);
-              ctx.quadraticCurveTo(-8 + tx, topY + 25 + cyOff, -10 + tx, topY + 22 + cyOff);
+              const cyOff = hasHat ? 7.0 : -2.5;
+              const tx = 5.5 + parallaxX * 0.8;
+              ctx.moveTo(-11 + tx, topY + 20 + cyOff);
+              ctx.quadraticCurveTo(-5.5 + tx, topY + 3 + cyOff, 6.5 + tx, topY + 6.5 + cyOff);
+              ctx.quadraticCurveTo(16.5 + tx, topY + 10.5 + cyOff, 11.5 + tx, topY + 21 + cyOff);
+              ctx.quadraticCurveTo(5 + tx, topY + 17.5 + cyOff, -0.5 + tx, topY + 23.5 + cyOff);
+              ctx.quadraticCurveTo(-7.5 + tx, topY + 22.5 + cyOff, -11 + tx, topY + 20 + cyOff);
             } else {
-              // Exact upper dome sweep from left temple across crown apex to right temple
-              ctx.moveTo(-domeW, edgeY + 5);
-              ctx.bezierCurveTo(-domeW * 1.01, topY + 14, -m.topHalfW * 0.72, topY, 0, topY);
-              ctx.bezierCurveTo(m.topHalfW * 0.72, topY, domeW * 1.01, topY + 14, domeW, edgeY + 5);
+              // Start at left cheek-framing lock hugging outside the left eye
+              ctx.moveTo(-domeW - 0.6, edgeY + 14.5);
+              ctx.bezierCurveTo(-domeW - 1.2, topY + 15, -m.topHalfW * 0.72, topY, 0, topY);
+              ctx.bezierCurveTo(m.topHalfW * 0.72, topY, domeW + 1.2, topY + 15, domeW + 0.6, edgeY + 14.5);
 
               if (wardrobe.hairFrontStyle === 'swoop_bangs') {
-                ctx.quadraticCurveTo(domeW * 0.62, edgeY - 2, partShiftX + 6, edgeY + 6.5);
-                ctx.quadraticCurveTo(partShiftX - 4, edgeY - 4, -domeW * 0.36 + parallaxX, edgeY + 5.5);
-                ctx.quadraticCurveTo(-domeW * 0.72, edgeY + 1, -domeW, edgeY + 5);
+                // Soft layered side-sweep + tapered cheek locks framing the eyes
+                ctx.quadraticCurveTo(domeW * 0.80, edgeY + 7, domeW * 0.70, edgeY + 1.0);
+                ctx.quadraticCurveTo(domeW * 0.44, edgeY + 5.8, partShiftX + 6.5, edgeY + 2.8);
+                ctx.quadraticCurveTo(partShiftX + 1.0, edgeY - 3.6, partShiftX - 3.5, edgeY + 3.0);
+                ctx.quadraticCurveTo(-domeW * 0.34, edgeY + 4.8, -domeW * 0.62, edgeY + 0.5);
+                ctx.quadraticCurveTo(-domeW * 0.78, edgeY + 6.5, -domeW - 0.6, edgeY + 14.5);
               } else if (wardrobe.hairFrontStyle === 'parted_fringe') {
-                const partX = partShiftX;
-                ctx.quadraticCurveTo(domeW * 0.68, edgeY + 4, partX + 2.5, edgeY - 7);
-                ctx.quadraticCurveTo(partX - 1.5, edgeY - 7.5, partX - 2.5, edgeY - 6.5);
-                ctx.quadraticCurveTo(-domeW * 0.38, edgeY + 6.5, -domeW, edgeY + 5);
+                // Airy parted curtain fringe opening gently over center brow with side swoops
+                const p = partShiftX;
+                ctx.quadraticCurveTo(domeW * 0.78, edgeY + 6.5, domeW * 0.62, edgeY + 2.2);
+                ctx.quadraticCurveTo(p + 10.5, edgeY + 3.2, p + 3.0, edgeY - 7.8);
+                ctx.quadraticCurveTo(p, edgeY - 9.0, p - 3.0, edgeY - 7.4);
+                ctx.quadraticCurveTo(-domeW * 0.36, edgeY + 4.4, -domeW * 0.66, edgeY + 2.0);
+                ctx.quadraticCurveTo(-domeW * 0.82, edgeY + 7.2, -domeW - 0.6, edgeY + 14.5);
               } else {
-                // neat_bangs: plush softly rounded blunt fringe dipping toward facing brow
-                ctx.quadraticCurveTo(domeW * 0.56, edgeY + 3, partShiftX, edgeY + 2.5);
-                ctx.quadraticCurveTo(-domeW * 0.44, edgeY + 3, -domeW, edgeY + 5);
+                // neat_bangs: airy sculpted multi-lock fringe clearing the eyes with cheek wisps
+                ctx.quadraticCurveTo(domeW * 0.80, edgeY + 7.5, domeW * 0.70, edgeY + 0.6);
+                ctx.quadraticCurveTo(domeW * 0.50, edgeY + 4.2, domeW * 0.28, edgeY + 0.2);
+                ctx.quadraticCurveTo(partShiftX + 1.0, edgeY + 4.4, -domeW * 0.14, edgeY - 0.8);
+                ctx.quadraticCurveTo(-domeW * 0.38, edgeY + 4.2, -domeW * 0.64, edgeY + 0.4);
+                ctx.quadraticCurveTo(-domeW * 0.82, edgeY + 7.5, -domeW - 0.6, edgeY + 14.5);
               }
             }
             ctx.closePath();
@@ -2197,19 +3565,30 @@ function drawCapsulePuppetCore(
           ctx.save();
           ctx.clip();
           applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
-          // Warm hair crown sheen highlight
-          if (wardrobe.hairFrontStyle !== 'tuft_curl') {
-            ctx.strokeStyle = 'rgba(255, 248, 236, 0.24)';
-            ctx.lineWidth = 3.2;
+          if (wardrobe.hairFrontStyle === 'tuft_curl') {
+            // Glossy curl swirl highlight on tuft_curl
+            ctx.strokeStyle = 'rgba(255, 248, 236, 0.38)';
+            ctx.lineWidth = 2.0;
             ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.arc(0, topY + 23, m.topHalfW * 0.65, -Math.PI * 0.72, -Math.PI * 0.26);
+            ctx.arc(7.0 + parallaxX * 0.8, topY + 15 + (hasHat ? 7.5 : -2.0), 5.6, Math.PI * 1.1, Math.PI * 1.85);
             ctx.stroke();
-          }
-          // Subtle inner shadow at bottom brim edge under hat
-          if (hasHat) {
-            ctx.fillStyle = 'rgba(30, 16, 10, 0.22)';
-            ctx.fillRect(-domeW - 4, topY - 2, (domeW + 4) * 2, 18);
+          } else {
+            drawFrontHairDetail(ctx, {
+              hairHex,
+              topY,
+              edgeY,
+              domeW,
+              partX: partShiftX,
+              hasHat,
+              lockFracs:
+                wardrobe.hairFrontStyle === 'parted_fringe'
+                  ? [-0.72, -0.38, 0.42, 0.72]
+                  : wardrobe.hairFrontStyle === 'swoop_bangs'
+                    ? [-0.62, -0.24, 0.14, 0.5]
+                    : [-0.68, -0.36, -0.02, 0.3, 0.62],
+              shadeHex,
+            });
           }
           ctx.restore();
 
@@ -2225,22 +3604,98 @@ function drawCapsulePuppetCore(
       }
 
       case 'L10': {
-        if (wardrobe.hatStyle === 'none') break;
+        const hairExtensionStyle = wardrobe.hairExtensionStyle ?? 'none';
+        const hairAccessoryStyle = wardrobe.hairAccessoryStyle ?? 'none';
+        const hasHat = wardrobe.hatStyle !== 'none';
+        if (!hasHat && hairAccessoryStyle === 'none' && (isFront || hairExtensionStyle === 'none')) {
+          break;
+        }
         withLayerOpacity('L10', () => {
-          const crown = frame.nodes.crownAnchor;
-          ctx.save();
-          ctx.translate(crown.x, crown.y + 8);
-          ctx.rotate(crown.rotation);
-          ctx.scale(crown.scaleX, crown.scaleY);
+          const com = frame.nodes.bodyCom;
+          const parallaxX = isFront ? frame.faceParallaxX * 0.45 : 0;
+          const parallaxY = isFront ? frame.faceParallaxY * 0.25 : 0;
+
+          // In NE/NW rear views, render crown hair extensions behind any hat!
+          if (!isFront && hairExtensionStyle !== 'none') {
+            ctx.save();
+            ctx.translate(com.x, com.y);
+            ctx.rotate(com.rotation + frame.hairLagRad * 0.22);
+            ctx.scale(com.scaleX, com.scaleY);
+            drawHairExtensions({
+              ctx,
+              style: hairExtensionStyle,
+              m,
+              hairHex,
+              accentHex: hairAccessoryHex,
+              inkHex,
+              inkW,
+              isFront: false,
+              hasHat,
+              parallaxX: 0,
+              parallaxY: 0,
+              finish,
+              h: extHelpers,
+            });
+            ctx.restore();
+          }
+
+          if (hasHat) {
+            const crown = frame.nodes.crownAnchor;
+            ctx.save();
+            ctx.translate(crown.x, crown.y + 8);
+            ctx.rotate(crown.rotation);
+            ctx.scale(crown.scaleX, crown.scaleY);
+
+            const headwearArgs = {
+              ctx,
+              style: wardrobe.hatStyle,
+              m,
+              hatHex,
+              hatPattern: wardrobe.hatPattern,
+              inkHex,
+              inkW,
+              isFront,
+              finish,
+              h: extHelpers,
+            };
+            if (
+              drawExtendedHeadwear(headwearArgs) ||
+              drawAtelierHeadwear(headwearArgs) ||
+              drawAllAgesHeadwear(headwearArgs)
+            ) {
+              ctx.restore();
+              if (hairAccessoryStyle !== 'none') {
+                ctx.save();
+                ctx.translate(com.x, com.y);
+                ctx.rotate(com.rotation + frame.hairLagRad * 0.22);
+                ctx.scale(com.scaleX, com.scaleY);
+                drawHairAccessories({
+                  ctx,
+                  style: hairAccessoryStyle,
+                  m,
+                  accessoryHex: hairAccessoryHex,
+                  inkHex,
+                  inkW,
+                  isFront,
+                  hasHat,
+                  parallaxX,
+                  parallaxY,
+                  finish,
+                  h: extHelpers,
+                });
+                ctx.restore();
+              }
+              return;
+            }
 
           // Fit hat snugly to exact head dome width at brow height
           // Direction-aware 3/4 rim: curves DOWN over brow in front (SE/SW), UP across nape in rear (NE/NW)!
           const browW = getCapsuleHalfWidthAtY(m, m.crownLocalY + 20) + 2.8;
           const w = browW * 1.01;
           const cuffDrop = isFront ? 11.5 : -3.5;
-          const crownBiasX = isFront ? 5.5 : -4.5;
+          const crownBiasX = isFront ? 5.5 : -10.5;
 
-          const grad = ctx.createRadialGradient(isFront ? 10 : -9, -14, 4, 0, -4, w * 1.25);
+          const grad = ctx.createRadialGradient(isFront ? 10 : -11, -14, 4, isFront ? 0 : -4, -4, w * 1.25);
           grad.addColorStop(0, shadeHex(hatHex, 20));
           grad.addColorStop(0.62, hatHex);
           grad.addColorStop(1, shadeHex(hatHex, -24));
@@ -2254,8 +3709,8 @@ function drawCapsulePuppetCore(
             ctx.fillStyle = 'rgba(36, 20, 14, 0.20)';
             ctx.beginPath();
             ctx.moveTo(-w * 0.94, 7);
-            ctx.quadraticCurveTo(crownBiasX * 0.6, cuffDrop + 9.5, w * 0.94, 7);
-            ctx.quadraticCurveTo(crownBiasX * 0.6, cuffDrop + 3.5, -w * 0.94, 7);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 9.5, w * 0.94, 7);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 3.5, -w * 0.94, 7);
             ctx.closePath();
             ctx.fill();
           }
@@ -2263,34 +3718,42 @@ function drawCapsulePuppetCore(
           ctx.fillStyle = grad;
 
           if (wardrobe.hatStyle === 'pom_beanie') {
-            // Pom-pom shifts subtly back along crown axis (-X on SE facing right; +X slightly back on NE facing away-right)
-            const px = isFront ? -4.5 : -2.0;
-            const py = -27.5;
+            // Pom-pom shifts along crown yaw (-X on SE facing right; -6.8 on NE facing away-right)
+            const px = isFront ? -4.2 : -6.8;
+            const py = -31.0;
             ctx.save();
             ctx.translate(px, py);
-            const pomGrad = ctx.createRadialGradient(3, -3, 2, 0, 0, 12.5);
+            const pomGrad = ctx.createRadialGradient(isFront ? 3 : -3, -3, 2, 0, 0, 12.5);
             pomGrad.addColorStop(0, shadeHex(hatHex, 24));
             pomGrad.addColorStop(0.65, hatHex);
             pomGrad.addColorStop(1, shadeHex(hatHex, -18));
             ctx.fillStyle = pomGrad;
             ctx.beginPath();
-            ctx.arc(0, 0, 11.2, 0, Math.PI * 2);
+            ctx.arc(0, 0, 11.4, 0, Math.PI * 2);
             ctx.fill();
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
+            // Fluffy yarn puff highlight ticks inside pom-pom
+            ctx.strokeStyle = 'rgba(255, 250, 240, 0.42)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(0, 0, 7.6, Math.PI * 1.12, Math.PI * 1.62);
+            ctx.stroke();
             ctx.restore();
+            ctx.beginPath();
+            ctx.arc(0, 0, 11.4, 0, Math.PI * 2);
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.stroke();
             ctx.restore();
 
-            // Snug knit dome hugging head contour
+            // Snug plush knit dome hugging the round head contour
             const traceDome = () => {
               ctx.beginPath();
-              ctx.moveTo(-w * 0.95, 5);
-              ctx.bezierCurveTo(-w * 0.92, -25, w * 0.92, -25, w * 0.95, 5);
-              ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 2, -w * 0.95, 5);
+              ctx.moveTo(-w * 0.96, 5.5);
+              ctx.bezierCurveTo(-w * 0.94, -29.5, w * 0.94, -29.5, w * 0.96, 5.5);
+              ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 2, -w * 0.96, 5.5);
               ctx.closePath();
             };
             ctx.fillStyle = grad;
@@ -2299,20 +3762,20 @@ function drawCapsulePuppetCore(
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, wardrobe.hatPattern, finish, patterns);
-            // Soft curved knit ribs converging toward the off-center pom-pom!
+            // Soft curved knit ribs converging cleanly toward off-center pom-pom
             ctx.strokeStyle = 'rgba(59, 40, 30, 0.22)';
             ctx.lineWidth = 1.45;
             for (const f of [-0.58, -0.22, 0.22, 0.58]) {
               ctx.beginPath();
-              ctx.moveTo(px + f * w * 0.28, -19.5);
-              ctx.quadraticCurveTo(crownBiasX * 0.55 + f * w * 0.98, -6, crownBiasX * 0.45 + f * w * 0.90, cuffDrop + 2);
+              ctx.moveTo(px + f * w * 0.28, -22.5);
+              ctx.quadraticCurveTo(crownBiasX * 0.85 + f * w * 0.92, -7, crownBiasX * 0.78 + f * w * 0.88, cuffDrop + 2);
               ctx.stroke();
             }
-            // Cozy rim light on crown
+            // Cozy rim light biased onto crown curve
             ctx.strokeStyle = 'rgba(255, 250, 240, 0.28)';
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.arc(crownBiasX * 0.3, -1, w * 0.65, -Math.PI * 0.72, -Math.PI * 0.22);
+            ctx.arc(crownBiasX * 0.45, -1, w * 0.65, -Math.PI * 0.76, -Math.PI * 0.34);
             ctx.stroke();
             ctx.restore();
             traceDome();
@@ -2323,16 +3786,16 @@ function drawCapsulePuppetCore(
             // Thick snug curved folded ribbed cuff wrapping around brow (down in SE) / nape (up in NE)
             const cuffGrad = ctx.createLinearGradient(-w, 0, w, Math.max(6, cuffDrop + 6));
             cuffGrad.addColorStop(0, shadeHex(hatHex, -12));
-            cuffGrad.addColorStop(isFront ? 0.62 : 0.38, shadeHex(hatHex, 14));
-            cuffGrad.addColorStop(1, shadeHex(hatHex, -14));
+            cuffGrad.addColorStop(isFront ? 0.62 : 0.36, shadeHex(hatHex, 14));
+            cuffGrad.addColorStop(1, shadeHex(hatHex, -16));
             const cuffTopY = isFront ? 0.5 : 3.5;
             const cuffBotY = isFront ? 11.5 : 13.0;
             const traceCuff = () => {
               ctx.beginPath();
               ctx.moveTo(-w * 1.03, cuffTopY);
-              ctx.quadraticCurveTo(crownBiasX * 0.65, cuffDrop - 6.0, w * 1.03, cuffTopY);
+              ctx.quadraticCurveTo(crownBiasX, cuffDrop - 6.0, w * 1.03, cuffTopY);
               ctx.quadraticCurveTo(w * 1.07, (cuffTopY + cuffBotY) * 0.5, w * 0.96, cuffBotY);
-              ctx.quadraticCurveTo(crownBiasX * 0.65, cuffDrop + 6.5, -w * 0.96, cuffBotY);
+              ctx.quadraticCurveTo(crownBiasX, cuffDrop + 6.5, -w * 0.96, cuffBotY);
               ctx.quadraticCurveTo(-w * 1.07, (cuffTopY + cuffBotY) * 0.5, -w * 1.03, cuffTopY);
               ctx.closePath();
             };
@@ -2345,10 +3808,10 @@ function drawCapsulePuppetCore(
             ctx.strokeStyle = 'rgba(59, 40, 30, 0.18)';
             ctx.lineWidth = 1.25;
             for (const f of [-0.72, -0.42, -0.14, 0.14, 0.42, 0.72]) {
-              const rx = f * w + crownBiasX * 0.35;
+              const rx = crownBiasX * 0.55 + f * w * (f > 0 && !isFront ? 0.80 : 1.0);
               ctx.beginPath();
               ctx.moveTo(rx, -6);
-              ctx.lineTo(rx * 0.95, 16);
+              ctx.lineTo(rx * 0.96, 16);
               ctx.stroke();
             }
             ctx.restore();
@@ -2376,7 +3839,7 @@ function drawCapsulePuppetCore(
               ctx.beginPath();
               ctx.moveTo(-w * 0.99, 6);
               ctx.bezierCurveTo(-w * 1.12, -23, w * 1.12, -23, w * 0.99, 6);
-              ctx.quadraticCurveTo(crownBiasX * 0.55, cuffDrop + 2.5, -w * 0.99, 6);
+              ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 2.5, -w * 0.99, 6);
               ctx.closePath();
             };
             ctx.fillStyle = grad;
@@ -2386,7 +3849,7 @@ function drawCapsulePuppetCore(
             ctx.clip();
             applyPatternOverlay(ctx, wardrobe.hatPattern, finish, patterns);
             // Radiating stitched panel seams converging toward the yaw-shifted crown button
-            const btnX = crownBiasX * 0.7;
+            const btnX = crownBiasX * 0.72;
             ctx.strokeStyle = 'rgba(59, 40, 30, 0.22)';
             ctx.lineWidth = 1.3;
             for (const f of [-0.62, -0.24, 0.24, 0.62]) {
@@ -2403,7 +3866,7 @@ function drawCapsulePuppetCore(
 
             // Snug yaw-shifted crown button
             ctx.beginPath();
-            ctx.arc(crownBiasX * 0.7, -15.5, 3.3, 0, Math.PI * 2);
+            ctx.arc(crownBiasX * 0.72, -15.5, 3.3, 0, Math.PI * 2);
             ctx.fillStyle = shadeHex(hatHex, -18);
             ctx.fill();
             ctx.stroke();
@@ -2418,9 +3881,19 @@ function drawCapsulePuppetCore(
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
+              // Visor edge topstitch
+              ctx.save();
+              ctx.setLineDash([2, 2]);
+              ctx.strokeStyle = 'rgba(255, 248, 236, 0.32)';
+              ctx.lineWidth = 0.9;
+              ctx.beginPath();
+              ctx.moveTo(-w * 0.24 + crownBiasX * 0.4, 8.2);
+              ctx.quadraticCurveTo(w * 0.36 + crownBiasX * 0.5, cuffDrop + 9.4, w * 1.0, 8.0);
+              ctx.stroke();
+              ctx.restore();
             } else {
               // Rear adjustment strap & brass snap centered on the camera-facing back (-X)
-              const sx = crownBiasX * 0.85;
+              const sx = crownBiasX * 0.9;
               ctx.fillStyle = shadeHex(hatHex, -16);
               ctx.beginPath();
               ctx.roundRect(sx - 12, -0.5, 24, 5.5, 2.8);
@@ -2430,40 +3903,45 @@ function drawCapsulePuppetCore(
               ctx.beginPath();
               ctx.arc(sx, 2.2, 1.8, 0, Math.PI * 2);
               ctx.fill();
+              ctx.fillStyle = 'rgba(255, 255, 244, 0.72)';
+              ctx.beginPath();
+              ctx.arc(sx - 0.6, 1.6, 0.65, 0, Math.PI * 2);
+              ctx.fill();
             }
           } else if (wardrobe.hatStyle === 'cozy_beret') {
-            // Soft sculptural tilted beret draping back-and-away from the forward heading arrow
+            // Soft sculptural tilted beret draping naturally around the spherical head dome
             ctx.save();
-            ctx.rotate(isFront ? -0.14 : 0.08);
+            ctx.translate(isFront ? -1.5 : -2.5, 2.2);
+            ctx.rotate(isFront ? -0.11 : 0.08);
             // Tilted contact shadow hugging right under the beret band
             ctx.fillStyle = 'rgba(36, 20, 14, 0.20)';
             ctx.beginPath();
-            ctx.moveTo(-w * 0.92, 6.5);
-            ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 8.5, w * 0.92, 6.5);
-            ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 2.5, -w * 0.92, 6.5);
+            ctx.moveTo(-w * 0.94, 6.2);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 6.8, w * 0.94, 6.2);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 1.8, -w * 0.94, 6.2);
             ctx.closePath();
             ctx.fill();
 
-            // Soft tucked inner rim band gripping the head
+            // Soft tucked inner rim band gripping the head dome
             ctx.fillStyle = shadeHex(hatHex, -20);
             ctx.beginPath();
-            ctx.moveTo(-w * 0.92, 6);
-            ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 1, w * 0.92, 6);
-            ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 5, -w * 0.92, 6);
+            ctx.moveTo(-w * 0.94, 5.5);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 0.2, w * 0.94, 5.5);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 4.4, -w * 0.94, 5.5);
             ctx.closePath();
             ctx.fill();
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.stroke();
 
-            // Plush asymmetric draped crown (puffs fuller toward the back side)
-            const puffBias = isFront ? -6 : -4;
+            // Plush asymmetric draped crown hugging rounder upper skull
+            const puffBias = isFront ? -6 : -10.5;
             const traceBeret = () => {
               ctx.beginPath();
-              ctx.moveTo(-w * 0.98, 5.5);
-              ctx.bezierCurveTo(-w * 1.22 + puffBias * 0.3, -14, -w * 0.62 + puffBias * 0.4, -22, puffBias * 0.45, -20);
-              ctx.bezierCurveTo(w * 0.62, -19, w * 1.12, -10, w * 1.0, 5.5);
-              ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop + 2.5, -w * 0.98, 5.5);
+              ctx.moveTo(-w * 0.99, 5.2);
+              ctx.bezierCurveTo(-w * 1.24 + puffBias * 0.3, -12, -w * 0.62 + puffBias * 0.35, -20.5, puffBias * 0.55, -19);
+              ctx.bezierCurveTo(w * 0.62, -18, w * 1.12, -9.5, w * 1.01, 5.2);
+              ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop + 1.8, -w * 0.99, 5.2);
               ctx.closePath();
             };
             ctx.fillStyle = grad;
@@ -2475,7 +3953,7 @@ function drawCapsulePuppetCore(
             ctx.strokeStyle = 'rgba(255, 248, 236, 0.28)';
             ctx.lineWidth = 3.2;
             ctx.beginPath();
-            ctx.arc(puffBias * 0.4, -3, w * 0.68, -Math.PI * 0.72, -Math.PI * 0.26);
+            ctx.arc(puffBias * 0.55, -3, w * 0.68, -Math.PI * 0.76, -Math.PI * 0.36);
             ctx.stroke();
             ctx.restore();
             traceBeret();
@@ -2488,8 +3966,8 @@ function drawCapsulePuppetCore(
             ctx.lineWidth = inkW * 1.05;
             ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.moveTo(puffBias * 0.45, -17.5);
-            ctx.quadraticCurveTo(puffBias * 0.45 - 2.0, -22, puffBias * 0.45 - 4.0, -23.5);
+            ctx.moveTo(puffBias * 0.58, -17.5);
+            ctx.quadraticCurveTo(puffBias * 0.58 - 2.0, -22, puffBias * 0.58 - 4.0, -23.5);
             ctx.stroke();
             ctx.restore();
           } else if (wardrobe.hatStyle === 'barista_visor') {
@@ -2512,7 +3990,7 @@ function drawCapsulePuppetCore(
               ctx.beginPath();
               ctx.moveTo(-w * 0.97, 6);
               ctx.bezierCurveTo(-w * 0.96, -21, w * 0.96, -21, w * 0.97, 6);
-              ctx.quadraticCurveTo(crownBiasX * 0.55, cuffDrop + 1.5, -w * 0.97, 6);
+              ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 1.5, -w * 0.97, 6);
               ctx.closePath();
             };
             ctx.fillStyle = grad;
@@ -2526,7 +4004,7 @@ function drawCapsulePuppetCore(
             ctx.lineWidth = 1.6;
             ctx.beginPath();
             ctx.moveTo(-w * 0.9, 1);
-            ctx.quadraticCurveTo(crownBiasX * 0.5, cuffDrop - 4, w * 0.9, 1);
+            ctx.quadraticCurveTo(crownBiasX * 0.85, cuffDrop - 4, w * 0.9, 1);
             ctx.stroke();
             ctx.restore();
             traceVisorCap();
@@ -2538,9 +4016,9 @@ function drawCapsulePuppetCore(
             ctx.fillStyle = shadeHex(hatHex, -12);
             ctx.beginPath();
             ctx.moveTo(-w * 0.98, isFront ? 2.5 : 4.0);
-            ctx.quadraticCurveTo(crownBiasX * 0.6, cuffDrop - 2.5, w * 0.98, isFront ? 2.5 : 4.0);
+            ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop - 2.5, w * 0.98, isFront ? 2.5 : 4.0);
             ctx.lineTo(w * 0.96, isFront ? 7.0 : 8.5);
-            ctx.quadraticCurveTo(crownBiasX * 0.6, cuffDrop + 2.5, -w * 0.96, isFront ? 7.0 : 8.5);
+            ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 2.5, -w * 0.96, isFront ? 7.0 : 8.5);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
@@ -2557,7 +4035,7 @@ function drawCapsulePuppetCore(
               ctx.stroke();
             } else {
               // Tidy rear stitched adjustment band centered on camera-facing back (-X)
-              const sx = crownBiasX * 0.85;
+              const sx = crownBiasX * 0.9;
               ctx.fillStyle = shadeHex(hatHex, -20);
               ctx.beginPath();
               ctx.roundRect(sx - 13, 0.2, 26, 4.5, 2.2);
@@ -2566,7 +4044,29 @@ function drawCapsulePuppetCore(
             }
           }
 
-          ctx.restore();
+            ctx.restore();
+          }
+          if (hairAccessoryStyle !== 'none') {
+            ctx.save();
+            ctx.translate(com.x, com.y);
+            ctx.rotate(com.rotation + frame.hairLagRad * 0.22);
+            ctx.scale(com.scaleX, com.scaleY);
+            drawHairAccessories({
+              ctx,
+              style: hairAccessoryStyle,
+              m,
+              accessoryHex: hairAccessoryHex,
+              inkHex,
+              inkW,
+              isFront,
+              hasHat,
+              parallaxX,
+              parallaxY,
+              finish,
+              h: extHelpers,
+            });
+            ctx.restore();
+          }
         });
         break;
       }
@@ -2579,7 +4079,8 @@ function drawCapsulePuppetCore(
             l.x,
             l.y,
             l.rotation,
-            m.armLength,
+            m.upperArmLength,
+            m.forearmLength,
             armBaseFill,
             armPattern,
             inkHex,
@@ -2587,7 +4088,9 @@ function drawCapsulePuppetCore(
             finish,
             patterns,
             false,
-            wardrobe.garmentStyle !== 'none' ? woolHex : undefined
+            wardrobe.garmentStyle !== 'none' ? woolHex : undefined,
+            frame.nearElbowBendRad,
+            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined
           );
         });
         break;
@@ -2605,7 +4108,13 @@ function drawCapsulePuppetCore(
             l.rotation,
             inkHex,
             inkW,
-            finish
+            finish,
+            {
+              isOffHand: false,
+              isFront,
+              handColorHex: woolHex,
+              propAutoLevel: physics.propAutoLevel,
+            }
           );
         });
         break;
@@ -2615,6 +4124,21 @@ function drawCapsulePuppetCore(
 
   for (let i = 0; i < frame.drawOrder.length; i++) {
     drawSingleLayer(frame.drawOrder[i]);
+  }
+  if (frame.expression.tellId !== 'none' && isLayerVisible('L08')) {
+    drawExpressionTell(
+      ctx,
+      frame.expression,
+      m,
+      isFront,
+      finish,
+      frame.nodes.headFace,
+      frame.nodes.crownAnchor,
+      inkHex
+    );
+  }
+  } finally {
+    activeRenderMedium = prevMedium;
   }
 }
 
@@ -2648,9 +4172,11 @@ function drawSkeletonOverlay(
     [n.chestCrossbar.x, n.chestCrossbar.y, nearShoulder.x, nearShoulder.y],
     [n.bodyCom.x, n.bodyCom.y, farShoulder.x, farShoulder.y],
     [n.bodyCom.x, n.bodyCom.y, nearShoulder.x, nearShoulder.y],
-    // Shoulders -> Hand Item Sockets
-    [farShoulder.x, farShoulder.y, n.farHand.x, n.farHand.y],
-    [nearShoulder.x, nearShoulder.y, n.nearHand.x, n.nearHand.y],
+    // Shoulders -> Elbows -> Hand Item Sockets (2-joint articulated arms)
+    [farShoulder.x, farShoulder.y, n.farElbow.x, n.farElbow.y],
+    [n.farElbow.x, n.farElbow.y, n.farHand.x, n.farHand.y],
+    [nearShoulder.x, nearShoulder.y, n.nearElbow.x, n.nearElbow.y],
+    [n.nearElbow.x, n.nearElbow.y, n.nearHand.x, n.nearHand.y],
   ];
 
   // Espresso backing outline on bones for crisp legibility over light wool
@@ -2715,6 +4241,8 @@ function drawSkeletonOverlay(
     { id: 'chestCrossbar', x: n.chestCrossbar.x, y: n.chestCrossbar.y, r: 5.0, fill: '#5FD1C4' },
     { id: 'shoulder', x: farShoulder.x, y: farShoulder.y, r: 4.6, fill: '#E8883C' },
     { id: 'shoulder', x: nearShoulder.x, y: nearShoulder.y, r: 5.0, fill: '#E8883C' },
+    { id: 'farElbow', x: n.farElbow.x, y: n.farElbow.y, r: 4.8, fill: '#7DD4C8' },
+    { id: 'nearElbow', x: n.nearElbow.x, y: n.nearElbow.y, r: 5.2, fill: '#7DD4C8' },
     { id: 'farHand', x: n.farHand.x, y: n.farHand.y, r: 5.6, fill: '#E3B261' },
     { id: 'nearHand', x: n.nearHand.x, y: n.nearHand.y, r: 6.0, fill: '#E3B261' },
     { id: 'headFace', x: n.headFace.x, y: n.headFace.y, r: 6.4, fill: '#E8883C' },
@@ -2747,8 +4275,21 @@ function drawSkeletonOverlay(
   ctx.restore();
 }
 
+const SCRATCH_HIDDEN_NO_SHADOW = new Set<CapsuleLayerId>();
+
+function hiddenWithNoShadow(source: Set<CapsuleLayerId>): Set<CapsuleLayerId> {
+  SCRATCH_HIDDEN_NO_SHADOW.clear();
+  source.forEach((id) => SCRATCH_HIDDEN_NO_SHADOW.add(id));
+  SCRATCH_HIDDEN_NO_SHADOW.add('L01');
+  return SCRATCH_HIDDEN_NO_SHADOW;
+}
+
 export interface RenderCapsuleStageParams {
   ctx: CanvasRenderingContext2D;
+  /** Optional separate transparent canvas for ghosts, trajectory arcs, skeleton handles & badges (used by PixiJS GPU stage so OutlineFilter only wraps puppets) */
+  overlayCtx?: CanvasRenderingContext2D | null;
+  /** When true, clears ctx transparently instead of blitting staticCanvas (PixiJS renders backdropSprite on GPU) */
+  clearTransparent?: boolean;
   staticCanvas: HTMLCanvasElement | null;
   stickerBuffer: StickerScratchBuffer | null;
   cw: number;
@@ -2756,6 +4297,8 @@ export interface RenderCapsuleStageParams {
   dpr: number;
   views: StageViewSlot[];
   ghostFrames: Record<Direction4, CapsuleEvaluatedFrame> | null;
+  onionPrevFrames?: Record<Direction4, CapsuleEvaluatedFrame> | null;
+  onionNextFrames?: Record<Direction4, CapsuleEvaluatedFrame> | null;
   preset: CapsuleRigPreset;
   hiddenLayers: Set<CapsuleLayerId>;
   soloLayers: Set<CapsuleLayerId>;
@@ -2769,14 +4312,68 @@ export interface RenderCapsuleStageParams {
   activeDragKey: string | null;
 }
 
+function drawTintedOnionGhost(
+  ctx: CanvasRenderingContext2D,
+  onionBuffer: StickerScratchBuffer,
+  view: StageViewSlot,
+  gFrame: CapsuleEvaluatedFrame,
+  preset: CapsuleRigPreset,
+  patterns: PatternBank,
+  hiddenLayers: Set<CapsuleLayerId>,
+  soloLayers: Set<CapsuleLayerId>,
+  layerOpacity: Record<CapsuleLayerId, number>,
+  dpr: number,
+  tintHex: string,
+  alpha: number
+): void {
+  const sCtx = onionBuffer.ctx;
+  const sz = onionBuffer.sizePx;
+  const sc = onionBuffer.pxScale;
+  const originX = sz * 0.5;
+  const originY = sz * 0.78;
+
+  sCtx.setTransform(1, 0, 0, 1, 0, 0);
+  sCtx.clearRect(0, 0, sz, sz);
+  sCtx.setTransform(sc * view.mirror, 0, 0, sc, originX, originY);
+  drawCapsulePuppetCore(
+    sCtx,
+    gFrame,
+    preset,
+    patterns,
+    hiddenWithNoShadow(hiddenLayers),
+    soloLayers,
+    layerOpacity
+  );
+  sCtx.setTransform(1, 0, 0, 1, 0, 0);
+  sCtx.globalCompositeOperation = 'source-in';
+  sCtx.fillStyle = tintHex;
+  sCtx.fillRect(0, 0, sz, sz);
+  sCtx.globalCompositeOperation = 'source-over';
+
+  const drawW = (sz / sc) * view.scale;
+  const drawH = (sz / sc) * view.scale;
+  const drawX = view.cx - (originX / sc) * view.scale;
+  const drawY = view.floorY - (originY / sc) * view.scale;
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(onionBuffer.canvas, drawX, drawY, drawW, drawH);
+  ctx.restore();
+}
+
 export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void {
   const {
     ctx,
+    overlayCtx,
+    clearTransparent = false,
     staticCanvas,
     stickerBuffer,
     dpr,
     views,
     ghostFrames,
+    onionPrevFrames,
+    onionNextFrames,
     preset,
     hiddenLayers,
     soloLayers,
@@ -2791,14 +4388,22 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
   } = params;
 
   const patterns = getPatternBank(ctx);
+  const hudCtx = overlayCtx ?? ctx;
 
-  // 1. Blit cached static grid & datum backdrop
+  // 1. Clear or blit cached static grid & datum backdrop
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (staticCanvas) {
+  if (clearTransparent) {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  } else if (staticCanvas) {
     ctx.drawImage(staticCanvas, 0, 0);
   } else {
     ctx.fillStyle = '#0E1617';
     ctx.fillRect(0, 0, params.cw * dpr, params.ch * dpr);
+  }
+
+  if (overlayCtx) {
+    overlayCtx.setTransform(1, 0, 0, 1, 0, 0);
+    overlayCtx.clearRect(0, 0, overlayCtx.canvas.width, overlayCtx.canvas.height);
   }
 
   // 2. Render each visible quadrant view (NE / NW / SE / SW)
@@ -2806,11 +4411,47 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
     const view = views[i];
     const frame = view.frame;
 
-    // Optional onion-skin motion ghost
-    if (showGhosts && ghostFrames) {
-      const gFrame = ghostFrames[view.dir];
-      ctx.save();
-      ctx.setTransform(
+    // Optional tinted stop-motion onion-skinning (prev = cool teal, next = warm terracotta)
+    if (onionPrevFrames && stickerBuffer && onionPrevFrames[view.dir]) {
+      drawTintedOnionGhost(
+        hudCtx,
+        stickerBuffer,
+        view,
+        onionPrevFrames[view.dir],
+        preset,
+        patterns,
+        hiddenLayers,
+        soloLayers,
+        layerOpacity,
+        dpr,
+        '#52B3A6',
+        0.26
+      );
+    }
+    if (onionNextFrames && stickerBuffer && onionNextFrames[view.dir]) {
+      drawTintedOnionGhost(
+        hudCtx,
+        stickerBuffer,
+        view,
+        onionNextFrames[view.dir],
+        preset,
+        patterns,
+        hiddenLayers,
+        soloLayers,
+        layerOpacity,
+        dpr,
+        '#D4603A',
+        0.22
+      );
+    }
+
+    // Subtle stop-motion trajectory arcs connecting prev -> current -> next keyframe limbs
+    if ((onionPrevFrames || onionNextFrames) && stickerBuffer) {
+      const pFrame = onionPrevFrames?.[view.dir] ?? null;
+      const nFrame = onionNextFrames?.[view.dir] ?? null;
+      const arcNodes: CapsuleNodeId[] = ['bodyCom', 'nearHand', 'farHand'];
+      hudCtx.save();
+      hudCtx.setTransform(
         view.scale * view.mirror * dpr,
         0,
         0,
@@ -2818,13 +4459,61 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
         view.cx * dpr,
         view.floorY * dpr
       );
-      ctx.globalAlpha = 0.24;
-      drawCapsulePuppetCore(ctx, gFrame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
-      ctx.restore();
+      hudCtx.setLineDash([3, 3.5]);
+      hudCtx.lineWidth = 1.3;
+      for (const nodeId of arcNodes) {
+        const cur = frame.nodes[nodeId];
+        if (pFrame) {
+          const prev = pFrame.nodes[nodeId];
+          if (Math.hypot(cur.x - prev.x, cur.y - prev.y) > 4) {
+            hudCtx.strokeStyle = 'rgba(82, 179, 166, 0.45)';
+            hudCtx.beginPath();
+            hudCtx.moveTo(prev.x, prev.y);
+            hudCtx.lineTo(cur.x, cur.y);
+            hudCtx.stroke();
+            hudCtx.fillStyle = 'rgba(82, 179, 166, 0.65)';
+            hudCtx.beginPath();
+            hudCtx.arc(prev.x, prev.y, 2.2, 0, Math.PI * 2);
+            hudCtx.fill();
+          }
+        }
+        if (nFrame) {
+          const next = nFrame.nodes[nodeId];
+          if (Math.hypot(cur.x - next.x, cur.y - next.y) > 4) {
+            hudCtx.strokeStyle = 'rgba(212, 96, 58, 0.45)';
+            hudCtx.beginPath();
+            hudCtx.moveTo(cur.x, cur.y);
+            hudCtx.lineTo(next.x, next.y);
+            hudCtx.stroke();
+            hudCtx.fillStyle = 'rgba(212, 96, 58, 0.65)';
+            hudCtx.beginPath();
+            hudCtx.arc(next.x, next.y, 2.2, 0, Math.PI * 2);
+            hudCtx.fill();
+          }
+        }
+      }
+      hudCtx.restore();
     }
 
-    // Optional die-cut cream Sticker border pass (off by default per user choice)
-    if (useStickerFilter && stickerBuffer) {
+    // Optional onion-skin motion ghost
+    if (showGhosts && ghostFrames) {
+      const gFrame = ghostFrames[view.dir];
+      hudCtx.save();
+      hudCtx.setTransform(
+        view.scale * view.mirror * dpr,
+        0,
+        0,
+        view.scale * dpr,
+        view.cx * dpr,
+        view.floorY * dpr
+      );
+      hudCtx.globalAlpha = 0.24;
+      drawCapsulePuppetCore(hudCtx, gFrame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
+      hudCtx.restore();
+    }
+
+    // Optional CPU die-cut cream Sticker border pass (skipped when PixiJS GPU OutlineFilter owns sticker outline)
+    if (useStickerFilter && stickerBuffer && !clearTransparent) {
       const sCtx = stickerBuffer.ctx;
       const dCtx = stickerBuffer.dilatedCtx;
       const sz = stickerBuffer.sizePx;
@@ -2840,7 +4529,7 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
         frame,
         preset,
         patterns,
-        new Set([...hiddenLayers, 'L01']),
+        hiddenWithNoShadow(hiddenLayers),
         soloLayers,
         layerOpacity
       );
@@ -2886,6 +4575,7 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
       view.floorY * dpr
     );
     drawCapsulePuppetCore(ctx, frame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
+    ctx.restore();
 
     // Optional interconnected skeleton & Forward Orientation Arrow overlay
     if (showSkeleton) {
@@ -2897,34 +4587,181 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
         activeDragKey && activeDragKey.startsWith(`${view.dir}:`)
           ? (activeDragKey.split(':')[1] as CapsuleNodeId)
           : null;
-      drawSkeletonOverlay(ctx, frame, hoveredNodeId, activeDragNodeId);
+      hudCtx.save();
+      hudCtx.setTransform(
+        view.scale * view.mirror * dpr,
+        0,
+        0,
+        view.scale * dpr,
+        view.cx * dpr,
+        view.floorY * dpr
+      );
+      drawSkeletonOverlay(hudCtx, frame, hoveredNodeId, activeDragNodeId);
+      hudCtx.restore();
     }
-
-    ctx.restore();
 
     // Optional compact Depth Order debug badge column
     if (debugDepth && solvedDepthByDir) {
       const depth = solvedDepthByDir[view.dir];
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      hudCtx.save();
+      hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const bx = view.cx - 52;
       const by = view.floorY - 160 * view.scale - 20;
-      ctx.fillStyle = 'rgba(11, 18, 19, 0.86)';
-      ctx.strokeStyle = 'rgba(82, 179, 166, 0.4)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, 104, 18, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.font = '500 9.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#8AE0D4';
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      hudCtx.fillStyle = 'rgba(11, 18, 19, 0.86)';
+      hudCtx.strokeStyle = 'rgba(82, 179, 166, 0.4)';
+      hudCtx.lineWidth = 1;
+      hudCtx.beginPath();
+      hudCtx.roundRect(bx, by, 104, 18, 4);
+      hudCtx.fill();
+      hudCtx.stroke();
+      hudCtx.font = '500 9.5px "JetBrains Mono", monospace';
+      hudCtx.fillStyle = '#8AE0D4';
+      hudCtx.textAlign = 'center';
+      hudCtx.fillText(
         `${depth.ordered.length} active · ${depth.culled.size} culled`,
         bx + 52,
         by + 12
       );
-      ctx.restore();
+      hudCtx.restore();
     }
   }
 }
+
+export interface RenderCapsulePuppetOptions {
+  /** Logical X coordinate of Root (0, 0) ground anchor inside target canvas (defaults to canvas.width / (2 * dpr)) */
+  originX?: number;
+  /** Logical Y coordinate of Root (0, 0) ground anchor inside target canvas (defaults to canvas.height / dpr - 28) */
+  originY?: number;
+  /** Puppet uniform scale factor in logical pixels (default 1.0) */
+  scale?: number;
+  /** Target canvas device pixel ratio (default 1.0) */
+  dpr?: number;
+  /** Clears target canvas before drawing (default true) */
+  clear?: boolean;
+  /** Include L01 floor shadow (default true) */
+  includeShadow?: boolean;
+  /** Optional cardstock / die-cut sticker border pass */
+  useStickerFilter?: boolean;
+  /** Sticker outline color (default '#F7F1E5') */
+  stickerColor?: string;
+  /** Sticker border radius in unscaled puppet units (default 4.2) */
+  stickerRadius?: number;
+  /** Reusable offscreen scratch buffer when useStickerFilter is true */
+  stickerBuffer?: StickerScratchBuffer | null;
+  hiddenLayers?: Set<CapsuleLayerId>;
+  soloLayers?: Set<CapsuleLayerId>;
+  layerOpacity?: Partial<Record<CapsuleLayerId, number>>;
+}
+
+const EMPTY_LAYER_SET = new Set<CapsuleLayerId>();
+const FULL_LAYER_OPACITY: Record<CapsuleLayerId, number> = {
+  L01: 1,
+  L02: 1,
+  L03: 1,
+  L04: 1,
+  L05: 1,
+  L06: 1,
+  L07: 1,
+  L08: 1,
+  L09: 1,
+  L10: 1,
+  L11: 1,
+  L12: 1,
+};
+
+/**
+ * Standalone single-puppet Canvas2D renderer for Hearth & Roast's PixiJS puppetLayer.
+ * Anchors Root (0, 0) at (originX, originY) with zero drafting-grid overhead.
+ */
+export function renderCapsulePuppetToContext(
+  ctx: CanvasRenderingContext2D,
+  frame: CapsuleEvaluatedFrame,
+  preset: CapsuleRigPreset,
+  options: RenderCapsulePuppetOptions = {}
+): void {
+  const dpr = options.dpr ?? 1;
+  const scale = options.scale ?? 1;
+  const logicalW = ctx.canvas.width / dpr;
+  const logicalH = ctx.canvas.height / dpr;
+  const originX = options.originX ?? logicalW * 0.5;
+  const originY = options.originY ?? logicalH - 28;
+  const clear = options.clear ?? true;
+  const includeShadow = options.includeShadow ?? true;
+
+  if (clear) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+
+  const patterns = getPatternBank(ctx);
+  const baseHidden = options.hiddenLayers ?? EMPTY_LAYER_SET;
+  const hiddenLayers = includeShadow ? baseHidden : hiddenWithNoShadow(baseHidden);
+  const soloLayers = options.soloLayers ?? EMPTY_LAYER_SET;
+  const layerOpacity: Record<CapsuleLayerId, number> = options.layerOpacity
+    ? { ...FULL_LAYER_OPACITY, ...options.layerOpacity }
+    : FULL_LAYER_OPACITY;
+
+  if (options.useStickerFilter && options.stickerBuffer) {
+    const sb = options.stickerBuffer;
+    const sCtx = sb.ctx;
+    const dCtx = sb.dilatedCtx;
+    const sz = sb.sizePx;
+    const sc = sb.pxScale;
+    const sOriginX = sz * 0.5;
+    const sOriginY = sz * 0.78;
+
+    sCtx.setTransform(1, 0, 0, 1, 0, 0);
+    sCtx.clearRect(0, 0, sz, sz);
+    sCtx.setTransform(sc * frame.mirrorX, 0, 0, sc, sOriginX, sOriginY);
+    drawCapsulePuppetCore(
+      sCtx,
+      frame,
+      preset,
+      patterns,
+      hiddenWithNoShadow(hiddenLayers),
+      soloLayers,
+      layerOpacity
+    );
+
+    dCtx.setTransform(1, 0, 0, 1, 0, 0);
+    dCtx.clearRect(0, 0, sz, sz);
+    dCtx.drawImage(sb.canvas, 0, 0);
+    dCtx.globalCompositeOperation = 'source-in';
+    dCtx.fillStyle = options.stickerColor ?? '#F7F1E5';
+    dCtx.fillRect(0, 0, sz, sz);
+    dCtx.globalCompositeOperation = 'source-over';
+
+    const drawW = (sz / sc) * scale;
+    const drawH = (sz / sc) * scale;
+    const drawX = originX - (sOriginX / sc) * scale;
+    const drawY = originY - (sOriginY / sc) * scale;
+    const r = (options.stickerRadius ?? 4.2) * scale;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let k = 0; k < 10; k++) {
+      const ang = (k / 10) * Math.PI * 2;
+      ctx.drawImage(
+        sb.dilatedCanvas,
+        drawX + Math.cos(ang) * r,
+        drawY + Math.sin(ang) * r,
+        drawW,
+        drawH
+      );
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.setTransform(
+    scale * frame.mirrorX * dpr,
+    0,
+    0,
+    scale * dpr,
+    originX * dpr,
+    originY * dpr
+  );
+  drawCapsulePuppetCore(ctx, frame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
+  ctx.restore();
+}
+

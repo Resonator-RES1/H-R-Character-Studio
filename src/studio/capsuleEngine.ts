@@ -12,6 +12,7 @@ import {
   FRONT_AUTO_DEPTH_ORDER,
   LAYER_MANIFEST,
 } from './constants';
+import { DEFAULT_EXPRESSION, evaluateExpressionFrame } from './expressionEngine';
 import type {
   AnimPresetId,
   CapsuleEvaluatedFrame,
@@ -26,6 +27,7 @@ import type {
   LayerTransform2D,
   NodeTransform2D,
   SolvedCapsuleDepthResult,
+  StopMotionPose,
 } from './types';
 
 export const DEG_TO_RAD = Math.PI / 180;
@@ -76,49 +78,67 @@ export function solveCapsuleDepthOrder(
 }
 
 export interface CapsuleGeometryMetrics {
-  /** Total height of the capsule bean body above its bottom curve */
+  /** Total height of the capsule doll body above its bottom hip arch */
   bodyHeight: number;
   /** Local Y of crown apex relative to Body COM */
   crownLocalY: number;
-  /** Local Y of bottom belly relative to Body COM */
+  /** Local Y of bottom belly/hip arch relative to Body COM */
   bottomLocalY: number;
   /** Local Y of face center relative to Body COM */
   faceLocalY: number;
-  /** Local Y of chest crossbar relative to Body COM */
+  /** Local Y of sculpted soft neck pinch relative to Body COM */
+  neckLocalY: number;
+  /** Local Y of chest crossbar / shoulder yoke relative to Body COM */
   chestLocalY: number;
-  /** Half-width at upper dome */
+  /** Half-width at upper head dome */
   topHalfW: number;
-  /** Half-width at plush cheeks */
+  /** Half-width at plush rounded cheeks */
   cheekHalfW: number;
-  /** Half-width at mid torso */
+  /** Half-width at gentle sculpted neck pinch */
+  neckHalfW: number;
+  /** Half-width at mid torso / upper belly */
   midHalfW: number;
-  /** Half-width at lower base */
+  /** Half-width at plump lower belly/hips */
   baseHalfW: number;
   /** Shoulder crossbar half-span */
   shoulderHalfW: number;
-  /** Nub arm length */
+  /** Total straight-extension nub arm length */
   armLength: number;
+  /** Upper arm segment length (shoulder -> elbow) */
+  upperArmLength: number;
+  /** Forearm segment length (elbow -> hand socket) */
+  forearmLength: number;
   /** Body COM resting Y above floor datum (negative = up) */
   restComY: number;
 }
 
-/** Shared parametric geometry metrics for seamless 1.25H–1.35H teardrop capsule */
+/**
+ * Shared parametric geometry metrics for the Style 4 Felted Wool Capsule Rig:
+ * Plump rounded head dome -> gentle sculpted neck pinch -> cozy pear lower belly/hips
+ * seated cleanly above plush vertical wool stub legs (matching Reference Sheets 1–3).
+ */
 export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeometryMetrics {
   const heightNorm = p.capsuleHeight / 1.3;
-  const bodyHeight = 114 * heightNorm;
-  const crownLocalY = -bodyHeight * 0.54;
-  const bottomLocalY = bodyHeight * 0.46;
-  const faceLocalY = crownLocalY + bodyHeight * 0.34 + p.neckSink * 1.1;
-  const chestLocalY = crownLocalY + bodyHeight * 0.56 + p.neckSink * 0.55;
+  const bodyHeight = 127 * heightNorm;
+  const crownLocalY = -bodyHeight * 0.55;
+  const bottomLocalY = bodyHeight * 0.45;
+  const faceLocalY = crownLocalY + bodyHeight * 0.30 + p.neckSink * 0.9;
+  const neckLocalY = crownLocalY + bodyHeight * 0.445 + p.neckSink * 0.6;
+  const chestLocalY = crownLocalY + bodyHeight * 0.525 + p.neckSink * 0.5;
 
-  const headFactor = 0.62 + 0.38 * p.headScale;
-  const topHalfW = 34 * p.capsuleWidth * headFactor;
-  const cheekHalfW = (38.5 + p.cheekPlushness * 4.8) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
-  const midHalfW = (41.5 + p.neckSink * 0.65) * p.capsuleWidth;
-  const baseHalfW = 44.5 * p.capsuleWidth;
-  const shoulderHalfW = midHalfW * 0.9;
-  const armLength = 34 * p.nubArmLength;
-  const footClearance = 10 * p.stubFeetScale;
+  const headFactor = 0.64 + 0.36 * p.headScale;
+  const topHalfW = 30.2 * p.capsuleWidth * headFactor;
+  const cheekHalfW = (36.8 + p.cheekPlushness * 3.0) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
+  // Gentle, unmistakable plush doll neck pinch (balanced for both unclad mannequin & dressed barista)
+  const pinchRatio = clamp(0.80 + p.neckSink * 0.014, 0.74, 0.89);
+  const neckHalfW = cheekHalfW * pinchRatio;
+  const midHalfW = (36.2 + p.neckSink * 0.45) * p.capsuleWidth;
+  const baseHalfW = 39.2 * p.capsuleWidth;
+  const shoulderHalfW = Math.max(neckHalfW * 0.94, midHalfW * 0.82);
+  const armLength = 38.5 * p.nubArmLength;
+  const upperArmLength = armLength * 0.52;
+  const forearmLength = armLength * 0.48;
+  const footClearance = 15.0 * p.stubFeetScale;
   const restComY = -(footClearance + bottomLocalY);
 
   return {
@@ -126,45 +146,356 @@ export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeome
     crownLocalY,
     bottomLocalY,
     faceLocalY,
+    neckLocalY,
     chestLocalY,
     topHalfW,
     cheekHalfW,
+    neckHalfW,
     midHalfW,
     baseHalfW,
     shoulderHalfW,
     armLength,
+    upperArmLength,
+    forearmLength,
     restComY,
   };
 }
 
-/** Builds a clean seamless SVG path string (centered around Body COM = 0,0) for the Style 4 teardrop bean */
-export function buildCapsuleSvgPath(m: CapsuleGeometryMetrics): string {
+export interface BentArmLocalGeometry {
+  topR: number;
+  elbowR: number;
+  tipR: number;
+  bendRad: number;
+  elbowY: number;
+  handX: number;
+  handY: number;
+  tipCx: number;
+  tipCy: number;
+  u2x: number;
+  u2y: number;
+  n2Rx: number;
+  n2Ry: number;
+  innerCornerX: number;
+  innerCornerY: number;
+  innerForearmX: number;
+  innerForearmY: number;
+  innerUpperX: number;
+  innerUpperY: number;
+  wristLeftX: number;
+  wristLeftY: number;
+  wristRightX: number;
+  wristRightY: number;
+  elbowLeftX: number;
+  elbowLeftY: number;
+  elbowRightX: number;
+  elbowRightY: number;
+  creaseStartX: number;
+  creaseStartY: number;
+  creaseEndX: number;
+  creaseEndY: number;
+  showCrease: boolean;
+}
+
+/**
+ * Single-source-of-truth local-space 2-segment bent arm geometry shared by Canvas2D & SVG export.
+ * Shoulder sits at (0, 0), upper arm extends along +Y to (0, upperLen), forearm bends by bendRad.
+ */
+export function computeBentArmGeometry(
+  upperLen: number,
+  forearmLen: number,
+  rawBendRad: number
+): BentArmLocalGeometry {
+  const bendRad = clamp(rawBendRad, -145 * DEG_TO_RAD, 115 * DEG_TO_RAD);
+  const topR = 9.0;
+  const elbowR = 8.2;
+  const tipR = 7.7;
+
+  const u2x = -Math.sin(bendRad);
+  const u2y = Math.cos(bendRad);
+  const n2Rx = Math.cos(bendRad);
+  const n2Ry = Math.sin(bendRad);
+
+  const elbowY = upperLen;
+  const handX = u2x * forearmLen;
+  const handY = elbowY + u2y * forearmLen;
+  const tipCx = handX - u2x * (tipR * 0.2);
+  const tipCy = handY - u2y * (tipR * 0.2);
+
+  const wristLeftX = tipCx - n2Rx * tipR;
+  const wristLeftY = tipCy - n2Ry * tipR;
+  const wristRightX = tipCx + n2Rx * tipR;
+  const wristRightY = tipCy + n2Ry * tipR;
+
+  const elbowLeftX = -n2Rx * elbowR;
+  const elbowLeftY = elbowY - n2Ry * elbowR;
+  const elbowRightX = n2Rx * elbowR;
+  const elbowRightY = elbowY + n2Ry * elbowR;
+
+  const half = bendRad * 0.5;
+  const innerSign = bendRad <= 0 ? 1 : -1;
+  const innerDist = elbowR / Math.max(0.48, Math.cos(half));
+  const innerCornerX = innerSign * Math.cos(half) * innerDist;
+  const innerCornerY = elbowY + innerSign * Math.sin(half) * innerDist;
+
+  const innerWristX = bendRad <= 0 ? wristRightX : wristLeftX;
+  const innerWristY = bendRad <= 0 ? wristRightY : wristLeftY;
+  const innerShoulderX = bendRad <= 0 ? topR : -topR;
+  const innerForearmX = lerp(innerCornerX, innerWristX, 0.36);
+  const innerForearmY = lerp(innerCornerY, innerWristY, 0.36);
+  const innerUpperX = lerp(innerCornerX, innerShoulderX, 0.36);
+  const innerUpperY = lerp(innerCornerY, 0, 0.36);
+
+  const cornerPeakX = 0.25 * innerForearmX + 0.5 * innerCornerX + 0.25 * innerUpperX;
+  const cornerPeakY = 0.25 * innerForearmY + 0.5 * innerCornerY + 0.25 * innerUpperY;
+
+  const showCrease = Math.abs(bendRad) > 0.36;
+  const creaseStartX = cornerPeakX;
+  const creaseStartY = cornerPeakY;
+  const creaseEndX = lerp(cornerPeakX, 0, 0.48);
+  const creaseEndY = lerp(cornerPeakY, elbowY, 0.48);
+
+  return {
+    topR,
+    elbowR,
+    tipR,
+    bendRad,
+    elbowY,
+    handX,
+    handY,
+    tipCx,
+    tipCy,
+    u2x,
+    u2y,
+    n2Rx,
+    n2Ry,
+    innerCornerX,
+    innerCornerY,
+    innerForearmX,
+    innerForearmY,
+    innerUpperX,
+    innerUpperY,
+    wristLeftX,
+    wristLeftY,
+    wristRightX,
+    wristRightY,
+    elbowLeftX,
+    elbowLeftY,
+    elbowRightX,
+    elbowRightY,
+    creaseStartX,
+    creaseStartY,
+    creaseEndX,
+    creaseEndY,
+    showCrease,
+  };
+}
+
+export interface CapsuleContourSegment {
+  cp1x: number;
+  cp1y: number;
+  cp2x: number;
+  cp2y: number;
+  x: number;
+  y: number;
+}
+
+export interface CapsuleContourGeometry {
+  startX: number;
+  startY: number;
+  segments: CapsuleContourSegment[];
+}
+
+/**
+ * Single-source-of-truth cubic Bezier silhouette for the sculpted Style 4 felted wool doll:
+ * Round plush head dome -> soft neck pinch -> plump pear lower torso -> softly curved hip arch.
+ */
+export function computeCapsuleContour(
+  m: CapsuleGeometryMetrics,
+  spineBend = 0,
+  chestPuff = 0
+): CapsuleContourGeometry {
   const topY = m.crownLocalY;
   const botY = m.bottomLocalY;
   const h = m.bodyHeight;
-  const cheekY = topY + h * 0.36;
-  const midY = topY + h * 0.64;
-  const rTop = m.topHalfW;
-  const rCheek = m.cheekHalfW;
-  const rMid = m.midHalfW;
-  const rBase = m.baseHalfW;
+  const cheekY = topY + h * 0.285;
+  const neckY = m.neckLocalY;
+  const bellyY = topY + h * 0.745;
+  const hipY = botY - h * 0.105;
 
+  const rTop = m.topHalfW;
+  const rCheek = m.cheekHalfW * (1 + chestPuff * 0.025);
+  const rNeck = m.neckHalfW * (1 + chestPuff * 0.038);
+  const rBelly = m.baseHalfW * (1 + chestPuff * 0.062);
+  const rHip = m.baseHalfW * 0.84;
+
+  // Quadratic spine C-curve horizontal shift: 0 at grounded hips, max at crown apex
+  const shiftAt = (y: number) => {
+    const u = clamp((botY - y) / Math.max(1, h), 0, 1);
+    return spineBend * 13.5 * u * u;
+  };
+
+  const sTop = shiftAt(topY);
+  const sUpper = shiftAt(topY + h * 0.125);
+  const sCheek = shiftAt(cheekY);
+  const sJaw = shiftAt(topY + h * 0.382);
+  const sNeck = shiftAt(neckY);
+  const sShoulder = shiftAt(topY + h * 0.545);
+  const sBelly = shiftAt(bellyY);
+  const sHip = shiftAt(hipY);
+
+  const segments: CapsuleContourSegment[] = [
+    // 1. Crown apex -> Right plush spherical head dome / cheek
+    {
+      cp1x: sTop + rTop * 0.58,
+      cp1y: topY,
+      cp2x: sUpper + rCheek * 0.99,
+      cp2y: topY + h * 0.135,
+      x: sCheek + rCheek,
+      y: cheekY,
+    },
+    // 2. Right cheek -> Soft sculpted neck pinch
+    {
+      cp1x: sJaw + rCheek * 0.98,
+      cp1y: topY + h * 0.382,
+      cp2x: sNeck + rNeck * 1.04,
+      cp2y: neckY - h * 0.032,
+      x: sNeck + rNeck,
+      y: neckY,
+    },
+    // 3. Right neck pinch -> Smooth sloping shoulder & plump pear belly
+    {
+      cp1x: sShoulder + rNeck * 1.08,
+      cp1y: topY + h * 0.515,
+      cp2x: sBelly + rBelly * 1.02,
+      cp2y: topY + h * 0.635,
+      x: sBelly + rBelly,
+      y: bellyY,
+    },
+    // 4. Right plump belly -> Lower right hip curve
+    {
+      cp1x: sBelly + rBelly * 0.99,
+      cp1y: topY + h * 0.84,
+      cp2x: sHip + rHip * 1.03,
+      cp2y: hipY - h * 0.02,
+      x: sHip + rHip,
+      y: hipY,
+    },
+    // 5. Right hip -> Soft bottom underside center (gentle plush arch between stub legs)
+    {
+      cp1x: rHip * 0.72,
+      cp1y: botY + 2.2,
+      cp2x: rHip * 0.28,
+      cp2y: botY + 1.4,
+      x: 0,
+      y: botY + 1.0,
+    },
+    // 6. Bottom underside center -> Left lower hip curve
+    {
+      cp1x: -rHip * 0.28,
+      cp1y: botY + 1.4,
+      cp2x: -rHip * 0.72,
+      cp2y: botY + 2.2,
+      x: sHip - rHip,
+      y: hipY,
+    },
+    // 7. Left hip -> Left plump belly
+    {
+      cp1x: sHip - rHip * 1.03,
+      cp1y: hipY - h * 0.02,
+      cp2x: sBelly - rBelly * 0.99,
+      cp2y: topY + h * 0.84,
+      x: sBelly - rBelly,
+      y: bellyY,
+    },
+    // 8. Left plump belly -> Left sculpted neck pinch
+    {
+      cp1x: sBelly - rBelly * 1.02,
+      cp1y: topY + h * 0.635,
+      cp2x: sShoulder - rNeck * 1.08,
+      cp2y: topY + h * 0.515,
+      x: sNeck - rNeck,
+      y: neckY,
+    },
+    // 9. Left neck pinch -> Left plush round cheek
+    {
+      cp1x: sNeck - rNeck * 1.04,
+      cp1y: neckY - h * 0.032,
+      cp2x: sJaw - rCheek * 0.98,
+      cp2y: topY + h * 0.382,
+      x: sCheek - rCheek,
+      y: cheekY,
+    },
+    // 10. Left cheek -> Back to crown apex (spherical dome)
+    {
+      cp1x: sUpper - rCheek * 0.99,
+      cp1y: topY + h * 0.135,
+      cp2x: sTop - rTop * 0.58,
+      cp2y: topY,
+      x: sTop,
+      y: topY,
+    },
+  ];
+
+  return { startX: sTop, startY: topY, segments };
+}
+
+/**
+ * Exact horizontal half-width approximation matching computeCapsuleContour at local Y
+ * (relative to Body COM = 0). Keeps all 250+ collars, scarves, aprons, hair & hats snug!
+ */
+export function getCapsuleHalfWidthAtY(m: CapsuleGeometryMetrics, y: number): number {
+  const topY = m.crownLocalY;
+  const botY = m.bottomLocalY;
+  const h = Math.max(1, botY - topY);
+  const t = clamp((y - topY) / h, 0, 1);
+  const tNeck = clamp((m.neckLocalY - topY) / h, 0.34, 0.52);
+
+  if (t < 0.275) {
+    // Full round plush head dome from apex (0) to cheekHalfW
+    const u = t / 0.275;
+    const dome = Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
+    const blended = dome * 0.80 + Math.pow(u, 0.52) * 0.20;
+    return m.cheekHalfW * blended;
+  }
+  if (t < tNeck) {
+    // Lower cheek curving gently inward to sculpted neck pinch
+    const u = (t - 0.275) / Math.max(0.01, tNeck - 0.275);
+    const s = u * u * (3 - 2 * u);
+    return m.cheekHalfW + (m.neckHalfW - m.cheekHalfW) * s;
+  }
+  if (t < 0.74) {
+    // Sculpted neck flaring over sloping shoulders into plump pear belly
+    const u = (t - tNeck) / Math.max(0.01, 0.74 - tNeck);
+    const s = u * u * (3 - 2 * u);
+    return m.neckHalfW + (m.baseHalfW - m.neckHalfW) * s;
+  }
+  if (t < 0.895) {
+    // Plump belly curving smoothly toward lower hip
+    const u = (t - 0.74) / 0.155;
+    const s = u * u * (3 - 2 * u);
+    return m.baseHalfW + (m.baseHalfW * 0.86 - m.baseHalfW) * s;
+  }
+  // Bottom hip underside arch
+  const u = (t - 0.895) / 0.105;
+  return m.baseHalfW * 0.86 * Math.sqrt(Math.max(0, 1 - u * u * 0.94));
+}
+
+/** Builds a clean seamless SVG path string (centered around Body COM = 0,0) with organic spine C-curve & chest puff */
+export function buildCapsuleSvgPath(
+  m: CapsuleGeometryMetrics,
+  spineBend = 0,
+  chestPuff = 0
+): string {
+  const contour = computeCapsuleContour(m, spineBend, chestPuff);
   const f = (n: number) => n.toFixed(2);
-  return [
-    `M 0 ${f(topY)}`,
-    // Right upper crown to plush cheek
-    `C ${f(rTop * 0.68)} ${f(topY)} ${f(rCheek * 0.96)} ${f(topY + h * 0.13)} ${f(rCheek)} ${f(cheekY)}`,
-    // Right cheek seamlessly down into plump lower belly
-    `C ${f(rCheek * 1.03)} ${f(topY + h * 0.50)} ${f(rBase * 1.04)} ${f(midY + h * 0.14)} ${f(rBase * 0.92)} ${f(botY - h * 0.12)}`,
-    // Rounded wool base across bottom center
-    `C ${f(rBase * 0.78)} ${f(botY + 1.5)} ${f(rBase * 0.36)} ${f(botY + 3.2)} 0 ${f(botY + 3.2)}`,
-    `C ${f(-rBase * 0.36)} ${f(botY + 3.2)} ${f(-rBase * 0.78)} ${f(botY + 1.5)} ${f(-rBase * 0.92)} ${f(botY - h * 0.12)}`,
-    // Left lower belly seamlessly up to left cheek
-    `C ${f(-rBase * 1.04)} ${f(midY + h * 0.14)} ${f(-rCheek * 1.03)} ${f(topY + h * 0.50)} ${f(-rCheek)} ${f(cheekY)}`,
-    // Left cheek smoothly back to crown apex
-    `C ${f(-rCheek * 0.96)} ${f(topY + h * 0.13)} ${f(-rTop * 0.68)} ${f(topY)} 0 ${f(topY)}`,
-    'Z',
-  ].join(' ');
+  const parts = [`M ${f(contour.startX)} ${f(contour.startY)}`];
+  for (const seg of contour.segments) {
+    parts.push(
+      `C ${f(seg.cp1x)} ${f(seg.cp1y)} ${f(seg.cp2x)} ${f(seg.cp2y)} ${f(seg.x)} ${f(seg.y)}`
+    );
+  }
+  parts.push('Z');
+  return parts.join(' ');
 }
 
 /** Create deterministic initial spring state for live studio playback */
@@ -272,7 +603,7 @@ export function areCapsuleSpringsSettled(springs: CapsuleSpringRigState): boolea
   );
 }
 
-interface ProceduralMotionSample {
+export interface ProceduralMotionSample {
   hopY: number;
   seatDropY: number;
   squashX: number;
@@ -288,6 +619,8 @@ interface ProceduralMotionSample {
   footForwardTuckX: number;
   nearArmDeg: number;
   farArmDeg: number;
+  nearElbowDeg: number;
+  farElbowDeg: number;
   headTiltDeg: number;
   lookOffsetX: number;
   lookOffsetY: number;
@@ -298,7 +631,7 @@ interface ProceduralMotionSample {
 }
 
 /** Pure deterministic procedural pose sampler across all 7 main-game simulation states */
-function sampleProceduralMotion(
+export function sampleProceduralMotion(
   animState: AnimPresetId,
   phase: number,
   physics: CapsulePhysicsConfig
@@ -335,9 +668,11 @@ function sampleProceduralMotion(
         farFootPitchRad: -farSwing * Math.cos(w) * 0.24,
         nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.24,
         footForwardTuckX: 0,
-        // Natural contrapposto arm swing paired with opposite striding foot
+        // Natural contrapposto arm swing + dynamic elbow bend on forward swing
         nearArmDeg: farStride * 26,
         farArmDeg: nearStride * 26,
+        nearElbowDeg: 18 + Math.max(0, farStride) * 28,
+        farElbowDeg: 18 + Math.max(0, nearStride) * 28,
         headTiltDeg: -farStride * 1.3 * wScale,
         lookOffsetX: farStride * 0.04,
         lookOffsetY: -stepWave * 0.03,
@@ -356,11 +691,13 @@ function sampleProceduralMotion(
       let squashY = 1;
       let waddleRollDeg = 0;
       let armLift = 0;
+      let elbowFlex = 14;
       let footBob = 0;
       if (u < 0.14) {
         const k = Math.sin((u / 0.14) * Math.PI);
         squashY = 1 - 0.065 * k * hScale;
         armLift = -5 * k;
+        elbowFlex = 14 + 16 * k;
       } else if (u < 0.56) {
         const air = (u - 0.14) / 0.42;
         const arc = Math.sin(air * Math.PI);
@@ -368,12 +705,14 @@ function sampleProceduralMotion(
         squashY = 1 + arc * 0.06 * hScale;
         waddleRollDeg = Math.sin(air * Math.PI * 2) * 4 * wScale;
         armLift = arc * 22;
+        elbowFlex = 18 + arc * 26;
         footBob = arc * 7 * hScale;
       } else if (u < 0.78) {
         const land = (u - 0.56) / 0.22;
         const impact = Math.sin(land * Math.PI) * Math.exp(-land * 1.4);
         squashY = 1 - 0.08 * impact * hScale;
         armLift = -4 * impact;
+        elbowFlex = 14 + 18 * impact;
       }
       const squashX = 1 / Math.sqrt(Math.max(0.82, squashY));
       return {
@@ -392,6 +731,8 @@ function sampleProceduralMotion(
         footForwardTuckX: 0,
         nearArmDeg: armLift,
         farArmDeg: armLift * 0.85,
+        nearElbowDeg: elbowFlex,
+        farElbowDeg: elbowFlex * 0.9,
         headTiltDeg: waddleRollDeg * 0.25,
         lookOffsetX: Math.sin(u * Math.PI * 2) * 0.16,
         lookOffsetY: hopY > 1 ? -0.08 : 0.03,
@@ -403,7 +744,7 @@ function sampleProceduralMotion(
     }
 
     case 'Carry Serve': {
-      // Steady, attentive tray/mug carry: calm torso + crisp lifted stride footsteps
+      // Steady, attentive tray/mug carry: calm torso + bent cradle elbows + crisp lifted stride footsteps
       const w = phase * Math.PI * 2.05;
       const farStride = Math.sin(w);
       const nearStride = Math.sin(w + Math.PI);
@@ -428,9 +769,11 @@ function sampleProceduralMotion(
         farFootPitchRad: -farSwing * Math.cos(w) * 0.2,
         nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.2,
         footForwardTuckX: 0,
-        // Both nub arms raised steadily in a balanced carry arc
-        nearArmDeg: 40 + farStride * 1.8,
-        farArmDeg: 36 - farStride * 1.8,
+        // Both articulated arms bent cleanly at the elbow in a balanced tray/cup carry cradle
+        nearArmDeg: 18 + farStride * 1.5,
+        farArmDeg: 15 - farStride * 1.5,
+        nearElbowDeg: 46 + farStride * 2.5,
+        farElbowDeg: 44 - farStride * 2.5,
         headTiltDeg: -farStride * 1.0 * wScale,
         lookOffsetX: 0.1,
         lookOffsetY: 0.04,
@@ -459,8 +802,10 @@ function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 0,
-        nearArmDeg: 34 + scrub * 14,
-        farArmDeg: 34 - scrub * 14,
+        nearArmDeg: 22 + scrub * 10,
+        farArmDeg: 22 - scrub * 10,
+        nearElbowDeg: 44 + scrub * 20,
+        farElbowDeg: 44 - scrub * 20,
         headTiltDeg: 3.5 + scrub * 1.5,
         lookOffsetX: 0.1,
         lookOffsetY: 0.24,
@@ -489,8 +834,10 @@ function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 9.5,
-        nearArmDeg: 18 + sipPulse * 48,
-        farArmDeg: 14,
+        nearArmDeg: 10 + sipPulse * 24,
+        farArmDeg: 8,
+        nearElbowDeg: 24 + sipPulse * 56,
+        farElbowDeg: 26,
         headTiltDeg: sipPulse * 4.2,
         lookOffsetX: 0.08,
         lookOffsetY: 0.12 - sipPulse * 0.1,
@@ -519,6 +866,8 @@ function sampleProceduralMotion(
         footForwardTuckX: 2.5,
         nearArmDeg: -4 + slow * 2.5,
         farArmDeg: -4 - slow * 2.5,
+        nearElbowDeg: 18 + slow * 3,
+        farElbowDeg: 18 - slow * 3,
         headTiltDeg: -4 + slow * 1.6,
         lookOffsetX: -0.04,
         lookOffsetY: 0.18,
@@ -549,6 +898,8 @@ function sampleProceduralMotion(
         footForwardTuckX: 0,
         nearArmDeg: breath * 2.2,
         farArmDeg: -breath * 2.2,
+        nearElbowDeg: 10 + breath * 2.4,
+        farElbowDeg: 8 - breath * 2.4,
         headTiltDeg: sway * 1.1,
         lookOffsetX: sway * 0.04,
         lookOffsetY: -breath * 0.02,
@@ -569,6 +920,10 @@ export interface EvaluateCapsuleOptions {
   springs?: CapsuleSpringRigState | null;
   /** Disable procedural motion when explicitly posing static joints */
   staticPoseOnly?: boolean;
+  /** Explicit stop-motion keyframe pose driving independent limbs, body squash, and prop tilt */
+  customMotion?: StopMotionPose | null;
+  /** Optional pre-solved smooth expression frame from expressionInference.ts */
+  inferredExpression?: import('./types').EvaluatedExpressionFrame | null;
 }
 
 /**
@@ -597,9 +952,49 @@ export function evaluateCapsuleRig(
     options.useManualOrderOverride
   );
 
-  const proc = options.staticPoseOnly
-    ? sampleProceduralMotion('Idle', 0, { ...physics, waddleTilt: 0, hopBounce: 0 })
-    : sampleProceduralMotion(animState, phase, physics);
+  const custom = options.customMotion ?? null;
+  const rawExpression =
+    custom?.expression ??
+    preset.expression ??
+    { ...DEFAULT_EXPRESSION, liveFaceEnabled: false };
+  const expressionFrame =
+    options.inferredExpression ??
+    evaluateExpressionFrame(
+      rawExpression,
+      phase,
+      animState,
+      Boolean(options.staticPoseOnly)
+    );
+  const proc: ProceduralMotionSample = custom
+    ? {
+        hopY: custom.hopY,
+        seatDropY: custom.seatDropY,
+        squashX: custom.squashX,
+        squashY: custom.squashY,
+        waddleRollDeg: custom.bodyRollDeg,
+        bodyPitchDeg: custom.bodyPitchDeg,
+        farFootBobY: custom.farFootBobY,
+        nearFootBobY: custom.nearFootBobY,
+        farFootStrideX: custom.farFootStrideX,
+        nearFootStrideX: custom.nearFootStrideX,
+        farFootPitchRad: custom.farFootPitchDeg * DEG_TO_RAD,
+        nearFootPitchRad: custom.nearFootPitchDeg * DEG_TO_RAD,
+        footForwardTuckX: custom.footForwardTuckX,
+        nearArmDeg: custom.nearArmDeg,
+        farArmDeg: custom.farArmDeg,
+        nearElbowDeg: custom.nearElbowDeg ?? 0,
+        farElbowDeg: custom.farElbowDeg ?? 0,
+        headTiltDeg: custom.headTiltDeg,
+        lookOffsetX: custom.headLookX,
+        lookOffsetY: custom.headLookY,
+        isSitting: custom.isSitting,
+        hairDriverRad: -custom.bodyRollDeg * 0.012 * physics.hairBounce,
+        apronDriverRad: -custom.bodyRollDeg * 0.01 * physics.apronSway,
+        crownDriverY: (1 - custom.squashY) * 14,
+      }
+    : options.staticPoseOnly
+      ? sampleProceduralMotion('Idle', 0, { ...physics, waddleTilt: 0, hopBounce: 0 })
+      : sampleProceduralMotion(animState, phase, physics);
 
   // Add optional Hop-to-Face micro-hop impulse from live springs
   const turnHop = options.springs ? Math.max(0, options.springs.hopTurn.value) : 0;
@@ -608,13 +1003,26 @@ export function evaluateCapsuleRig(
     : 0;
 
   const hopY = proc.hopY + turnHop * 16 * physics.hopBounce;
-  const squashY = clamp(proc.squashY + turnSquash, 0.8, 1.24);
-  const squashX = clamp(proc.squashX - turnSquash * 0.72, 0.8, 1.24);
+  const breathSqY = expressionFrame.breathSwell * 0.55;
+  const squashY = clamp(proc.squashY + turnSquash + breathSqY, 0.72, 1.32);
+  const squashX = clamp(proc.squashX - turnSquash * 0.72 + expressionFrame.breathSwell * 0.75, 0.72, 1.32);
 
-  const waddleRollDeg = clamp(proc.waddleRollDeg + pose.bodyRoll, -24, 24);
-  const bodyPitchDeg = clamp(proc.bodyPitchDeg + pose.bodyPitch, -22, 22);
+  const poseRoll = custom ? 0 : pose.bodyRoll;
+  const posePitch = custom ? 0 : pose.bodyPitch;
+  const waddleRollDeg = clamp(proc.waddleRollDeg + poseRoll, -32, 32);
+  const bodyPitchDeg = clamp(proc.bodyPitchDeg + posePitch, -28, 28);
   const waddleRollRad = waddleRollDeg * DEG_TO_RAD;
   const bodyPitchRad = bodyPitchDeg * DEG_TO_RAD;
+
+  // Expressive curved spine & ribcage channels (keeps staticPoseOnly cleanly calibrated)
+  const spineBend = options.staticPoseOnly
+    ? clamp(expressionFrame.spineBend, -1, 1)
+    : clamp(expressionFrame.spineBend + (bodyPitchDeg / 28) * 0.24, -1.15, 1.15);
+  const chestPuff = clamp(expressionFrame.chestPuff, -1, 1);
+  const shoulderShrug = clamp(expressionFrame.shoulderShrug, -1, 1);
+  const shoulderTwist = clamp(expressionFrame.shoulderTwist, -1, 1);
+  const armCurveNear = clamp(expressionFrame.armCurveNear, -1, 1);
+  const armCurveFar = clamp(expressionFrame.armCurveFar, -1, 1);
 
   // Inverse-scale shadow smoothly with Y-Hop height
   const shadowScale = clamp(1 - hopY / 72, 0.56, 1.06);
@@ -635,7 +1043,10 @@ export function evaluateCapsuleRig(
   const rootNode: NodeTransform2D = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
 
   // 02a / 02b. Zero-IK Stub Feet pinned near Root datum with 30° isometric stagger & real floor-plane stride
-  const footSpreadX = 16.5 * proportions.stanceWidth * proportions.capsuleWidth;
+  const expressiveStanceBias = options.staticPoseOnly
+    ? 1
+    : 1 + clamp(chestPuff * 0.065 - Math.max(0, shoulderShrug) * 0.045, -0.08, 0.1);
+  const footSpreadX = 16.5 * proportions.stanceWidth * proportions.capsuleWidth * expressiveStanceBias;
   const footTuck = proc.footForwardTuckX;
   const isoSlopeY = isFront ? 0.22 : -0.22;
   const farFootX = (isFront ? footSpreadX * 0.92 : -footSpreadX * 0.92) + footTuck + proc.farFootStrideX;
@@ -655,12 +1066,12 @@ export function evaluateCapsuleRig(
     scaleY: proportions.stubFeetScale,
   };
 
-  // 03. Body COM (Y-Hop + Squash & Stretch + Waddle Roll)
+  // 03. Body COM (Y-Hop + Squash & Stretch + Waddle Roll + Micro-Shiver)
   const pitchShiftX = Math.sin(bodyPitchRad) * 9;
   const bodyComY = metrics.restComY - hopY + proc.seatDropY + (1 - squashY) * metrics.bottomLocalY * 0.65;
   const bodyComNode: NodeTransform2D = {
-    x: pitchShiftX,
-    y: bodyComY,
+    x: pitchShiftX + expressionFrame.shiverX,
+    y: bodyComY + expressionFrame.shiverY,
     rotation: waddleRollRad,
     scaleX: squashX,
     scaleY: squashY,
@@ -668,8 +1079,15 @@ export function evaluateCapsuleRig(
 
   const cosB = Math.cos(waddleRollRad);
   const sinB = Math.sin(waddleRollRad);
+  const spineShiftAtLocalY = (ly: number): number => {
+    const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
+    return spineBend * 13.5 * u * u;
+  };
   const toWorldFromBody = (lx: number, ly: number): { x: number; y: number } => {
-    const sx = lx * squashX;
+    const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
+    const puffScale = 1 + chestPuff * 0.065 * Math.sin(u * Math.PI);
+    const curvedX = lx * puffScale + spineShiftAtLocalY(ly);
+    const sx = curvedX * squashX;
     const sy = ly * squashY;
     return {
       x: bodyComNode.x + sx * cosB - sy * sinB,
@@ -677,65 +1095,128 @@ export function evaluateCapsuleRig(
     };
   };
 
-  // 04. Chest Crossbar (Rigid shoulder yoke stabilizing arms & apron, yaw-shifted to match 3/4 facing arrow)
-  const chestFacingBiasX = isFront ? 7.5 : -6.0;
-  const chestPos = toWorldFromBody(chestFacingBiasX, metrics.chestLocalY);
+  // 04. Chest Crossbar (Expressive shoulder yoke following curved spine & shrug)
+  const chestFacingBiasX = isFront ? 6.5 : -5.5;
+  const chestLocalY = metrics.chestLocalY - shoulderShrug * 5.2;
+  const chestPos = toWorldFromBody(chestFacingBiasX, chestLocalY);
   const chestCrossbarNode: NodeTransform2D = {
     x: chestPos.x,
     y: chestPos.y,
-    rotation: waddleRollRad,
+    rotation: waddleRollRad + spineBend * 0.08 + shoulderTwist * 0.1,
     scaleX: 1,
     scaleY: 1,
   };
 
-  // 04a & 04b. Far & Near Hand / Item Sockets (solid felted nubs from Chest Crossbar)
-  // In SE (Front-3/4, facing +X): Near shoulder is screen-left (-X), Far shoulder is screen-right (+X).
-  // In NE (Back-3/4, facing +X away): Far shoulder is screen-left (-X), Near shoulder is screen-right (+X).
+  // 04a & 04b. Far & Near 2-Joint Articulated Arms (Shoulder -> Elbow -> Forearm -> Hand Socket)
   const nearSideSign = isFront ? -1 : 1;
   const farSideSign = -nearSideSign;
 
-  const nearShoulderLocalX = chestFacingBiasX * 0.45 + nearSideSign * metrics.shoulderHalfW;
-  const farShoulderLocalX = chestFacingBiasX * 0.45 + farSideSign * metrics.shoulderHalfW;
-  const nearShoulderLocalY = metrics.chestLocalY + 2;
-  const farShoulderLocalY = metrics.chestLocalY - 3;
+  const nearShoulderLocalX = chestFacingBiasX * 0.42 + nearSideSign * metrics.shoulderHalfW + shoulderTwist * 2.4;
+  const farShoulderLocalX = chestFacingBiasX * 0.42 + farSideSign * metrics.shoulderHalfW - shoulderTwist * 2.4;
+  const nearShoulderLocalY = metrics.chestLocalY + 1.5 - shoulderShrug * 6.2 - shoulderTwist * 3.6;
+  const farShoulderLocalY = metrics.chestLocalY - 3.0 - shoulderShrug * 5.8 + shoulderTwist * 3.6;
 
-  const splayRad = proportions.armRestSplay * DEG_TO_RAD;
-  const rearForwardScale = isFront ? 1.0 : animState === 'Walk Waddle' ? 0.62 : 0.46;
-  const nearSwingDeg = (proc.nearArmDeg + pose.armSwing + pose.armReach) * rearForwardScale;
-  const farSwingDeg = (proc.farArmDeg - pose.armSwing + pose.armReach * 0.85) * rearForwardScale;
+  // Natural gentle outward arm drape matching Reference Images 1 & 3 (~22 deg resting splay)
+  const splayRad = (proportions.armRestSplay + 10) * DEG_TO_RAD;
+  const rearForwardScale = custom ? 1.0 : isFront ? 1.0 : animState === 'Walk Waddle' ? 0.62 : 0.46;
+  const nearSwingDeg = custom
+    ? proc.nearArmDeg
+    : (proc.nearArmDeg + pose.armSwing + pose.armReach) * rearForwardScale;
+  const farSwingDeg = custom
+    ? proc.farArmDeg
+    : (proc.farArmDeg - pose.armSwing + pose.armReach * 0.85) * rearForwardScale;
 
-  // Arm angle measured downward (0 = straight down; +rot swings left/-X, -rot swings right/+X)
+  // Upper arm angle measured downward (0 = straight down; +rot swings left/-X, -rot swings right/+X)
   const nearArmLocalRot =
     waddleRollRad - nearSideSign * splayRad - nearSwingDeg * DEG_TO_RAD;
   const farArmLocalRot =
     waddleRollRad - farSideSign * splayRad - farSwingDeg * DEG_TO_RAD;
 
+  // 2-joint elbow flexion angle (positive bends forearm forward toward +X; combines pose/motion + expression curve)
+  const poseElbowDeg = custom ? 0 : (pose.armElbow ?? 0);
+  const baseNearElbowDeg = options.staticPoseOnly && !custom && !preset.expression ? 0 : proc.nearElbowDeg;
+  const baseFarElbowDeg = options.staticPoseOnly && !custom && !preset.expression ? 0 : proc.farElbowDeg;
+  const nearElbowDeg = clamp(
+    baseNearElbowDeg + poseElbowDeg + armCurveNear * 26,
+    -110,
+    145
+  );
+  const farElbowDeg = clamp(
+    baseFarElbowDeg + poseElbowDeg + armCurveFar * 26,
+    -110,
+    145
+  );
+  const nearElbowBendRad = -nearElbowDeg * DEG_TO_RAD;
+  const farElbowBendRad = -farElbowDeg * DEG_TO_RAD;
+  const nearForearmRot = nearArmLocalRot + nearElbowBendRad;
+  const farForearmRot = farArmLocalRot + farElbowBendRad;
+
   const nearShoulderWorld = toWorldFromBody(nearShoulderLocalX, nearShoulderLocalY);
   const farShoulderWorld = toWorldFromBody(farShoulderLocalX, farShoulderLocalY);
 
-  const nearHandX = nearShoulderWorld.x - Math.sin(nearArmLocalRot) * metrics.armLength;
-  const nearHandY = nearShoulderWorld.y + Math.cos(nearArmLocalRot) * metrics.armLength;
-  const farHandX = farShoulderWorld.x - Math.sin(farArmLocalRot) * metrics.armLength;
-  const farHandY = farShoulderWorld.y + Math.cos(farArmLocalRot) * metrics.armLength;
+  // Exact 2-segment forward kinematics so elbow handles, wrists, and held props align bit-for-bit
+  const computeTwoBoneArmWorld = (
+    sx: number,
+    sy: number,
+    upperRot: number,
+    forearmRot: number
+  ): { ex: number; ey: number; hx: number; hy: number } => {
+    const ex = sx - Math.sin(upperRot) * metrics.upperArmLength;
+    const ey = sy + Math.cos(upperRot) * metrics.upperArmLength;
+    const hx = ex - Math.sin(forearmRot) * metrics.forearmLength;
+    const hy = ey + Math.cos(forearmRot) * metrics.forearmLength;
+    return { ex, ey, hx, hy };
+  };
+
+  const nearArmChain = computeTwoBoneArmWorld(
+    nearShoulderWorld.x,
+    nearShoulderWorld.y,
+    nearArmLocalRot,
+    nearForearmRot
+  );
+  const farArmChain = computeTwoBoneArmWorld(
+    farShoulderWorld.x,
+    farShoulderWorld.y,
+    farArmLocalRot,
+    farForearmRot
+  );
+
+  const nearElbowNode: NodeTransform2D = {
+    x: nearArmChain.ex,
+    y: nearArmChain.ey,
+    rotation: nearForearmRot,
+    scaleX: 1,
+    scaleY: 1,
+  };
+  const farElbowNode: NodeTransform2D = {
+    x: farArmChain.ex,
+    y: farArmChain.ey,
+    rotation: farForearmRot,
+    scaleX: 1,
+    scaleY: 1,
+  };
 
   const nearHandNode: NodeTransform2D = {
-    x: nearHandX,
-    y: nearHandY,
-    rotation: physics.propAutoLevel ? 0 : nearArmLocalRot,
+    x: nearArmChain.hx,
+    y: nearArmChain.hy,
+    rotation: physics.propAutoLevel ? 0 : nearForearmRot,
     scaleX: 1,
     scaleY: 1,
   };
   const farHandNode: NodeTransform2D = {
-    x: farHandX,
-    y: farHandY,
-    rotation: physics.propAutoLevel ? 0 : farArmLocalRot,
+    x: farArmChain.hx,
+    y: farArmChain.hy,
+    rotation: physics.propAutoLevel ? 0 : farForearmRot,
     scaleX: 1,
     scaleY: 1,
   };
 
-  // 05. Head / Face Node (Forward Orientation Arrow + 3/4 yaw bias + Face Parallax ±20%)
-  const headPos = toWorldFromBody(isFront ? 8.5 : -5.5, metrics.faceLocalY);
-  const headTiltRad = (pose.headTilt + proc.headTiltDeg) * DEG_TO_RAD;
+  // 05. Head / Face Node (Follows curved spine + chin tuck/crane headBob + 3/4 yaw bias)
+  const headBobY = -expressionFrame.headBob * 5.2;
+  const headPos = toWorldFromBody(isFront ? 8.5 : -5.5, metrics.faceLocalY + headBobY);
+  const spineHeadTiltRad = spineBend * 0.14;
+  const headTiltRad =
+    ((custom ? 0 : pose.headTilt) + proc.headTiltDeg) * DEG_TO_RAD + spineHeadTiltRad;
   const headFaceNode: NodeTransform2D = {
     x: headPos.x,
     y: headPos.y,
@@ -745,13 +1226,13 @@ export function evaluateCapsuleRig(
   };
 
   // Face Parallax Look-At (±20% horizontal/vertical shift on Facial Features)
-  const rawLookX = clamp(pose.headLookX + proc.lookOffsetX, -1, 1);
-  const rawLookY = clamp(pose.headLookY + proc.lookOffsetY, -1, 1);
+  const rawLookX = clamp((custom ? 0 : pose.headLookX) + proc.lookOffsetX, -1, 1);
+  const rawLookY = clamp((custom ? 0 : pose.headLookY) + proc.lookOffsetY, -1, 1);
   const faceParallaxX = rawLookX * metrics.cheekHalfW * 0.24 * proportions.faceParallax;
   const faceParallaxY = rawLookY * (metrics.bodyHeight * 0.10) * proportions.faceParallax;
 
-  // 06. Crown Anchor (Headwear / Pom-Pom + hop-landing tip lag)
-  const crownPos = toWorldFromBody(0, metrics.crownLocalY);
+  // 06. Crown Anchor (Headwear / Pom-Pom following curved spine + headBob + hop-landing tip lag)
+  const crownPos = toWorldFromBody(0, metrics.crownLocalY + headBobY * 0.72);
   const crownAnchorNode: NodeTransform2D = {
     x: crownPos.x,
     y: crownPos.y + crownLagY * 0.45,
@@ -766,6 +1247,8 @@ export function evaluateCapsuleRig(
     nearFoot: nearFootNode,
     bodyCom: bodyComNode,
     chestCrossbar: chestCrossbarNode,
+    farElbow: farElbowNode,
+    nearElbow: nearElbowNode,
     farHand: farHandNode,
     nearHand: nearHandNode,
     headFace: headFaceNode,
@@ -828,7 +1311,7 @@ export function evaluateCapsuleRig(
     L12: mkLayer('L12', nearHandNode, {
       x: nearHandNode.x + physics.propSocketX,
       y: nearHandNode.y + physics.propSocketY,
-      rotation: physics.propAutoLevel ? 0 : nearArmLocalRot,
+      rotation: (physics.propAutoLevel ? 0 : nearForearmRot) + (custom ? custom.propTiltDeg * DEG_TO_RAD : 0),
     }),
   };
 
@@ -865,6 +1348,15 @@ export function evaluateCapsuleRig(
     farFootBobY: proc.farFootBobY,
     nearFootBobY: proc.nearFootBobY,
     footForwardTuckX: proc.footForwardTuckX,
+    spineBend,
+    chestPuff,
+    shoulderShrug,
+    shoulderTwist,
+    armCurveNear,
+    armCurveFar,
+    nearElbowBendRad,
+    farElbowBendRad,
+    expression: expressionFrame,
     nodes,
     layers,
     drawOrder: depth.ordered,
@@ -911,12 +1403,12 @@ export function hitTestCapsuleWardrobeSlot(
     return wardrobe.eyewearStyle !== 'none' ? 'eyewear' : 'face';
   }
 
-  // Stub Feet (L02)
+  // Stub Feet / Footwear (L02)
   if (
     Math.hypot(lx - frame.nodes.nearFoot.x, ly - frame.nodes.nearFoot.y) < 16 ||
     Math.hypot(lx - frame.nodes.farFoot.x, ly - frame.nodes.farFoot.y) < 16
   ) {
-    return 'feet';
+    return wardrobe.footwearStyle !== 'none' ? 'footwear' : 'feet';
   }
 
   // Capsule Body / Apron / Garment

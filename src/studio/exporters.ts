@@ -9,6 +9,7 @@ import {
   UNCLAD_WARDROBE,
 } from './constants';
 import { solveCapsuleDepthOrder } from './capsuleEngine';
+import { clampExpressionConfig } from './expressionEngine';
 import type {
   AnimPresetId,
   CapsuleLayerId,
@@ -18,6 +19,7 @@ import type {
   CapsuleRigPreset,
   CapsuleWardrobeConfig,
   CapturedPoseKeyframe,
+  ExpressionConfig,
   MannequinFinishId,
 } from './types';
 
@@ -33,6 +35,7 @@ export interface ExportCapsuleInputs {
   wardrobe: CapsuleWardrobeConfig;
   physics: CapsulePhysicsConfig;
   pose: CapsulePoseConfig;
+  expression?: ExpressionConfig;
   animPreset: AnimPresetId;
   capturedKeyframes: CapturedPoseKeyframe[];
   userLayerOrder: CapsuleLayerId[];
@@ -76,6 +79,7 @@ export function buildCapsuleRigPresetPayload(inputs: ExportCapsuleInputs) {
     wardrobe: { ...inputs.wardrobe },
     physics: { ...inputs.physics },
     pose: { ...inputs.pose },
+    ...(inputs.expression ? { expression: { ...inputs.expression } } : {}),
     activeAnimPreset: inputs.animPreset,
     capturedKeyframes: inputs.capturedKeyframes,
     layers12: LAYER_MANIFEST.map((m) => ({
@@ -98,6 +102,7 @@ export function parseCapsuleRigPresetJson(jsonText: string): {
   wardrobe: CapsuleWardrobeConfig;
   physics: CapsulePhysicsConfig;
   pose: CapsulePoseConfig;
+  expression?: ExpressionConfig;
   label?: string;
   activeAnimPreset?: AnimPresetId;
 } {
@@ -151,12 +156,18 @@ export function parseCapsuleRigPresetJson(jsonText: string): {
     ...((obj.pose && typeof obj.pose === 'object' ? obj.pose : {}) as Partial<CapsulePoseConfig>),
   };
 
+  const expression: ExpressionConfig | undefined =
+    obj.expression && typeof obj.expression === 'object'
+      ? clampExpressionConfig(obj.expression as Partial<ExpressionConfig>)
+      : undefined;
+
   return {
     finish,
     proportions,
     wardrobe,
     physics,
     pose,
+    expression,
     label: typeof obj.label === 'string' ? obj.label : undefined,
     activeAnimPreset:
       typeof obj.activeAnimPreset === 'string'
@@ -182,6 +193,7 @@ export const STYLE4_CAPSULE_PRESET = ${JSON.stringify(
       wardrobe: payload.wardrobe,
       physics: payload.physics,
       pose: payload.pose,
+      ...(payload.expression ? { expression: payload.expression } : {}),
     },
     null,
     2
