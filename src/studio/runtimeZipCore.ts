@@ -649,11 +649,15 @@ export {
 export interface RuntimeSourceFiles {
   typesTs: string;
   constantsTs: string;
+  bodyAdaptationTs?: string;
+  bodyExpressionCatalogTs?: string;
+  expressionPresetsCatalogTs?: string;
   expressionEngineTs: string;
   expressionInferenceTs: string;
   expressionRendererTs: string;
   capsuleEngineTs: string;
   capsuleRendererTs: string;
+  hairFlowRendererTs?: string;
   hairLayerRendererTs?: string;
   wardrobeExtendedRendererTs: string;
   wardrobeAtelierRendererTs: string;
@@ -703,11 +707,23 @@ export function assembleRuntimeBundleEntries(
     { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
     { path: `${root}/types.ts`, content: sources.typesTs },
     { path: `${root}/constants.ts`, content: sources.constantsTs },
+    ...(sources.bodyAdaptationTs
+      ? [{ path: `${root}/bodyAdaptation.ts`, content: sources.bodyAdaptationTs }]
+      : []),
+    ...(sources.bodyExpressionCatalogTs
+      ? [{ path: `${root}/bodyExpressionCatalog.ts`, content: sources.bodyExpressionCatalogTs }]
+      : []),
+    ...(sources.expressionPresetsCatalogTs
+      ? [{ path: `${root}/expressionPresetsCatalog.ts`, content: sources.expressionPresetsCatalogTs }]
+      : []),
     { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
     { path: `${root}/expressionInference.ts`, content: sources.expressionInferenceTs },
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
+    ...(sources.hairFlowRendererTs
+      ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
+      : []),
     ...(sources.hairLayerRendererTs
       ? [{ path: `${root}/hairLayerRenderer.ts`, content: sources.hairLayerRendererTs }]
       : []),
@@ -759,11 +775,23 @@ export function buildPuppetSystemUpdateManifest(sources: SystemUpdateSourceFiles
     makeEntry('style4CapsuleAdapter.ts', 'PixiJS v8 actor bridge & CanvasSource manager', buildStyle4AdapterSource()),
     makeEntry('types.ts', 'Contracts, wardrobe slots, expression & animation types', sources.typesTs),
     makeEntry('constants.ts', 'Layer manifest, Body Archetypes, palettes & cast defaults', sources.constantsTs),
-    makeEntry('expressionEngine.ts', '20 nuanced facial/body expression presets, blink & eye-dart solver', sources.expressionEngineTs),
+    ...(sources.bodyAdaptationTs
+      ? [makeEntry('bodyAdaptation.ts', 'Body-shape adaptive geometry, outline & face proportion solver', sources.bodyAdaptationTs)]
+      : []),
+    ...(sources.bodyExpressionCatalogTs
+      ? [makeEntry('bodyExpressionCatalog.ts', '12 composable full-body expression presets', sources.bodyExpressionCatalogTs)]
+      : []),
+    ...(sources.expressionPresetsCatalogTs
+      ? [makeEntry('expressionPresetsCatalog.ts', '32 facial & body mood presets catalog', sources.expressionPresetsCatalogTs)]
+      : []),
+    makeEntry('expressionEngine.ts', '32 nuanced facial/body expression presets, blink & eye-dart solver', sources.expressionEngineTs),
     makeEntry('expressionInference.ts', 'Second-order spring acting inference engine with lead/follow-through & transition blinks', sources.expressionInferenceTs),
     makeEntry('expressionRenderer.ts', 'Parametric facial expression, Duchenne cheek puff, eye glisten & micro-tell renderer', sources.expressionRendererTs),
     makeEntry('capsuleEngine.ts', 'Deterministic kinematics, spine/arm flex & 12-layer depth solver', sources.capsuleEngineTs),
     makeEntry('capsuleRenderer.ts', 'Canvas2D felt renderer, prop sockets & onion-skin pass', sources.capsuleRendererTs),
+    ...(sources.hairFlowRendererTs
+      ? [makeEntry('hairFlowRenderer.ts', 'Multi-layered flowing long hair lock & secondary sway renderer', sources.hairFlowRendererTs)]
+      : []),
     ...(sources.hairLayerRendererTs
       ? [makeEntry('hairLayerRenderer.ts', 'Layered side locks, top extensions & hair clips renderer', sources.hairLayerRendererTs)]
       : []),
@@ -850,11 +878,23 @@ export function assemblePuppetSystemUpdateEntries(
     { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
     { path: `${root}/types.ts`, content: sources.typesTs },
     { path: `${root}/constants.ts`, content: sources.constantsTs },
+    ...(sources.bodyAdaptationTs
+      ? [{ path: `${root}/bodyAdaptation.ts`, content: sources.bodyAdaptationTs }]
+      : []),
+    ...(sources.bodyExpressionCatalogTs
+      ? [{ path: `${root}/bodyExpressionCatalog.ts`, content: sources.bodyExpressionCatalogTs }]
+      : []),
+    ...(sources.expressionPresetsCatalogTs
+      ? [{ path: `${root}/expressionPresetsCatalog.ts`, content: sources.expressionPresetsCatalogTs }]
+      : []),
     { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
     { path: `${root}/expressionInference.ts`, content: sources.expressionInferenceTs },
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
+    ...(sources.hairFlowRendererTs
+      ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
+      : []),
     ...(sources.hairLayerRendererTs
       ? [{ path: `${root}/hairLayerRenderer.ts`, content: sources.hairLayerRendererTs }]
       : []),

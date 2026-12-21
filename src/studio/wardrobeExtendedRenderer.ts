@@ -11,6 +11,7 @@
  * the outer espresso border cleanly.
  */
 
+import type { BodyAdaptationFrame } from './bodyAdaptation';
 import type { CapsuleGeometryMetrics } from './capsuleEngine';
 import type {
   ApronStyleId,
@@ -31,6 +32,7 @@ export interface ExtendedPatternHelpers {
   applyPattern: (ctx: CanvasRenderingContext2D, pat: VectorPatternId, finish: MannequinFinishId) => void;
   traceCapsule: (ctx: CanvasRenderingContext2D, m: CapsuleGeometryMetrics) => void;
   halfWidthAtY: (m: CapsuleGeometryMetrics, y: number) => number;
+  adapt?: BodyAdaptationFrame;
 }
 
 export interface ExtendedBackHairArgs {
@@ -105,32 +107,34 @@ export function drawHairSheenAndStrands(
     ctx.fillStyle = turnGrad;
     ctx.fillRect(-halfW - 24, topY - 12, (halfW + 24) * 2, endY - topY + 34);
 
-    // Asymmetric glossy storybook halo ribbon placed cleanly on the camera-facing rear-left (-X) curve
-    // (avoiding twin symmetric arcs straddling X = 0 that make hair look straight North)
-    ctx.strokeStyle = 'rgba(255, 248, 236, 0.34)';
-    ctx.lineWidth = 4.4;
+    // Soft diffused matte crown warmth halo (eliminates glossy plastic/beetle-shell glare)
+    const crownHalo = ctx.createRadialGradient(
+      rearCx * 0.9,
+      topY + 22,
+      3,
+      rearCx * 0.75,
+      topY + 26,
+      halfW * 0.85
+    );
+    crownHalo.addColorStop(0, 'rgba(255, 248, 234, 0.14)');
+    crownHalo.addColorStop(0.5, 'rgba(255, 246, 230, 0.05)');
+    crownHalo.addColorStop(1, 'rgba(255, 246, 230, 0)');
+    ctx.fillStyle = crownHalo;
     ctx.beginPath();
-    ctx.ellipse(rearCx * 1.05, topY + 28, halfW * 0.54, halfW * 0.46, -0.22, -Math.PI * 0.86, -Math.PI * 0.54);
+    ctx.ellipse(rearCx * 0.8, topY + 26, halfW * 0.78, halfW * 0.42, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle broken brushed-silk sheen wisps following the crown curve (soft opacity, matte feel)
+    ctx.strokeStyle = 'rgba(255, 246, 232, 0.13)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(rearCx * 1.0, topY + 30, halfW * 0.50, halfW * 0.34, -0.18, -Math.PI * 0.82, -Math.PI * 0.62);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 248, 236, 0.24)';
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = 'rgba(255, 246, 232, 0.09)';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(rearCx * 1.05, topY + 28, halfW * 0.54, halfW * 0.46, -0.22, -Math.PI * 0.48, -Math.PI * 0.41);
-    ctx.stroke();
-
-    // Fine bright specular crest on left-rear crown lobe (-X)
-    ctx.strokeStyle = 'rgba(255, 255, 248, 0.46)';
-    ctx.lineWidth = 1.45;
-    ctx.beginPath();
-    ctx.ellipse(rearCx * 1.05, topY + 27, halfW * 0.56, halfW * 0.48, -0.22, -Math.PI * 0.78, -Math.PI * 0.60);
-    ctx.stroke();
-
-    // Asymmetric lower volume bounce: catchlight on -X rear belly curve, muted rim on tucked +X side
-    ctx.strokeStyle = 'rgba(255, 244, 224, 0.19)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(rearCx * 0.85, topY + (endY - topY) * 0.56, halfW * 0.72, halfW * 0.60, -0.14, Math.PI * 0.66, Math.PI * 0.88);
+    ctx.ellipse(rearCx * 1.0, topY + 30, halfW * 0.50, halfW * 0.34, -0.18, -Math.PI * 0.52, -Math.PI * 0.40);
     ctx.stroke();
 
     // Perspective-foreshortened strand grooves converging at off-center crown whorl (rearCx)
@@ -144,19 +148,19 @@ export function drawHairSheenAndStrands(
       const tipX = rearCx + midSpan * 0.86 - sway * 0.35;
       const midY = topY + (endY - topY) * (0.48 + (i % 3) * 0.04);
 
-      ctx.strokeStyle = 'rgba(38, 20, 12, 0.22)';
-      ctx.lineWidth = 1.0 + (i % 2) * 0.55;
+      ctx.strokeStyle = 'rgba(34, 18, 10, 0.15)';
+      ctx.lineWidth = 0.9 + (i % 2) * 0.45;
       ctx.beginPath();
       ctx.moveTo(startX, topY + 7);
       ctx.quadraticCurveTo(midX, midY, tipX, endY - 1);
       ctx.stroke();
 
-      ctx.strokeStyle = shadeHex(hairHex, 30);
-      ctx.globalAlpha = f > 0.2 ? 0.13 : 0.22;
-      ctx.lineWidth = 0.95;
+      ctx.strokeStyle = shadeHex(hairHex, 20);
+      ctx.globalAlpha = f > 0.2 ? 0.08 : 0.13;
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
-      ctx.moveTo(startX + 1.7, topY + 10);
-      ctx.quadraticCurveTo(midX + 1.8, midY, tipX + 1.4, endY - 7);
+      ctx.moveTo(startX + 1.6, topY + 10);
+      ctx.quadraticCurveTo(midX + 1.7, midY, tipX + 1.3, endY - 7);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -219,23 +223,17 @@ export function drawFrontHairDetail(
   ctx.fillStyle = crownGlow;
   ctx.fillRect(-domeW - 6, topY - 4, (domeW + 6) * 2, edgeY - topY + 26);
 
-  // Broken curved crown sheen ribbon (soft storybook hair luster)
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.32)';
-  ctx.lineWidth = 3.0;
-  ctx.beginPath();
-  ctx.arc(partX * 0.25, topY + 22, domeW * 0.60, -Math.PI * 0.77, -Math.PI * 0.53);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255, 248, 236, 0.26)';
+  // Soft matte brushed crown sheen wisps (no hard plastic helmet glare pills)
+  ctx.strokeStyle = 'rgba(255, 246, 232, 0.14)';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.arc(partX * 0.25, topY + 22, domeW * 0.60, -Math.PI * 0.44, -Math.PI * 0.24);
+  ctx.arc(partX * 0.25, topY + 22, domeW * 0.58, -Math.PI * 0.76, -Math.PI * 0.56);
   ctx.stroke();
-
-  // Crisp micro sparkle highlight pill
-  ctx.fillStyle = 'rgba(255, 252, 244, 0.48)';
+  ctx.strokeStyle = 'rgba(255, 246, 232, 0.10)';
+  ctx.lineWidth = 1.7;
   ctx.beginPath();
-  ctx.ellipse(partX * 0.25 - domeW * 0.30, topY + 10.5, 2.3, 1.0, -0.22, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.arc(partX * 0.25, topY + 22, domeW * 0.58, -Math.PI * 0.42, -Math.PI * 0.27);
+  ctx.stroke();
 
   // Organic curved lock creases radiating from parting toward bang tips
   for (let i = 0; i < lockFracs.length; i++) {

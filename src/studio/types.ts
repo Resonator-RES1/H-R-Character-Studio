@@ -47,8 +47,12 @@ export type CapsuleNodeId =
   | 'root'
   | 'farFoot'
   | 'nearFoot'
+  | 'farHip'
+  | 'nearHip'
+  | 'pelvisCenter'
   | 'bodyCom'
   | 'chestCrossbar'
+  | 'neckJoint'
   | 'farElbow'
   | 'nearElbow'
   | 'farHand'
@@ -743,7 +747,34 @@ export type ExpressionPresetId =
   | 'starstruck_awe'
   | 'worried_nervous'
   | 'blissful_sip'
-  | 'mischievous_cat';
+  | 'mischievous_cat'
+  // Expanded curated moods
+  | 'heart_flutter'
+  | 'giggle_fit'
+  | 'cozy_yawn'
+  | 'bashful_peek'
+  | 'eureka_spark'
+  | 'whistle_stroll'
+  | 'sly_schemer'
+  | 'shocked_freeze'
+  | 'overwhelmed_swirl'
+  | 'dramatic_gloom'
+  | 'fierce_bake'
+  | 'pleading_eyes';
+
+export type BodyExpressionPresetId =
+  | 'relaxed_neutral'
+  | 'cheerful_bounce'
+  | 'proud_akimbo'
+  | 'shy_hunch'
+  | 'startled_recoil'
+  | 'curious_lean'
+  | 'cozy_slouch'
+  | 'grumpy_stomp'
+  | 'dramatic_swoop'
+  | 'sleepy_droop'
+  | 'focused_brace'
+  | 'celebrate_cheer';
 
 export type InferenceSmoothingMode = 'instant' | 'responsive' | 'natural' | 'cinematic';
 
@@ -753,7 +784,11 @@ export type ExpressionEyeShape =
   | 'soft_droop'
   | 'sparkle'
   | 'wide'
-  | 'dizzy';
+  | 'dizzy'
+  | 'heart'
+  | 'tight_squeeze'
+  | 'side_glint'
+  | 'teary_gloss';
 
 export type ExpressionMouthShape =
   | 'curve'
@@ -761,7 +796,11 @@ export type ExpressionMouthShape =
   | 'wavy'
   | 'o_sip'
   | 'tongue'
-  | 'flat';
+  | 'flat'
+  | 'beaming_d'
+  | 'gritted'
+  | 'whistle'
+  | 'yawn';
 
 export type ExpressionTellId =
   | 'none'
@@ -773,11 +812,17 @@ export type ExpressionTellId =
   | 'heart_pop'
   | 'anger_vein'
   | 'sleep_zzz'
-  | 'music_note';
+  | 'music_note'
+  | 'lightbulb'
+  | 'exclamation'
+  | 'flower_bloom'
+  | 'gloom_lines';
 
 export interface ExpressionConfig {
   /** Active preset id (or 'custom' once sculpted) */
   presetId: ExpressionPresetId | 'custom';
+  /** Active body-expression posture preset id (or 'custom' once sculpted) */
+  bodyPresetId?: BodyExpressionPresetId | 'custom';
   /** Master acting multiplier (0.0 = calm subtle, 1.0 = full expression, 1.35 = theatrical) */
   intensity: number;
   /** Toggle parametric live face renderer on top of capsule (false falls back to static wardrobe faceStyle) */
@@ -814,6 +859,14 @@ export interface ExpressionConfig {
   armCurveNear: number; // -1 .. +1 plush elbow curvature
   armCurveFar: number; // -1 .. +1 plush elbow curvature
   headBob: number; // -1 (tucked into shoulders) .. +1 (craned up curiously)
+  /** Expressive side-to-side body lean / tilt (-1 .. +1) */
+  bodyTilt?: number;
+  /** Expressive front/near shoulder arm lift (-1 tucked low .. +1 raised cheerfully/startled) */
+  armRaiseNear?: number;
+  /** Expressive back/far shoulder arm lift (-1 tucked low .. +1 raised cheerfully/startled) */
+  armRaiseFar?: number;
+  /** Expressive posture squash/stretch (-1 hunkered squash .. +1 tall perked stretch) */
+  postureSquash?: number;
   // Micro-tells & autonomous organic life
   tellId: ExpressionTellId;
   shiverIntensity: number; // 0 .. 1 nervous/excited micro-tremor
@@ -854,6 +907,10 @@ export interface EvaluatedExpressionFrame {
   armCurveNear: number;
   armCurveFar: number;
   headBob: number;
+  bodyTilt: number;
+  armRaiseNear: number;
+  armRaiseFar: number;
+  postureSquash: number;
   breathSwell: number;
   shiverX: number;
   shiverY: number;

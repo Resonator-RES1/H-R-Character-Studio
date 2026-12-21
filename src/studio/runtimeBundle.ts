@@ -6,12 +6,16 @@
  */
 
 import animationSystemRaw from './animationSystem.ts?raw';
+import bodyAdaptationRaw from './bodyAdaptation.ts?raw';
+import bodyExpressionCatalogRaw from './bodyExpressionCatalog.ts?raw';
 import capsuleEngineRaw from './capsuleEngine.ts?raw';
 import capsuleRendererRaw from './capsuleRenderer.ts?raw';
 import constantsRaw from './constants.ts?raw';
 import expressionEngineRaw from './expressionEngine.ts?raw';
 import expressionInferenceRaw from './expressionInference.ts?raw';
+import expressionPresetsCatalogRaw from './expressionPresetsCatalog.ts?raw';
 import expressionRendererRaw from './expressionRenderer.ts?raw';
+import hairFlowRendererRaw from './hairFlowRenderer.ts?raw';
 import hairLayerRendererRaw from './hairLayerRenderer.ts?raw';
 import typesRaw from './types.ts?raw';
 import wardrobeAllAgesRendererRaw from './wardrobeAllAgesRenderer.ts?raw';
@@ -35,11 +39,15 @@ export { buildMainGameIntegrationPrompt, buildPuppetSystemUpdatePrompt, ENGINE_V
 const LIVE_SOURCES = {
   typesTs: typesRaw,
   constantsTs: constantsRaw,
+  bodyAdaptationTs: bodyAdaptationRaw,
+  bodyExpressionCatalogTs: bodyExpressionCatalogRaw,
+  expressionPresetsCatalogTs: expressionPresetsCatalogRaw,
   expressionEngineTs: expressionEngineRaw,
   expressionInferenceTs: expressionInferenceRaw,
   expressionRendererTs: expressionRendererRaw,
   capsuleEngineTs: capsuleEngineRaw,
   capsuleRendererTs: capsuleRendererRaw,
+  hairFlowRendererTs: hairFlowRendererRaw,
   hairLayerRendererTs: hairLayerRendererRaw,
   wardrobeExtendedRendererTs: wardrobeExtendedRendererRaw,
   wardrobeAtelierRendererTs: wardrobeAtelierRendererRaw,

@@ -1,6 +1,8 @@
+import { computeBodyAdaptationFrame } from './bodyAdaptation';
 import { buildCapsuleSvgPath, clamp, computeBentArmGeometry, computeCapsuleMetrics } from './capsuleEngine';
 import { DIRECTION_META } from './constants';
 import { getCapsuleHalfWidthAtY, shadeHex } from './capsuleRenderer';
+import { buildLongCurtainSvg } from './hairFlowRenderer';
 import type {
   CapsuleEvaluatedFrame,
   CapsuleLayerId,
@@ -265,10 +267,17 @@ function renderPuppetSvgLayers(
 ): string {
   const { wardrobe, proportions, finish, physics } = preset;
   const m = computeCapsuleMetrics(proportions);
+  const bodyAdapt = computeBodyAdaptationFrame(
+    m,
+    proportions,
+    frame.spineBend,
+    frame.chestPuff,
+    frame.expression.headBob
+  );
   const isFront = frame.orientation === 'FRONT_34';
   const isGrey = finish === 'GREYSCALE_STUDY';
   const ink = isGrey ? '#2A3136' : wardrobe.inkHex;
-  const sw = wardrobe.inkWidth;
+  const sw = bodyAdapt.outlineWidth(wardrobe.inkWidth, 'outer');
 
   const wool = isGrey ? '#D6DADE' : wardrobe.woolBaseHex;
   const feet = isGrey ? '#BFC5CB' : wardrobe.feetTintHex;
@@ -314,8 +323,46 @@ function renderPuppetSvgLayers(
   };
 
   const hasGarment = wardrobe.garmentStyle !== 'none';
-  const armFill = hasGarment ? garment : wool;
-  const armSvg = (x: number, y: number, rotRad: number, isFar: boolean, bendRad = 0) => {
+  const isSeamlessUnclad =
+    !hasGarment &&
+    outerwearStyle === 'none' &&
+    wardrobe.apronStyle === 'none' &&
+    (!wardrobe.footwearStyle || wardrobe.footwearStyle === 'none') &&
+    legwearStyle === 'none';
+  const sleevedOuterwear =
+    outerwearStyle === 'open_cardigan' ||
+    outerwearStyle === 'haori_open' ||
+    outerwearStyle === 'trench_lapel' ||
+    outerwearStyle === 'varsity_shrug';
+  const armFill = sleevedOuterwear ? outerwear : hasGarment ? garment : wool;
+  const armPathOnly = (bendRad = 0) => {
+    const g = computeBentArmGeometry(m.upperArmLength, m.forearmLength, bendRad);
+    const { topR, elbowR, tipR } = g;
+    let d = `M ${f(-topR)} 0 `;
+    if (g.bendRad <= -0.005) {
+      d += `L ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
+      d += `L ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} L ${f(topR)} 0 `;
+    } else if (g.bendRad >= 0.005) {
+      d += `L ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
+      d += `L ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
+    } else {
+      d += `L ${f(-elbowR)} ${f(g.elbowY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
+      d += `L ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
+    }
+    return `${d}A ${f(topR)} ${f(topR)} 0 0 0 ${f(-topR)} 0 Z`;
+  };
+  const armSvg = (
+    x: number,
+    y: number,
+    rotRad: number,
+    isFar: boolean,
+    bendRad = 0,
+    noStroke = false,
+    seamlessShoulder = false
+  ) => {
     const deg = (rotRad * 180) / Math.PI;
     const fill = isFar ? shadeHex(armFill, -16) : armFill;
     const handFill = isFar ? shadeHex(wool, -18) : wool;
@@ -339,6 +386,34 @@ function renderPuppetSvgLayers(
     }
     armPathD += `A ${f(topR)} ${f(topR)} 0 0 0 ${f(-topR)} 0 Z`;
 
+    let innerSeamSvg = '';
+    if (!noStroke && seamlessShoulder && !isFar) {
+      const creaseTopY = Math.min(8.2, Math.max(4.8, g.elbowY * 0.44));
+      let seamD = '';
+      if (isFront) {
+        seamD = `M ${f(g.wristLeftX)} ${f(g.wristLeftY)} A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
+        if (g.bendRad <= -0.005) {
+          seamD += `L ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} `;
+        } else if (g.bendRad >= 0.005) {
+          seamD += `L ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} `;
+        } else {
+          seamD += `L ${f(elbowR)} ${f(g.elbowY)} `;
+        }
+        seamD += `L ${f(topR)} ${f(creaseTopY)}`;
+      } else {
+        seamD = `M ${f(-topR)} ${f(creaseTopY)} `;
+        if (g.bendRad <= -0.005) {
+          seamD += `L ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} `;
+        } else if (g.bendRad >= 0.005) {
+          seamD += `L ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} `;
+        } else {
+          seamD += `L ${f(-elbowR)} ${f(g.elbowY)} `;
+        }
+        seamD += `L ${f(g.wristLeftX)} ${f(g.wristLeftY)} A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)}`;
+      }
+      innerSeamSvg = `<path d="${seamD}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.35, sw * 0.92))}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+
     const cuffY = -tipR * 0.9;
     const cuffInner = hasGarment
       ? `<g transform="translate(${f(g.tipCx)} ${f(g.tipCy)}) rotate(${f(wristBendDeg)})">` +
@@ -355,11 +430,16 @@ function renderPuppetSvgLayers(
       wristwearStyle !== 'none'
         ? `<g data-wristwear="${wristwearStyle}" transform="translate(${f(g.tipCx)} ${f(g.tipCy)}) rotate(${f(wristBendDeg)})"><rect x="${f(-tipR - 1.6)}" y="-6.2" width="${f((tipR + 1.6) * 2)}" height="4.4" rx="2.0" fill="${wristwear}" stroke="${ink}" stroke-width="${f(Math.max(1.0, sw * 0.62))}"/></g>`
         : '';
+    const strokeMarkup = noStroke
+      ? ''
+      : seamlessShoulder && !isFar
+        ? innerSeamSvg
+        : `<path d="${armPathD}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>`;
     return `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(deg)})">
       <defs><clipPath id="${armClipId}"><path d="${armPathD}"/></clipPath></defs>
       <path d="${armPathD}" fill="${fill}"/>
       <g clip-path="url(#${armClipId})">${cuffInner}</g>
-      <path d="${armPathD}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>
+      ${strokeMarkup}
       ${creaseSvg}
       ${wristSvg}
     </g>`;
@@ -374,13 +454,40 @@ function renderPuppetSvgLayers(
           `<ellipse cx="0" cy="2" rx="${f(36 * proportions.capsuleWidth * s)}" ry="${f(10.5 * s)}" fill="#0C1214" opacity="0.34"/>`
         )
       );
+      if (isSeamlessUnclad && visible('L02') && visible('L05')) {
+        const ff = frame.nodes.farFoot;
+        const nf = frame.nodes.nearFoot;
+        const com = frame.nodes.bodyCom;
+        const comDeg = (com.rotation * 180) / Math.PI;
+        const legTopY = -22.0;
+        const heelX = isFront ? -7.8 : -8.6;
+        const toeX = isFront ? 9.4 : 8.6;
+        const footD = `M ${f(heelX)} ${f(legTopY)} C ${f(heelX - 1.0)} ${f(legTopY + 8)} ${f(heelX - 0.8)} -1.5 ${f(heelX + 0.4)} 1.8 Q ${f(heelX + 2.2)} 4.4 ${f(heelX + 6.0)} 4.2 L ${f(toeX - 3.2)} 4.2 Q ${f(toeX + 1.4)} 4.4 ${f(toeX + 0.4)} -1.6 C ${f(toeX - 0.5)} -8.2 ${f(toeX - 1.2)} ${f(legTopY + 5.5)} ${f(toeX - 2.0)} ${f(legTopY)} Z`;
+        const farArm = frame.layers.L04;
+        const farArmDeg = (farArm.rotation * 180) / Math.PI;
+        const nearArm = frame.layers.L11;
+        const nearArmDeg = (nearArm.rotation * 180) / Math.PI;
+        out.push(
+          `<g data-layer="silhouette-ink" fill="none" stroke="${ink}" stroke-width="${f(sw * 2)}" stroke-linejoin="round" stroke-linecap="round">` +
+            `<g transform="translate(${f(ff.x)} ${f(ff.y)}) rotate(${f((ff.rotation * 180) / Math.PI)}) scale(${f(ff.scaleX)} ${f(ff.scaleY)})"><path d="${footD}"/></g>` +
+            `<g transform="translate(${f(nf.x)} ${f(nf.y)}) rotate(${f((nf.rotation * 180) / Math.PI)}) scale(${f(nf.scaleX)} ${f(nf.scaleY)})"><path d="${footD}"/></g>` +
+            (visible('L04')
+              ? `<g transform="translate(${f(farArm.x)} ${f(farArm.y)}) rotate(${f(farArmDeg)})"><path d="${armPathOnly(frame.farElbowBendRad)}"/></g>`
+              : '') +
+            (visible('L11')
+              ? `<g transform="translate(${f(nearArm.x)} ${f(nearArm.y)}) rotate(${f(nearArmDeg)})"><path d="${armPathOnly(frame.nearElbowBendRad)}"/></g>`
+              : '') +
+            `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})"><path d="${capsulePath}"/></g>` +
+            `</g>`
+        );
+      }
     } else if (id === 'L02') {
       const ff = frame.nodes.farFoot;
       const nf = frame.nodes.nearFoot;
-      const legTopY = -18.5;
-      const heelX = isFront ? -8.6 : -9.2;
-      const toeX = isFront ? 10.4 : 9.8;
-      const footD = `M ${f(heelX)} ${f(legTopY)} C ${f(heelX - 1.0)} ${f(legTopY + 8)} ${f(heelX - 0.8)} -1.5 ${f(heelX + 0.4)} 1.8 Q ${f(heelX + 2.2)} 4.6 ${f(heelX + 6.0)} 4.5 L ${f(toeX - 3.2)} 4.5 Q ${f(toeX + 1.4)} 4.6 ${f(toeX + 0.4)} -1.6 C ${f(toeX - 0.5)} -8.2 ${f(toeX - 1.2)} ${f(legTopY + 5.5)} ${f(toeX - 2.0)} ${f(legTopY)} Z`;
+      const legTopY = -22.0;
+      const heelX = isFront ? -7.8 : -8.6;
+      const toeX = isFront ? 9.4 : 8.6;
+      const footD = `M ${f(heelX)} ${f(legTopY)} C ${f(heelX - 1.0)} ${f(legTopY + 8)} ${f(heelX - 0.8)} -1.5 ${f(heelX + 0.4)} 1.8 Q ${f(heelX + 2.2)} 4.4 ${f(heelX + 6.0)} 4.2 L ${f(toeX - 3.2)} 4.2 Q ${f(toeX + 1.4)} 4.4 ${f(toeX + 0.4)} -1.6 C ${f(toeX - 0.5)} -8.2 ${f(toeX - 1.2)} ${f(legTopY + 5.5)} ${f(toeX - 2.0)} ${f(legTopY)} Z`;
       const footShadow = (node: typeof ff, bobY: number, isFar: boolean) => {
         if (bobY <= 0.6) return '';
         const liftNorm = Math.min(1, Math.max(0, bobY / 12));
@@ -391,7 +498,7 @@ function renderPuppetSvgLayers(
           ? `<g data-legwear="${legwearStyle}"><rect x="${f(heelX + 0.5)}" y="${f(legTopY + 1)}" width="${f(toeX - heelX - 2.6)}" height="12.5" rx="3.2" fill="${color}" stroke="${ink}" stroke-width="${f(Math.max(1.0, sw * 0.62))}"/></g>`
           : '';
       const footG = (node: typeof ff, color: string, sockColor: string) =>
-        `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${footD}" fill="${color}" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>${legwearSvg(sockColor)}</g>`;
+        `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${footD}" fill="${color}"${isSeamlessUnclad ? '' : ` stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"`}/>${legwearSvg(sockColor)}</g>`;
       out.push(
         wrap(
           'L02',
@@ -403,13 +510,14 @@ function renderPuppetSvgLayers(
       );
     } else if (id === 'L03' && (wardrobe.hairBackStyle !== 'none' || (!isFront && hairSideStyle !== 'none'))) {
       const com = frame.nodes.bodyCom;
-      const deg = ((frame.waddleRollRad + frame.hairLagRad * 0.55) * 180) / Math.PI;
       const hasHat = wardrobe.hatStyle !== 'none';
+      const style = wardrobe.hairBackStyle;
+      const isFlowingLong = style === 'long_curtain';
+      const deg = ((frame.waddleRollRad + (isFlowingLong ? 0 : frame.hairLagRad * 0.55)) * 180) / Math.PI;
       const topY = m.crownLocalY - (hasHat ? 0.5 : 3.8);
       const cheekW = m.cheekHalfW + (hasHat ? 1.8 : 3.6);
       const neckW = m.neckHalfW + (hasHat ? 2.4 : 4.0);
       const baseW = m.baseHalfW + (hasHat ? 1.2 : 2.6);
-      const style = wardrobe.hairBackStyle;
       const rearCx = -11.0;
       const lScale = isFront ? 1.0 : 1.07;
       const rScale = isFront ? 1.0 : 0.88;
@@ -417,12 +525,24 @@ function renderPuppetSvgLayers(
       const hemCx = isFront ? 0 : rearCx;
       let pathD = '';
       let bunsSvg = '';
+      let flowingLongSvg = '';
       if (style === 'soft_bob') {
         const hemY = m.neckLocalY + 13;
         pathD = `M ${f(domePeakX)} ${f(topY)} C ${f(domePeakX + cheekW * 0.68 * rScale)} ${f(topY - 1.2)} ${f(cheekW * 1.07 * rScale)} ${f(topY + 18)} ${f(cheekW * 1.04 * rScale)} ${f(m.faceLocalY + 11)} C ${f(cheekW * 1.03 * rScale)} ${f(hemY - 2)} ${f(neckW * 1.12 * rScale)} ${f(hemY + 6)} ${f(hemCx + neckW * 0.72 * rScale)} ${f(hemY + 9)} Q ${f(hemCx + neckW * 0.34 * rScale)} ${f(hemY + 13)} ${f(hemCx)} ${f(hemY + 11)} Q ${f(hemCx - neckW * 0.34 * lScale)} ${f(hemY + 13)} ${f(-neckW * 0.72 * lScale)} ${f(hemY + 9)} C ${f(-neckW * 1.12 * lScale)} ${f(hemY + 6)} ${f(-cheekW * 1.03 * lScale)} ${f(hemY - 2)} ${f(-cheekW * 1.04 * lScale)} ${f(m.faceLocalY + 11)} C ${f(-cheekW * 1.07 * lScale)} ${f(topY + 18)} ${f(domePeakX - cheekW * 0.68 * lScale)} ${f(topY - 1.2)} ${f(domePeakX)} ${f(topY)} Z`;
       } else if (style === 'long_curtain') {
-        const hemY = m.bottomLocalY - 11;
-        pathD = `M ${f(domePeakX)} ${f(topY)} C ${f(domePeakX + cheekW * 0.72 * rScale)} ${f(topY - 1)} ${f(cheekW * 1.04 * rScale)} ${f(topY + 22)} ${f(neckW * 1.1 * rScale)} ${f(m.neckLocalY + 2)} C ${f(baseW * 1.05 * rScale)} ${f(m.chestLocalY + 18)} ${f(baseW * 1.06 * rScale)} ${f(hemY - 12)} ${f(baseW * 0.92 * rScale)} ${f(hemY + 1)} Q ${f(hemCx + baseW * 0.74 * rScale)} ${f(hemY + 10)} ${f(hemCx + baseW * 0.54 * rScale)} ${f(hemY + 2)} Q ${f(hemCx + baseW * 0.34 * rScale)} ${f(hemY + 13)} ${f(hemCx + baseW * 0.14 * rScale)} ${f(hemY + 5)} Q ${f(hemCx)} ${f(hemY + 14)} ${f(hemCx - baseW * 0.14 * lScale)} ${f(hemY + 5)} Q ${f(hemCx - baseW * 0.34 * lScale)} ${f(hemY + 13)} ${f(hemCx - baseW * 0.54 * lScale)} ${f(hemY + 2)} Q ${f(-baseW * 0.74 * lScale)} ${f(hemY + 10)} ${f(-baseW * 0.92 * lScale)} ${f(hemY + 1)} C ${f(-baseW * 1.06 * lScale)} ${f(hemY - 12)} ${f(-baseW * 1.05 * lScale)} ${f(m.chestLocalY + 18)} ${f(-neckW * 1.1 * lScale)} ${f(m.neckLocalY + 2)} C ${f(-cheekW * 1.04 * lScale)} ${f(topY + 22)} ${f(domePeakX - cheekW * 0.72 * lScale)} ${f(topY - 1)} ${f(domePeakX)} ${f(topY)} Z`;
+        flowingLongSvg = buildLongCurtainSvg({
+          m,
+          hairHex: hair,
+          inkHex: ink,
+          inkW: sw,
+          isFront,
+          hasHat,
+          hairLagRad: frame.hairLagRad,
+          waddleRollRad: frame.waddleRollRad,
+          phase: frame.phase,
+          finish: preset.finish,
+          shadeHex,
+        });
       } else if (style === 'low_buns') {
         const hemY = m.neckLocalY + 5;
         bunsSvg = [-1, 1]
@@ -443,9 +563,11 @@ function renderPuppetSvgLayers(
         const hemY = m.neckLocalY + 9;
         pathD = `M ${f(domePeakX)} ${f(topY)} C ${f(domePeakX + cheekW * 0.65 * rScale)} ${f(topY - 3)} ${f(cheekW * 1.08 * rScale)} ${f(topY + 10)} ${f(cheekW * 1.06 * rScale)} ${f(m.faceLocalY - 3)} Q ${f(cheekW * 1.18 * rScale)} ${f(m.faceLocalY + 10)} ${f(cheekW * rScale)} ${f(m.faceLocalY + 17)} Q ${f(neckW * 1.14 * rScale)} ${f(hemY + 4)} ${f(hemCx + neckW * 0.68 * rScale)} ${f(hemY + 8)} Q ${f(hemCx + neckW * 0.3 * rScale)} ${f(hemY + 14)} ${f(hemCx)} ${f(hemY + 9)} Q ${f(hemCx - neckW * 0.3 * lScale)} ${f(hemY + 14)} ${f(-neckW * 0.68 * lScale)} ${f(hemY + 8)} Q ${f(-neckW * 1.14 * lScale)} ${f(hemY + 4)} ${f(-cheekW * lScale)} ${f(m.faceLocalY + 17)} Q ${f(-cheekW * 1.18 * lScale)} ${f(m.faceLocalY + 10)} ${f(-cheekW * 1.06 * lScale)} ${f(m.faceLocalY - 3)} C ${f(-cheekW * 1.08 * lScale)} ${f(topY + 10)} ${f(domePeakX - cheekW * 0.65 * lScale)} ${f(topY - 3)} ${f(domePeakX)} ${f(topY)} Z`;
       }
-      const backHairPath = pathD
-        ? `<path d="${pathD}" fill="${hair}" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>`
-        : '';
+      const backHairPath = flowingLongSvg
+        ? flowingLongSvg
+        : pathD
+          ? `<path d="${pathD}" fill="${hair}" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>`
+          : '';
       const rearSidePeek = !isFront
         ? buildHairSideLocksSvg(
             hairSideStyle,
@@ -463,12 +585,12 @@ function renderPuppetSvgLayers(
       out.push(
         wrap(
           'L03',
-          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(frame.squashX)} ${f(frame.squashY)})">${rearSidePeek}${bunsSvg}${backHairPath}</g>`
+          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(frame.squashX)} ${f(frame.squashY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${rearSidePeek}${bunsSvg}${backHairPath}</g>`
         )
       );
     } else if (id === 'L04') {
       const l = frame.layers.L04;
-      out.push(wrap('L04', armSvg(l.x, l.y, l.rotation, true, frame.farElbowBendRad)));
+      out.push(wrap('L04', armSvg(l.x, l.y, l.rotation, true, frame.farElbowBendRad, isSeamlessUnclad)));
     } else if (id === 'L05') {
       const com = frame.nodes.bodyCom;
       const deg = (com.rotation * 180) / Math.PI;
@@ -479,10 +601,10 @@ function renderPuppetSvgLayers(
           `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">
             <path d="${capsulePath}" fill="${wool}"/>
             <g clip-path="url(#${clipId})">
-              <ellipse cx="0" cy="${f(neckY + 2)}" rx="${f(m.neckHalfW * 0.88)}" ry="4.4" fill="${shadeHex(wool, -18)}" opacity="0.12"/>
-              <ellipse cx="0" cy="${f(m.bottomLocalY + 5)}" rx="${f(m.baseHalfW * 0.92)}" ry="14" fill="${shadeHex(wool, -20)}" opacity="0.13"/>
+              <ellipse cx="0" cy="${f(neckY + 2)}" rx="${f(m.neckHalfW * 0.88)}" ry="4.4" fill="${shadeHex(wool, -18)}" opacity="${isSeamlessUnclad ? '0.04' : '0.12'}"/>
+              <ellipse cx="0" cy="${f(m.bottomLocalY + 5)}" rx="${f(m.baseHalfW * 0.92)}" ry="14" fill="${shadeHex(wool, -20)}" opacity="0.11"/>
             </g>
-            <path d="${capsulePath}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>
+            ${isSeamlessUnclad ? '' : `<path d="${capsulePath}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>`}
           </g>`
         )
       );
@@ -497,9 +619,16 @@ function renderPuppetSvgLayers(
       const hemY = m.bottomLocalY + 5;
       const rollW = collarHW + 2.8;
       const rollDrop = isFront ? 10 : -3.5;
+      const cardiganOpenHW = clamp(collarHW * 0.42, 12.0, 16.0);
+      const cardiganTeeFill = finish === 'GREYSCALE_STUDY' ? '#C4CBD2' : '#D9CABA';
+      const cardiganScoopY = collarY - 1.5;
       const innerGarment = hasGarment
         ? `<path d="M ${f(-m.baseHalfW - 8)} ${f(collarY)} Q ${f(cx)} ${f(collarY + collarDrop)} ${f(m.baseHalfW + 8)} ${f(collarY)} L ${f(m.baseHalfW + 8)} ${f(hemY)} L ${f(-m.baseHalfW - 8)} ${f(hemY)} Z" fill="${garment}"/>` +
-          `<path d="M ${f(-collarHW - 2)} ${f(collarY)} Q ${f(cx)} ${f(collarY + collarDrop)} ${f(collarHW + 2)} ${f(collarY)}" fill="none" stroke="${ink}" stroke-width="${f(sw * 0.9)}"/>`
+          (style === 'cardigan' && isFront
+            ? `<path d="M ${f(cx - cardiganOpenHW - 2.0)} ${f(cardiganScoopY - 1)} Q ${f(cx)} ${f(cardiganScoopY + 12.5)} ${f(cx + cardiganOpenHW + 2.0)} ${f(cardiganScoopY - 1)} Q ${f(cx + cardiganOpenHW * 0.80 + 2.2)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)} L ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} Q ${f(cx - cardiganOpenHW * 0.80 - 2.2)} ${f(m.chestLocalY + 26)} ${f(cx - cardiganOpenHW - 2.0)} ${f(cardiganScoopY - 1)} Z" fill="${cardiganTeeFill}"/>` +
+              `<path d="M ${f(cx - cardiganOpenHW - 1.2)} ${f(cardiganScoopY + 0.5)} Q ${f(cx)} ${f(cardiganScoopY + 13.5)} ${f(cx + cardiganOpenHW + 1.2)} ${f(cardiganScoopY + 0.5)}" fill="none" stroke="${shadeHex(cardiganTeeFill, -32)}" stroke-width="${f(Math.max(1.25, sw * 0.6))}"/>` +
+              `<path d="M ${f(cx - cardiganOpenHW - 1.8)} ${f(cardiganScoopY + 0.5)} Q ${f(cx - cardiganOpenHW * 0.80 - 1.6)} ${f(m.chestLocalY + 26)} ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} M ${f(cx + cardiganOpenHW + 1.8)} ${f(cardiganScoopY + 0.5)} Q ${f(cx + cardiganOpenHW * 0.80 + 1.6)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.2, sw * 0.66))}"/>`
+            : `<path d="M ${f(-collarHW - 1)} ${f(collarY + 0.5)} Q ${f(cx)} ${f(collarY + collarDrop * 0.68)} ${f(collarHW + 1)} ${f(collarY + 0.5)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.25, sw * 0.62))}"/>`)
         : '';
       const collarDetail =
         hasGarment && style === 'turtleneck'
@@ -659,7 +788,11 @@ function renderPuppetSvgLayers(
     ) {
       const l = frame.layers.L08;
       const deg = (l.rotation * 180) / Math.PI;
-      const eyeSpread = 12.2;
+      const eyeSpread = clamp(
+        bodyAdapt.eyeSpread / Math.max(0.75, proportions.headScale),
+        10.2,
+        15.2
+      );
       const leftEyeX = -eyeSpread * 0.94;
       const rightEyeX = eyeSpread * 0.92;
       const expr = frame.expression;
@@ -699,13 +832,23 @@ function renderPuppetSvgLayers(
           );
         }
 
-        // Parametric Eyes (L & R)
-        const drawEyeSvg = (ex: number, open: number) => {
+        // Parametric Eyes (10 shapes)
+        const drawEyeSvg = (ex: number, open: number, sideSign: -1 | 1) => {
           const ey = -0.6;
           const gx = expr.gazeX * 2.15;
           const gy = expr.gazeY * 1.55;
           if (expr.eyeShape === 'happy_arc') {
             return `<path d="M ${f(ex - 4.6)} ${f(ey + 1.4)} Q ${f(ex)} ${f(ey - 4.5)} ${f(ex + 4.6)} ${f(ey + 1.4)}" fill="none" stroke="${ink}" stroke-width="2.35" stroke-linecap="round"/>`;
+          }
+          if (expr.eyeShape === 'tight_squeeze') {
+            const dir = -sideSign;
+            return `<path d="M ${f(ex - dir * 3.2)} ${f(ey - 2.9)} Q ${f(ex + dir * 0.4)} ${f(ey - 1.2)} ${f(ex + dir * 2.8)} ${f(ey)} Q ${f(ex + dir * 0.4)} ${f(ey + 1.2)} ${f(ex - dir * 3.2)} ${f(ey + 2.9)}" fill="none" stroke="${ink}" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>`;
+          }
+          if (expr.eyeShape === 'heart') {
+            const hx = ex + gx * 0.55;
+            const hy = ey + gy * 0.55;
+            const sz = 4.4 * clamp(expr.pupilScale, 0.82, 1.22);
+            return `<path d="M ${f(hx)} ${f(hy + sz * 0.8)} C ${f(hx - sz * 1.15)} ${f(hy + sz * 0.14)} ${f(hx - sz * 1.15)} ${f(hy - sz * 0.85)} ${f(hx - sz * 0.5)} ${f(hy - sz * 0.85)} C ${f(hx - sz * 0.14)} ${f(hy - sz * 0.85)} ${f(hx)} ${f(hy - sz * 0.45)} ${f(hx)} ${f(hy - sz * 0.32)} C ${f(hx)} ${f(hy - sz * 0.45)} ${f(hx + sz * 0.14)} ${f(hy - sz * 0.85)} ${f(hx + sz * 0.5)} ${f(hy - sz * 0.85)} C ${f(hx + sz * 1.15)} ${f(hy - sz * 0.85)} ${f(hx + sz * 1.15)} ${f(hy + sz * 0.14)} ${f(hx)} ${f(hy + sz * 0.8)} Z" fill="${isGrey ? '#687178' : '#E25A68'}" stroke="${ink}" stroke-width="1.35"/><circle cx="${f(hx - sz * 0.34)}" cy="${f(hy - sz * 0.26)}" r="1.0" fill="#FFFDF8"/>`;
           }
           if (open <= 0.14) {
             return `<path d="M ${f(ex - 4.2)} ${f(ey + 0.5)} Q ${f(ex)} ${f(ey + 2.6)} ${f(ex + 4.2)} ${f(ey + 0.5)}" fill="none" stroke="${ink}" stroke-width="2.15" stroke-linecap="round"/>`;
@@ -719,51 +862,59 @@ function renderPuppetSvgLayers(
           }
           if (expr.eyeShape === 'wide') {
             const rx = 4.2 * Math.min(1.15, expr.pupilScale);
-            const ry = 4.9 * Math.min(1.22, open);
-            return `<ellipse cx="${f(ex)}" cy="${f(ey)}" rx="${f(rx)}" ry="${f(ry)}" fill="#FFFDF8" stroke="${ink}" stroke-width="1.65"/><circle cx="${f(ex + gx * 0.8)}" cy="${f(ey + gy * 0.8)}" r="${f(2.1 * expr.pupilScale)}" fill="${ink}"/><circle cx="${f(ex + gx * 0.8 - 0.9)}" cy="${f(ey + gy * 0.8 - 1.0)}" r="0.85" fill="#FFFDF8"/>`;
+            const ry = 4.8 * Math.min(1.22, open);
+            return `<ellipse cx="${f(ex)}" cy="${f(ey)}" rx="${f(rx)}" ry="${f(ry)}" fill="#FFFDF8" stroke="${ink}" stroke-width="1.75"/><circle cx="${f(ex + gx * 0.8)}" cy="${f(ey + gy * 0.8)}" r="${f(2.1 * expr.pupilScale)}" fill="${ink}"/><circle cx="${f(ex + gx * 0.8 - 0.85)}" cy="${f(ey + gy * 0.8 - 0.9)}" r="0.82" fill="#FFFDF8"/>`;
           }
-          const rx = 3.25 * Math.min(1.15, Math.max(0.75, expr.pupilScale));
+          const isTeary = expr.eyeShape === 'teary_gloss';
+          const isSideGlint = expr.eyeShape === 'side_glint';
+          const rx = (isTeary ? 3.8 : 3.25) * Math.min(1.15, Math.max(0.75, expr.pupilScale));
           const ry = Math.max(
             0.95,
-            4.15 * Math.min(1.25, open) * (expr.eyeShape === 'soft_droop' ? 0.78 : 1) * (1 - expr.eyeSquint * 0.35)
+            (isTeary ? 4.4 : isSideGlint ? 3.3 : 4.15) *
+              Math.min(1.25, open) *
+              (expr.eyeShape === 'soft_droop' ? 0.78 : 1) *
+              (1 - expr.eyeSquint * 0.35)
           );
-          const moisture = expr.eyeMoisture > 0.14
-            ? `<path d="M ${f(ex - rx * 0.85)} ${f(ey + ry * 0.72)} Q ${f(ex)} ${f(ey + ry * 1.15)} ${f(ex + rx * 0.85)} ${f(ey + ry * 0.72)}" fill="none" stroke="#E8F9FC" stroke-width="1.4" stroke-linecap="round" opacity="${f(Math.min(0.88, expr.eyeMoisture))}"/>`
-            : '';
-          const lidLine = open < 0.82 || expr.eyeShape === 'soft_droop'
-            ? `<line x1="${f(ex - rx - 1.2)}" y1="${f(ey - ry + 0.4)}" x2="${f(ex + rx + 1.2)}" y2="${f(ey - ry + 0.4)}" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>`
-            : '';
-          return `<ellipse cx="${f(ex + gx)}" cy="${f(ey + gy)}" rx="${f(rx)}" ry="${f(ry)}" fill="${ink}"/><circle cx="${f(ex + gx - 1.0)}" cy="${f(ey + gy - 1.2)}" r="${f(1.0 + expr.eyeMoisture * 0.35)}" fill="#FFFDF8" opacity="0.9"/>${moisture}${lidLine}`;
+          const effMoist = isTeary ? Math.max(0.75, expr.eyeMoisture) : expr.eyeMoisture;
+          const moisture =
+            effMoist > 0.14
+              ? `<path d="M ${f(ex - rx * 0.85)} ${f(ey + ry * 0.72)} Q ${f(ex)} ${f(ey + ry * 1.15)} ${f(ex + rx * 0.85)} ${f(ey + ry * 0.72)}" fill="none" stroke="#E8F9FC" stroke-width="1.4" stroke-linecap="round" opacity="${f(Math.min(0.88, effMoist))}"/>`
+              : '';
+          const lidLine =
+            open < 0.82 || expr.eyeShape === 'soft_droop' || isSideGlint
+              ? `<line x1="${f(ex - rx - 1.2)}" y1="${f(ey - ry + 0.4)}" x2="${f(ex + rx + 1.2)}" y2="${f(ey - ry + 0.4)}" stroke="${ink}" stroke-width="1.85" stroke-linecap="round"/>`
+              : '';
+          return `<ellipse cx="${f(ex + gx)}" cy="${f(ey + gy)}" rx="${f(rx)}" ry="${f(ry)}" fill="${ink}"/><circle cx="${f(ex + gx - 1.0)}" cy="${f(ey + gy - 1.2)}" r="${f(1.0 + effMoist * 0.35)}" fill="#FFFDF8" opacity="0.92"/>${moisture}${lidLine}`;
         };
         faceParts.push(
-          drawEyeSvg(leftEyeX, expr.eyeOpenLeft),
-          drawEyeSvg(rightEyeX, expr.eyeOpenRight)
+          drawEyeSvg(leftEyeX, expr.eyeOpenLeft, -1),
+          drawEyeSvg(rightEyeX, expr.eyeOpenRight, 1)
         );
 
-        // Independent Brows + Furrow Knit (preserving +1 = angry inner drop sign convention)
+        // Independent Brows + Furrow Knit (clamped safely below front bangs)
         const drawBrowSvg = (bx: number, side: -1 | 1, height: number, tilt: number) => {
-          const baseY = -8.6 - height * 3.8;
-          const innerX = bx - side * 4.0;
-          const outerX = bx + side * 4.4;
-          const innerY = baseY + tilt * 2.6;
-          const outerY = baseY - tilt * 2.2;
-          const midY = (innerY + outerY) * 0.5 - (1 - Math.abs(tilt) * 0.5) * 1.1;
-          return `<path d="M ${f(innerX)} ${f(innerY)} Q ${f(bx)} ${f(midY)} ${f(outerX)} ${f(outerY)}" fill="none" stroke="${ink}" stroke-width="2.1" stroke-linecap="round"/>`;
+          const baseY = Math.max(bodyAdapt.browSafeMinY, -7.2 - height * 3.1);
+          const innerX = bx - side * 3.8;
+          const outerX = bx + side * 4.2;
+          const innerY = baseY + tilt * 2.2;
+          const outerY = baseY - tilt * 1.6;
+          const midY = (innerY + outerY) * 0.5 - (1 - Math.abs(tilt) * 0.5) * 1.0;
+          return `<path d="M ${f(innerX)} ${f(innerY)} Q ${f(bx)} ${f(midY)} ${f(outerX)} ${f(outerY)}" fill="none" stroke="${ink}" stroke-width="2.0" stroke-linecap="round"/>`;
         };
         faceParts.push(
           drawBrowSvg(leftEyeX, -1, expr.browLeftHeight, expr.browLeftTilt),
           drawBrowSvg(rightEyeX, 1, expr.browRightHeight, expr.browRightTilt)
         );
-        if (expr.browFurrow > 0.16) {
-          const fOp = Math.min(0.72, expr.browFurrow * 0.72);
-          const fy = -7.6 - ((expr.browLeftHeight + expr.browRightHeight) * 0.5) * 2.4;
+        if (expr.browFurrow > 0.2) {
+          const fOp = Math.min(0.65, expr.browFurrow * 0.7);
+          const fy = Math.max(bodyAdapt.browSafeMinY + 1.4, -6.2 - ((expr.browLeftHeight + expr.browRightHeight) * 0.5) * 2.2);
           faceParts.push(
-            `<path d="M -1.8 ${f(fy - 1.8)} Q -1.2 ${f(fy + 0.3)} -1.9 ${f(fy + 2.2)}" fill="none" stroke="${ink}" stroke-width="1.25" stroke-linecap="round" opacity="${f(fOp)}"/>`,
-            `<path d="M 1.8 ${f(fy - 1.8)} Q 1.2 ${f(fy + 0.3)} 1.9 ${f(fy + 2.2)}" fill="none" stroke="${ink}" stroke-width="1.25" stroke-linecap="round" opacity="${f(fOp)}"/>`
+            `<path d="M -2.1 ${f(fy - 1.4)} Q -1.5 ${f(fy + 0.2)} -2.0 ${f(fy + 1.6)}" fill="none" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" opacity="${f(fOp)}"/>`,
+            `<path d="M 2.1 ${f(fy - 1.4)} Q 1.5 ${f(fy + 0.2)} 2.0 ${f(fy + 1.6)}" fill="none" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" opacity="${f(fOp)}"/>`
           );
         }
 
-        // Parametric Mouth (all 6 shapes + open/skew/pucker)
+        // Parametric Mouth (all 10 shapes + open/skew/pucker)
         const my = 6.2;
         const puckerScale = 1 - Math.max(0, Math.min(1, expr.mouthPucker)) * 0.42;
         const halfW = 5.4 * expr.mouthWidth * puckerScale;
@@ -773,6 +924,27 @@ function renderPuppetSvgLayers(
         if (expr.mouthShape === 'o_sip') {
           faceParts.push(
             `<ellipse cx="0.6" cy="${f(my + 0.6)}" rx="${f(Math.max(2.2, halfW * 0.56))}" ry="${f(Math.max(2.6, 3.0 + openH * 0.58))}" fill="#7A3634" stroke="${ink}" stroke-width="2.0"/>`
+          );
+        } else if (expr.mouthShape === 'whistle') {
+          faceParts.push(
+            `<ellipse cx="1.0" cy="${f(my + 0.4)}" rx="2.1" ry="2.2" fill="#7A3634" stroke="${ink}" stroke-width="1.9"/>`
+          );
+        } else if (expr.mouthShape === 'yawn') {
+          faceParts.push(
+            `<ellipse cx="0.6" cy="${f(my + 1.2)}" rx="${f(Math.max(2.8, halfW * 0.72))}" ry="${f(Math.max(3.8, 3.8 + openH * 0.68))}" fill="#7A3634" stroke="${ink}" stroke-width="2.0"/>`
+          );
+        } else if (expr.mouthShape === 'beaming_d') {
+          const dW = Math.max(4.6, halfW * 1.12);
+          const dH = Math.max(3.8, 3.6 + openH * 0.65);
+          faceParts.push(
+            `<path d="M ${f(-dW)} ${f(my - 1.2)} Q 0 ${f(my - 0.4)} ${f(dW)} ${f(my - 1.2)} C ${f(dW * 0.9)} ${f(my + dH)} ${f(-dW * 0.9)} ${f(my + dH)} ${f(-dW)} ${f(my - 1.2)} Z" fill="#7E3530" stroke="${ink}" stroke-width="2.0" stroke-linejoin="round"/>`
+          );
+        } else if (expr.mouthShape === 'gritted') {
+          const gW = Math.max(4.4, halfW * 1.05);
+          const gH = Math.max(2.6, 2.4 + openH * 0.35);
+          faceParts.push(
+            `<rect x="${f(-gW)}" y="${f(my - gH * 0.45)}" width="${f(gW * 2)}" height="${f(gH)}" rx="${f(gH * 0.42)}" fill="#FFFBF4" stroke="${ink}" stroke-width="1.85"/>` +
+              `<line x1="${f(-gW + 1.4)}" y1="${f(my + 0.1)}" x2="${f(gW - 1.4)}" y2="${f(my + 0.1)}" stroke="${ink}" stroke-width="1.05"/>`
           );
         } else if (expr.mouthShape === 'cat') {
           faceParts.push(
@@ -801,7 +973,7 @@ function renderPuppetSvgLayers(
           );
         }
 
-        // Diegetic Micro-Tell SVG badge
+        // Diegetic Micro-Tell SVG badge (all 14 tells)
         if (expr.tellId !== 'none') {
           let tellSvg = '';
           if (expr.tellId === 'heart_pop') {
@@ -812,6 +984,14 @@ function renderPuppetSvgLayers(
             tellSvg = `<path d="M 22 -14 C 25 -10 26.2 -7 22 -5.5 C 17.8 -7 19 -10 22 -14 Z" fill="#8FD6EA" stroke="${ink}" stroke-width="1.35"/>`;
           } else if (expr.tellId === 'question_mark') {
             tellSvg = `<text x="23" y="-6" fill="#E9B85B" stroke="${ink}" stroke-width="0.7" font-family="sans-serif" font-weight="800" font-size="14">?</text>`;
+          } else if (expr.tellId === 'exclamation') {
+            tellSvg = `<text x="23" y="-6" fill="#FF8A72" stroke="${ink}" stroke-width="0.7" font-family="sans-serif" font-weight="800" font-size="15">!</text>`;
+          } else if (expr.tellId === 'lightbulb') {
+            tellSvg = `<circle cx="25" cy="-12" r="4.8" fill="#FFE478" stroke="${ink}" stroke-width="1.3"/><rect x="23" y="-7.2" width="4" height="2.8" rx="1" fill="#C89E72" stroke="${ink}" stroke-width="1.1"/>`;
+          } else if (expr.tellId === 'flower_bloom') {
+            tellSvg = `<circle cx="25" cy="-12" r="4.5" fill="#F9C4CC" stroke="${ink}" stroke-width="1.2"/><circle cx="25" cy="-12" r="1.8" fill="#FFF4C8"/>`;
+          } else if (expr.tellId === 'gloom_lines') {
+            tellSvg = `<line x1="21" y1="-16" x2="21" y2="-3" stroke="#607292" stroke-width="1.8" stroke-linecap="round"/><line x1="25" y1="-14" x2="25" y2="-1" stroke="#607292" stroke-width="1.8" stroke-linecap="round"/><line x1="29" y1="-15" x2="29" y2="-4" stroke="#607292" stroke-width="1.8" stroke-linecap="round"/>`;
           } else if (expr.tellId === 'music_note') {
             tellSvg = `<text x="22" y="-6" fill="#6FD1C2" stroke="${ink}" stroke-width="0.6" font-family="sans-serif" font-weight="800" font-size="14">♪</text>`;
           } else if (expr.tellId === 'sleep_zzz') {
@@ -897,7 +1077,7 @@ function renderPuppetSvgLayers(
       } else if (wardrobe.hairFrontStyle !== 'none') {
         const bottomEdge =
           wardrobe.hairFrontStyle === 'parted_fringe'
-            ? `Q ${f(domeW * 0.78)} ${f(edgeY + 6.5)} ${f(domeW * 0.62)} ${f(edgeY + 2.2)} Q ${f(partShiftX + 10.5)} ${f(edgeY + 3.2)} ${f(partShiftX + 3.0)} ${f(edgeY - 7.8)} Q ${f(partShiftX)} ${f(edgeY - 9.0)} ${f(partShiftX - 3.0)} ${f(edgeY - 7.4)} Q ${f(-domeW * 0.36)} ${f(edgeY + 4.4)} ${f(-domeW * 0.66)} ${f(edgeY + 2.0)} Q ${f(-domeW * 0.82)} ${f(edgeY + 7.2)} ${f(-domeW - 0.6)} ${f(edgeY + 14.5)}`
+            ? `Q ${f(domeW * 0.96)} ${f(edgeY + 12.8)} ${f(domeW * 0.80)} ${f(edgeY + 5.8)} Q ${f(domeW * 0.62)} ${f(edgeY + 1.6)} ${f(domeW * 0.42)} ${f(edgeY + 1.2)} Q ${f(partShiftX + 8.5)} ${f(edgeY - 1.8)} ${f(partShiftX)} ${f(edgeY - 6.0)} Q ${f(partShiftX - 8.5)} ${f(edgeY - 1.8)} ${f(-domeW * 0.42)} ${f(edgeY + 1.4)} Q ${f(-domeW * 0.62)} ${f(edgeY + 1.8)} ${f(-domeW * 0.80)} ${f(edgeY + 6.2)} Q ${f(-domeW * 0.96)} ${f(edgeY + 13.0)} ${f(-domeW - 0.6)} ${f(edgeY + 14.2)}`
             : wardrobe.hairFrontStyle === 'swoop_bangs'
               ? `Q ${f(domeW * 0.8)} ${f(edgeY + 7)} ${f(domeW * 0.7)} ${f(edgeY + 1.0)} Q ${f(domeW * 0.44)} ${f(edgeY + 5.8)} ${f(partShiftX + 6.5)} ${f(edgeY + 2.8)} Q ${f(partShiftX + 1.0)} ${f(edgeY - 3.6)} ${f(partShiftX - 3.5)} ${f(edgeY + 3.0)} Q ${f(-domeW * 0.34)} ${f(edgeY + 4.8)} ${f(-domeW * 0.62)} ${f(edgeY + 0.5)} Q ${f(-domeW * 0.78)} ${f(edgeY + 6.5)} ${f(-domeW - 0.6)} ${f(edgeY + 14.5)}`
               : `Q ${f(domeW * 0.8)} ${f(edgeY + 7.5)} ${f(domeW * 0.7)} ${f(edgeY + 0.6)} Q ${f(domeW * 0.5)} ${f(edgeY + 4.2)} ${f(domeW * 0.28)} ${f(edgeY + 0.2)} Q ${f(partShiftX + 1.0)} ${f(edgeY + 4.4)} ${f(-domeW * 0.14)} ${f(edgeY - 0.8)} Q ${f(-domeW * 0.38)} ${f(edgeY + 4.2)} ${f(-domeW * 0.64)} ${f(edgeY + 0.4)} Q ${f(-domeW * 0.82)} ${f(edgeY + 7.5)} ${f(-domeW - 0.6)} ${f(edgeY + 14.5)}`;
@@ -906,7 +1086,7 @@ function renderPuppetSvgLayers(
       out.push(
         wrap(
           'L09',
-          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">${extSvg}${sideSvg}${hairFrontSvg}</g>`
+          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${extSvg}${sideSvg}${hairFrontSvg}</g>`
         )
       );
     } else if (
@@ -919,7 +1099,7 @@ function renderPuppetSvgLayers(
       const com = frame.nodes.bodyCom;
       const comDeg = ((com.rotation + frame.hairLagRad * 0.22) * 180) / Math.PI;
       const rearExtSvg = !isFront
-        ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">${buildHairExtensionsSvg(hairExtensionStyle, m, hair, hairAccent, ink, sw, false, hasHat, frame.faceParallaxX, frame.faceParallaxY)}</g>`
+        ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${buildHairExtensionsSvg(hairExtensionStyle, m, hair, hairAccent, ink, sw, false, hasHat, frame.faceParallaxX, frame.faceParallaxY)}</g>`
         : '';
       let hatSvg = '';
       if (hasHat) {
@@ -950,12 +1130,12 @@ function renderPuppetSvgLayers(
       }
       const accSvg =
         hairAccessoryStyle !== 'none'
-          ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">${buildHairAccessorySvg(hairAccessoryStyle, m, hairAccessory, ink, sw, isFront, hasHat, frame.faceParallaxX, frame.faceParallaxY, isGrey)}</g>`
+          ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${buildHairAccessorySvg(hairAccessoryStyle, m, hairAccessory, ink, sw, isFront, hasHat, frame.faceParallaxX, frame.faceParallaxY, isGrey)}</g>`
           : '';
       out.push(wrap('L10', `${rearExtSvg}${hatSvg}${accSvg}`));
     } else if (id === 'L11') {
       const l = frame.layers.L11;
-      out.push(wrap('L11', armSvg(l.x, l.y, l.rotation, false, frame.nearElbowBendRad)));
+      out.push(wrap('L11', armSvg(l.x, l.y, l.rotation, false, frame.nearElbowBendRad, false, isSeamlessUnclad)));
     } else if (id === 'L12' && wardrobe.mainPropStyle !== 'none') {
       const l = frame.layers.L12;
       const deg = (l.rotation * 180) / Math.PI;
@@ -978,11 +1158,15 @@ function renderPuppetSvgLayers(
     const a = frame.orientationArrow;
     out.push(
       `<g data-overlay="skeleton" stroke-linecap="round">
-        <line x1="${f(n.root.x)}" y1="${f(n.root.y)}" x2="${f(n.farFoot.x)}" y2="${f(n.farFoot.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
-        <line x1="${f(n.root.x)}" y1="${f(n.root.y)}" x2="${f(n.nearFoot.x)}" y2="${f(n.nearFoot.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
-        <line x1="${f(n.root.x)}" y1="${f(n.root.y)}" x2="${f(n.bodyCom.x)}" y2="${f(n.bodyCom.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
+        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.root.x)}" y2="${f(n.root.y)}" stroke="#5FD1C4" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.5"/>
+        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.farHip.x)}" y2="${f(n.farHip.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
+        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.nearHip.x)}" y2="${f(n.nearHip.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
+        <line x1="${f(n.farHip.x)}" y1="${f(n.farHip.y)}" x2="${f(n.farFoot.x)}" y2="${f(n.farFoot.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
+        <line x1="${f(n.nearHip.x)}" y1="${f(n.nearHip.y)}" x2="${f(n.nearFoot.x)}" y2="${f(n.nearFoot.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
+        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.bodyCom.x)}" y2="${f(n.bodyCom.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
         <line x1="${f(n.bodyCom.x)}" y1="${f(n.bodyCom.y)}" x2="${f(n.chestCrossbar.x)}" y2="${f(n.chestCrossbar.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
-        <line x1="${f(n.chestCrossbar.x)}" y1="${f(n.chestCrossbar.y)}" x2="${f(n.headFace.x)}" y2="${f(n.headFace.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
+        <line x1="${f(n.chestCrossbar.x)}" y1="${f(n.chestCrossbar.y)}" x2="${f(n.neckJoint.x)}" y2="${f(n.neckJoint.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
+        <line x1="${f(n.neckJoint.x)}" y1="${f(n.neckJoint.y)}" x2="${f(n.headFace.x)}" y2="${f(n.headFace.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
         <line x1="${f(n.headFace.x)}" y1="${f(n.headFace.y)}" x2="${f(n.crownAnchor.x)}" y2="${f(n.crownAnchor.y)}" stroke="#5FD1C4" stroke-width="2.4"/>
         <line x1="${f(n.chestCrossbar.x)}" y1="${f(n.chestCrossbar.y)}" x2="${f(farSh.x)}" y2="${f(farSh.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(n.chestCrossbar.x)}" y1="${f(n.chestCrossbar.y)}" x2="${f(nearSh.x)}" y2="${f(nearSh.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
@@ -991,12 +1175,20 @@ function renderPuppetSvgLayers(
         <line x1="${f(nearSh.x)}" y1="${f(nearSh.y)}" x2="${f(n.nearElbow.x)}" y2="${f(n.nearElbow.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(n.nearElbow.x)}" y1="${f(n.nearElbow.y)}" x2="${f(n.nearHand.x)}" y2="${f(n.nearHand.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(a.originX)}" y1="${f(a.originY)}" x2="${f(a.tipX)}" y2="${f(a.tipY)}" stroke="#7DF0E2" stroke-width="5"/>
-        <circle cx="${f(n.root.x)}" cy="${f(n.root.y)}" r="5" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
-        <circle cx="${f(n.bodyCom.x)}" cy="${f(n.bodyCom.y)}" r="6" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
+        <circle cx="${f(n.root.x)}" cy="${f(n.root.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.farFoot.x)}" cy="${f(n.farFoot.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.nearFoot.x)}" cy="${f(n.nearFoot.y)}" r="4.6" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.farHip.x)}" cy="${f(n.farHip.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.nearHip.x)}" cy="${f(n.nearHip.y)}" r="4.6" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.pelvisCenter.x)}" cy="${f(n.pelvisCenter.y)}" r="5" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
+        <circle cx="${f(n.bodyCom.x)}" cy="${f(n.bodyCom.y)}" r="5.8" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
+        <circle cx="${f(n.chestCrossbar.x)}" cy="${f(n.chestCrossbar.y)}" r="4.8" fill="#5FD1C4" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.neckJoint.x)}" cy="${f(n.neckJoint.y)}" r="9" fill="none" stroke="#E8883C" stroke-width="1.5" opacity="0.72"/>
+        <circle cx="${f(n.neckJoint.x)}" cy="${f(n.neckJoint.y)}" r="5.2" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
         <circle cx="${f(farSh.x)}" cy="${f(farSh.y)}" r="4.4" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
         <circle cx="${f(nearSh.x)}" cy="${f(nearSh.y)}" r="4.8" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.farElbow.x)}" cy="${f(n.farElbow.y)}" r="4.6" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.nearElbow.x)}" cy="${f(n.nearElbow.y)}" r="5.0" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.farElbow.x)}" cy="${f(n.farElbow.y)}" r="4.5" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.nearElbow.x)}" cy="${f(n.nearElbow.y)}" r="4.9" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
         <circle cx="${f(n.farHand.x)}" cy="${f(n.farHand.y)}" r="5.0" fill="#E3B261" stroke="#182426" stroke-width="1.5"/>
         <circle cx="${f(n.nearHand.x)}" cy="${f(n.nearHand.y)}" r="5.4" fill="#E3B261" stroke="#182426" stroke-width="1.5"/>
         <circle cx="${f(n.headFace.x)}" cy="${f(n.headFace.y)}" r="6" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>

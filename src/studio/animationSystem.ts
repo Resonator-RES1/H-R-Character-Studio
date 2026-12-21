@@ -131,6 +131,13 @@ export function mirrorStopMotionPose(pose: StopMotionPose): StopMotionPose {
             shoulderTwist: -pose.expression.shoulderTwist,
             armCurveNear: pose.expression.armCurveFar,
             armCurveFar: pose.expression.armCurveNear,
+            ...(pose.expression.bodyTilt !== undefined ? { bodyTilt: -pose.expression.bodyTilt } : {}),
+            ...(pose.expression.armRaiseNear !== undefined || pose.expression.armRaiseFar !== undefined
+              ? {
+                  armRaiseNear: pose.expression.armRaiseFar ?? 0,
+                  armRaiseFar: pose.expression.armRaiseNear ?? 0,
+                }
+              : {}),
           },
         }
       : {}),

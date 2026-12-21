@@ -5,12 +5,14 @@ import {
   BODY_ARCHETYPES,
   CAST_PRESETS,
   COLOR_MEDIUMS,
+  DEFAULT_PROPORTIONS,
   DIRECTIONS,
   FRONT_AUTO_DEPTH_ORDER,
   BACK_AUTO_DEPTH_ORDER,
   LAYER_MANIFEST,
   RIG_VERSION,
   SIMULATION_ANIM_PRESETS,
+  UNCLAD_WARDROBE,
 } from './constants';
 import {
   ANIMATION_SCHEMA_VERSION,
@@ -39,12 +41,18 @@ import {
   solveCapsuleDepthOrder,
 } from './capsuleEngine';
 import { renderStyle4VectorSvgSheet } from './capsuleSvgExport';
+import { computeBodyAdaptationFrame } from './bodyAdaptation';
 import {
+  applyBodyExpressionPreset,
   blendExpressionConfigs,
+  BODY_EXPRESSION_PRESETS,
   DEFAULT_EXPRESSION,
   evaluateExpressionFrame,
+  EXPRESSION_EYE_SHAPE_OPTIONS,
+  EXPRESSION_MOUTH_SHAPE_OPTIONS,
   EXPRESSION_PRESET_BY_ID,
   EXPRESSION_PRESETS,
+  EXPRESSION_TELL_OPTIONS,
   sampleOrganicBlink,
   sampleSaccadeGaze,
 } from './expressionEngine';
@@ -651,8 +659,12 @@ test('Pixi 3D diorama math maps camera azimuth across all 4 quadrants and clamps
   assert.equal(computeDioramaSpriteHeight(9.9), 2.4);
 });
 
-test('Expression engine is deterministic across all 20 presets, blinking, eye-dart saccades, blending, and intensity scaling', () => {
-  assert.equal(EXPRESSION_PRESETS.length, 20);
+test('Expression engine is deterministic across all 32 presets, blinking, eye-dart saccades, blending, and intensity scaling', () => {
+  assert.equal(EXPRESSION_PRESETS.length, 32);
+  assert.equal(BODY_EXPRESSION_PRESETS.length, 12);
+  assert.equal(EXPRESSION_EYE_SHAPE_OPTIONS.length, 10);
+  assert.equal(EXPRESSION_MOUTH_SHAPE_OPTIONS.length, 10);
+  assert.equal(EXPRESSION_TELL_OPTIONS.length, 14);
 
   // Blink waveform stays strictly in [0, 1] and actually blinks during its 3.9s cycle
   let maxBlink = 0;
@@ -761,7 +773,7 @@ test('Revamped flexible capsule rig curves spine/head, bends plush arms with loc
   assert.ok(midPose.expression && midPose.expression.liveFaceEnabled);
 });
 
-test('Sculpted Style 4 capsule geometry forms round head dome, gentle neck pinch, and plump pear belly across Canvas & SVG', () => {
+test('Soft-capsule Style 4 geometry forms a continuous zero-pinch egg-capsule taper', () => {
   const mannequin = getPresetById('felted_mannequin');
   const m = computeCapsuleMetrics(mannequin.proportions);
 
@@ -770,16 +782,12 @@ test('Sculpted Style 4 capsule geometry forms round head dome, gentle neck pinch
   const bellyWidth = getCapsuleHalfWidthAtY(m, m.bottomLocalY - 26);
 
   assert.ok(
-    neckWidth < headWidth * 0.94,
-    `Expected sculpted neck pinch (${neckWidth.toFixed(2)}) strictly narrower than head dome (${headWidth.toFixed(2)})`
+    neckWidth >= headWidth * 0.99,
+    `Expected zero inward neck pinch (${neckWidth.toFixed(2)} >= ${headWidth.toFixed(2)})`
   );
   assert.ok(
-    neckWidth < bellyWidth * 0.88,
-    `Expected sculpted neck pinch (${neckWidth.toFixed(2)}) strictly narrower than pear belly (${bellyWidth.toFixed(2)})`
-  );
-  assert.ok(
-    bellyWidth >= headWidth * 0.96,
-    `Expected plump pear lower torso (${bellyWidth.toFixed(2)}) balanced with head dome (${headWidth.toFixed(2)})`
+    bellyWidth > headWidth && bellyWidth >= neckWidth,
+    `Expected continuous egg taper widening smoothly to lower belly (head ${headWidth.toFixed(2)} <= neck ${neckWidth.toFixed(2)} <= belly ${bellyWidth.toFixed(2)})`
   );
 
   const svgPath = buildCapsuleSvgPath(m, 0.25, 0.15);
@@ -918,7 +926,7 @@ test('Vector SVG exporter emits sculpted silhouette and full parametric live fac
 
   assert.ok(svg.includes('<svg '));
   assert.ok(svg.includes('data-layer="L08"'));
-  assert.ok(svg.includes('data-tell="sparkle"'), 'Expected bright_idea micro-tell in vector SVG');
+  assert.ok(svg.includes('data-tell="lightbulb"'), 'Expected bright_idea micro-tell in vector SVG');
   assert.equal(svg.includes('NaN'), false);
 });
 
@@ -1244,7 +1252,16 @@ test('3/4 rear NE/NW SVG turnaround rotates hair, headwear, garments, aprons, sc
     });
     assert.equal(variantSvg.includes('NaN'), false, `${hairBackStyle} produced NaN`);
     const vNe = variantSvg.slice(variantSvg.indexOf('data-direction="NE"'), variantSvg.indexOf('data-direction="NW"'));
-    assert.ok(vNe.includes('-4.80'), `${hairBackStyle} NE dome apex should shift toward -4.80`);
+    if (hairBackStyle === 'long_curtain') {
+      assert.ok(vNe.includes('-6.2'), 'long_curtain NE layered whorl apex should shift toward -6.2');
+      const l03Start = vNe.indexOf('data-layer="L03"');
+      const nextLayer = vNe.indexOf('data-layer="', l03Start + 16);
+      const vNeL03 = l03Start >= 0 ? vNe.slice(l03Start, nextLayer > l03Start ? nextLayer : undefined) : '';
+      const lockPathCount = (vNeL03.match(/<path\b/g) ?? []).length;
+      assert.ok(lockPathCount >= 10, `long_curtain NE L03 should emit layered lock paths (got ${lockPathCount})`);
+    } else {
+      assert.ok(vNe.includes('-4.80'), `${hairBackStyle} NE dome apex should shift toward -4.80`);
+    }
     assert.ok(vNe.includes('-10.50'), `${hairBackStyle} NE satchel/outfit control should shift toward -10.50`);
   }
 });
@@ -1355,6 +1372,144 @@ test('2-segment articulated arms compute exact shoulder-elbow-hand FK, mirror el
   assert.ok(svg.includes('#7DD4C8'), 'Expected elbow joint circles in showRig SVG overlay');
 });
 
+test('Connected Style 4 capsule rig links neckJoint, pelvisCenter, hip yoke, and stub leg bones across all poses and angles', () => {
+  const barista = getPresetById('b1_terracotta');
+  const woolCoat = getPresetById('patron_wool_coat');
 
+  assert.equal(UNCLAD_WARDROBE.inkHex, '#2B1B17');
+  assert.equal(DEFAULT_PROPORTIONS.armRestSplay, 11);
+  assert.equal(woolCoat.wardrobe.garmentStyle, 'peacoat_double');
+  assert.equal(woolCoat.wardrobe.neckwearStyle, 'ribbed_scarf_ring');
 
+  for (const animDef of SIMULATION_ANIM_PRESETS) {
+    for (const dir of DIRECTIONS) {
+      const f = evaluateCapsuleRig(barista, animDef.id, 0.65, { direction: dir });
+      const { chestCrossbar, neckJoint, headFace, bodyCom, pelvisCenter, farHip, nearHip, farFoot, nearFoot } =
+        f.nodes;
 
+      for (const n of [neckJoint, pelvisCenter, farHip, nearHip]) {
+        assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `Expected finite node coords in ${animDef.id}@${dir}`);
+      }
+
+      // Cervical neck joint bridges chestCrossbar (below) and headFace (above)
+      assert.ok(
+        neckJoint.y < chestCrossbar.y && neckJoint.y > headFace.y,
+        `Expected neckJoint.y (${neckJoint.y.toFixed(2)}) strictly between headFace.y (${headFace.y.toFixed(2)}) and chestCrossbar.y (${chestCrossbar.y.toFixed(2)}) in ${animDef.id}@${dir}`
+      );
+
+      // Waist-down hierarchy: bodyCom -> pelvisCenter -> hips -> feet
+      assert.ok(
+        pelvisCenter.y > bodyCom.y,
+        `Expected pelvisCenter.y (${pelvisCenter.y.toFixed(2)}) below bodyCom.y (${bodyCom.y.toFixed(2)}) in ${animDef.id}@${dir}`
+      );
+      assert.ok(
+        farHip.y >= pelvisCenter.y - 1 && nearHip.y >= pelvisCenter.y - 1,
+        `Expected hip joints below/at pelvisCenter in ${animDef.id}@${dir}`
+      );
+      assert.ok(
+        farHip.y <= farFoot.y + 4 && nearHip.y <= nearFoot.y + 4,
+        `Expected hip joints above/at grounded feet in ${animDef.id}@${dir}`
+      );
+    }
+  }
+
+  // SVG overlay includes concentric neck highlight ring and connected skeleton
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+  const seFrame = evaluateCapsuleRig(barista, 'Idle', 0, { direction: 'SE', staticPoseOnly: true });
+  const svg = renderStyle4VectorSvgSheet({
+    cw: 360,
+    ch: 360,
+    views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame: seFrame }],
+    preset: barista,
+    hiddenLayers: new Set(),
+    soloLayers: new Set(),
+    layerOpacity: defaultOpacity,
+    showRig: true,
+  });
+  assert.ok(svg.includes('data-overlay="skeleton"'));
+  assert.equal(svg.includes('NaN'), false);
+  // Concentric cervical highlight ring uses r="9" #E8883C hollow stroke
+  assert.ok(
+    svg.includes('r="9" fill="none" stroke="#E8883C"'),
+    'Expected cervical highlight ring in SVG skeleton overlay'
+  );
+});
+
+test('Body-shape adaptation solver scales outlines, eye spacing, and spine-following hair anchors cleanly across body archetypes', () => {
+  for (const arch of BODY_ARCHETYPES) {
+    const props = { ...DEFAULT_PROPORTIONS, ...arch.proportions };
+    const m = computeCapsuleMetrics(props);
+    const neutral = computeBodyAdaptationFrame(m, props, 0, 0, 0);
+    const bent = computeBodyAdaptationFrame(m, props, 0.75, 0.3, 0.4);
+
+    assert.ok(Number.isFinite(neutral.faceScale) && neutral.faceScale > 0.65 && neutral.faceScale < 1.45);
+    assert.ok(Number.isFinite(neutral.eyeSpread) && neutral.eyeSpread >= 10 && neutral.eyeSpread <= 20);
+    assert.ok(neutral.outlineWidth(3.2, 'outer') > neutral.outlineWidth(3.2, 'detail'));
+    assert.ok(
+      bent.headFollowX > neutral.headFollowX + 3,
+      `Expected spineBend to shift headFollowX forward on ${arch.id}`
+    );
+    assert.ok(
+      bent.headFollowY < neutral.headFollowY - 1,
+      `Expected positive headBob to lift headFollowY on ${arch.id}`
+    );
+  }
+});
+
+test('Composable body expressions drive lively non-stiff arm lift, side tilt, and squash while preserving facial mood & valid SVG', () => {
+  const barista = getPresetById('b1_terracotta');
+  const baseExpr = EXPRESSION_PRESET_BY_ID.neutral_cozy.config;
+  const cheerExpr = applyBodyExpressionPreset(baseExpr, 'celebrate_cheer');
+
+  // Facial channels stay intact while body channels switch to celebrate_cheer
+  assert.equal(cheerExpr.eyeShape, baseExpr.eyeShape);
+  assert.equal(cheerExpr.mouthShape, baseExpr.mouthShape);
+  assert.equal(cheerExpr.bodyPresetId, 'celebrate_cheer');
+  assert.ok((cheerExpr.armRaiseNear ?? 0) > 0.6);
+  assert.ok((cheerExpr.postureSquash ?? 0) > 0.3);
+
+  const fCalm = evaluateCapsuleRig(
+    { ...barista, expression: baseExpr },
+    'Idle',
+    0,
+    { direction: 'SE', staticPoseOnly: true }
+  );
+  const fCheer = evaluateCapsuleRig(
+    { ...barista, expression: cheerExpr },
+    'Idle',
+    0,
+    { direction: 'SE', staticPoseOnly: true }
+  );
+
+  // Arms lift visibly upward (-Y) and body stretches vertically
+  assert.ok(
+    fCheer.nodes.nearHand.y < fCalm.nodes.nearHand.y - 10,
+    `Expected celebrate_cheer to raise nearHand upward (${fCheer.nodes.nearHand.y.toFixed(1)} < ${fCalm.nodes.nearHand.y.toFixed(1)})`
+  );
+  assert.ok(fCheer.squashY > fCalm.squashY + 0.02, 'Expected positive postureSquash to stretch squashY');
+
+  // Expanded moods with new eye/mouth/tell shapes export crisp SVG with zero NaNs
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+  for (const id of ['heart_flutter', 'eureka_spark', 'dramatic_gloom', 'fierce_bake', 'cozy_yawn'] as const) {
+    const preset: CapsuleRigPreset = {
+      ...barista,
+      expression: EXPRESSION_PRESET_BY_ID[id].config,
+    };
+    const frame = evaluateCapsuleRig(preset, 'Idle', 0.2, { direction: 'SE', staticPoseOnly: true });
+    const svg = renderStyle4VectorSvgSheet({
+      cw: 360,
+      ch: 360,
+      views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame }],
+      preset,
+      hiddenLayers: new Set(),
+      soloLayers: new Set(),
+      layerOpacity: defaultOpacity,
+      showRig: false,
+    });
+    assert.equal(svg.includes('NaN'), false, `Unexpected NaN in SVG export for ${id}`);
+  }
+});

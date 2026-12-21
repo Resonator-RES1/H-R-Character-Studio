@@ -1189,18 +1189,37 @@ export function drawNeckwear(a: NeckwearDrawArgs): boolean {
 
   switch (style) {
     case 'ribbed_scarf_ring': {
-      drawCurvedBand(-3, 12, drawShadedFill(ctx, base, neckY - 3, neckY + 12, h));
+      const scarfPad = 2.6;
+      const sx = halfW + scarfPad;
+      const topY = neckY - 3.6;
+      const botY = neckY + 9.4;
+      const midY = (topY + botY) * 0.5;
+      ctx.fillStyle = drawShadedFill(ctx, base, topY, botY + 2, h);
+      ctx.beginPath();
+      ctx.moveTo(-sx + 3.5, topY);
+      ctx.quadraticCurveTo(cx, topY + bandCurve * 0.85, sx - 3.5, topY);
+      ctx.quadraticCurveTo(sx + 2.8, midY + 0.5, sx - 3.5, botY);
+      ctx.quadraticCurveTo(cx, botY + bandCurve * 0.85, -sx + 3.5, botY);
+      ctx.quadraticCurveTo(-sx - 2.8, midY + 0.5, -sx + 3.5, topY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft knit ribbing
+      ctx.save();
+      ctx.globalAlpha *= 0.45;
       ctx.strokeStyle = dark;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.25;
       for (let i = -4; i <= 4; i++) {
         const t = i / 4;
-        const rx = cx * 0.35 + i * 6.8;
-        const yCurve = (1 - t * t) * (isFront ? 3.5 : -2.2);
+        const rx = cx * 0.28 + i * 7.1;
+        const yCurve = (1 - t * t) * (isFront ? 3.2 : -1.8);
         ctx.beginPath();
-        ctx.moveTo(rx, neckY - 1 + yCurve);
-        ctx.lineTo(rx - 0.6, neckY + 9.5 + yCurve);
+        ctx.moveTo(rx, topY + 1.8 + yCurve);
+        ctx.quadraticCurveTo(rx - (i * 0.35), midY + yCurve, rx - 0.5, botY - 1.6 + yCurve);
         ctx.stroke();
       }
+      ctx.restore();
       break;
     }
 

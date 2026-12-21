@@ -150,6 +150,10 @@ export interface ExpressionInferenceState {
   armCurveNear: SpringScalar;
   armCurveFar: SpringScalar;
   headBob: SpringScalar;
+  bodyTilt: SpringScalar;
+  armRaiseNear: SpringScalar;
+  armRaiseFar: SpringScalar;
+  postureSquash: SpringScalar;
   // Group 4: Organic Emotional Bloom (slow exponential)
   blushIntensity: number;
   eyeMoisture: number;
@@ -247,6 +251,10 @@ function snapStateToFrame(
   setS(state.armCurveNear, frame.armCurveNear);
   setS(state.armCurveFar, frame.armCurveFar);
   setS(state.headBob, frame.headBob);
+  setS(state.bodyTilt, frame.bodyTilt);
+  setS(state.armRaiseNear, frame.armRaiseNear);
+  setS(state.armRaiseFar, frame.armRaiseFar);
+  setS(state.postureSquash, frame.postureSquash);
   state.blushIntensity = frame.blushIntensity;
   state.eyeMoisture = frame.eyeMoisture;
   state.activeEyeShape = frame.eyeShape;
@@ -292,6 +300,10 @@ export function createExpressionInferenceState(
     armCurveNear: mkScalar(base.armCurveNear),
     armCurveFar: mkScalar(base.armCurveFar),
     headBob: mkScalar(base.headBob),
+    bodyTilt: mkScalar(base.bodyTilt),
+    armRaiseNear: mkScalar(base.armRaiseNear),
+    armRaiseFar: mkScalar(base.armRaiseFar),
+    postureSquash: mkScalar(base.postureSquash),
     blushIntensity: base.blushIntensity,
     eyeMoisture: base.eyeMoisture,
     activeEyeShape: base.eyeShape,
@@ -426,6 +438,10 @@ export function stepExpressionInference(
   stepSecondOrder(state.armCurveNear, rawBase.armCurveNear, spec.bodyStiff * 1.18, spec.bodyDamp, safeDt, -1, 1);
   stepSecondOrder(state.armCurveFar, rawBase.armCurveFar, spec.bodyStiff * 1.18, spec.bodyDamp, safeDt, -1, 1);
   stepSecondOrder(state.headBob, rawBase.headBob, spec.bodyStiff * 1.25, spec.bodyDamp * 1.02, safeDt, -1, 1);
+  stepSecondOrder(state.bodyTilt, rawBase.bodyTilt, spec.bodyStiff * 0.96, spec.bodyDamp, safeDt, -1, 1);
+  stepSecondOrder(state.armRaiseNear, rawBase.armRaiseNear, spec.bodyStiff * 1.24, spec.bodyDamp, safeDt, -1, 1);
+  stepSecondOrder(state.armRaiseFar, rawBase.armRaiseFar, spec.bodyStiff * 1.24, spec.bodyDamp, safeDt, -1, 1);
+  stepSecondOrder(state.postureSquash, rawBase.postureSquash, spec.bodyStiff * 1.08, spec.bodyDamp, safeDt, -1, 1);
 
   // Group 4: Organic Blush & Eye Moisture Bloom
   state.blushIntensity = stepBloom(state.blushIntensity, rawBase.blushIntensity, spec.bloomRate, safeDt);
@@ -502,6 +518,10 @@ export function stepExpressionInference(
     armCurveNear: clampNum(state.armCurveNear.value, -1, 1),
     armCurveFar: clampNum(state.armCurveFar.value, -1, 1),
     headBob: inferredHeadBob,
+    bodyTilt: clampNum(state.bodyTilt.value + gX * 0.06, -1, 1),
+    armRaiseNear: clampNum(state.armRaiseNear.value, -1, 1),
+    armRaiseFar: clampNum(state.armRaiseFar.value, -1, 1),
+    postureSquash: clampNum(state.postureSquash.value, -1, 1),
     breathSwell,
     shiverX: rawBase.shiverX,
     shiverY: rawBase.shiverY,
@@ -565,6 +585,10 @@ export function isExpressionInferenceSettled(
     settled(state.armCurveNear, target.armCurveNear) &&
     settled(state.armCurveFar, target.armCurveFar) &&
     settled(state.headBob, target.headBob) &&
+    settled(state.bodyTilt, target.bodyTilt) &&
+    settled(state.armRaiseNear, target.armRaiseNear) &&
+    settled(state.armRaiseFar, target.armRaiseFar) &&
+    settled(state.postureSquash, target.postureSquash) &&
     Math.abs(state.blushIntensity - target.blushIntensity) < 0.012 &&
     Math.abs(state.eyeMoisture - target.eyeMoisture) < 0.012
   );
