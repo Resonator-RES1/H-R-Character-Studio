@@ -1,31 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  Box,
   Compass,
   Download,
   Film,
-  FlaskConical,
-  Layers,
+  Layers2,
   PanelLeftClose,
   PanelLeftOpen,
-  Pause,
-  Play,
   Redo2,
   RotateCcw,
   Shirt,
+  Sliders,
   Smile,
   Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { SIMULATION_ANIM_PRESETS } from './studio/constants';
 import { AnimatePanel } from './studio/AnimatePanel';
 import { ExportModal } from './studio/ExportModal';
 import { ExpressionPanel } from './studio/ExpressionPanel';
 import { InspectorPanel } from './studio/InspectorPanel';
 import { LayersPanel } from './studio/LayersPanel';
 import { PuppetViewport, type SpriteStripExportOptions } from './studio/PuppetViewport';
-import { TestPanel } from './studio/TestPanel';
+import { StageToolbar } from './studio/StageToolbar';
 import { TimelineDock } from './studio/TimelineDock';
 import { WardrobePanel } from './studio/WardrobePanel';
 import { WardrobeCatalogInspector } from './studio/WardrobeCatalogInspector';
@@ -33,41 +31,52 @@ import { useAnimationWorkspace } from './studio/hooks/useAnimationWorkspace';
 import { useLayerStack } from './studio/hooks/useLayerStack';
 import { useRigState } from './studio/hooks/useRigState';
 import { useStudioExports } from './studio/hooks/useStudioExports';
-import { setStudioAudioMuted, unlockStudioAudio } from './studio/pixi/studioAudio';
+import type { StageRenderMode } from './studio/pixi/dioramaMath';
+import { playStudioSfx, setStudioAudioMuted, unlockStudioAudio } from './studio/pixi/studioAudio';
 import { loadStudioData, saveStudioData } from './studio/storage';
 import type {
   ActiveViewFilter,
   AnimationClip,
   AnimPresetId,
+  Direction4,
   DragFeedbackInfo,
   WardrobeCategoryId,
   WardrobeSlotId,
 } from './studio/types';
 
-type WorkspaceSection = 'TEST' | 'CUSTOMIZE' | 'EXPRESS' | 'ANIMATE' | 'TECHNICAL' | 'LAYERS';
+type WorkspaceSection = 'STYLE' | 'EXPRESS' | 'ANIMATE' | 'RIG';
 type CustomizeMode = 'WARDROBE' | 'CATALOG';
-type MobileSection = 'STAGE' | 'TEST' | 'CUSTOMIZE' | 'EXPRESS' | 'ANIMATE' | 'LAYERS';
+type MobileSection = 'STAGE' | 'STYLE' | 'EXPRESS' | 'ANIMATE' | 'RIG';
 
 const TIMELINE_LOOP_SEC = 4.0;
 
 const WORKSPACE_TABS: { id: WorkspaceSection; label: string }[] = [
-  { id: 'TEST', label: 'Test' },
-  { id: 'CUSTOMIZE', label: 'Customize' },
+  { id: 'STYLE', label: 'Style' },
   { id: 'EXPRESS', label: 'Express' },
   { id: 'ANIMATE', label: 'Animate' },
-  { id: 'TECHNICAL', label: 'Sculpt & Rig' },
-  { id: 'LAYERS', label: 'Layers' },
+  { id: 'RIG', label: 'Rig' },
+];
+
+const ANIMATE_VIEW_OPTS: { id: ActiveViewFilter; label: string }[] = [
+  { id: 'ALL', label: 'All 4' },
+  { id: 'SE', label: 'SE' },
+  { id: 'SW', label: 'SW' },
+  { id: 'NE', label: 'NE' },
+  { id: 'NW', label: 'NW' },
 ];
 
 export default function App() {
   const initialData = useMemo(() => loadStudioData(), []);
 
   // Workspace navigation & view state
-  const [workspace, setWorkspace] = useState<WorkspaceSection>('CUSTOMIZE');
+  const [workspace, setWorkspace] = useState<WorkspaceSection>('STYLE');
   const [customizeMode, setCustomizeMode] = useState<CustomizeMode>('WARDROBE');
   const [mobileSection, setMobileSection] = useState<MobileSection>('STAGE');
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<ActiveViewFilter>('ALL');
+  const [stageMode, setStageMode] = useState<StageRenderMode>('2D');
+  const [dioramaDir, setDioramaDir] = useState<Direction4>('SE');
+  const [resetCameraTrigger, setResetCameraTrigger] = useState<number>(0);
   const [selectedSlotId, setSelectedSlotId] = useState<WardrobeSlotId>('apron');
   const [catalogInitialSlot, setCatalogInitialSlot] = useState<WardrobeSlotId | 'ALL'>('ALL');
   const [catalogInitialCat, setCatalogInitialCat] = useState<WardrobeCategoryId | 'ALL'>('ALL');
@@ -111,7 +120,7 @@ export default function App() {
   }, []);
 
   const focusTechnicalRig = useCallback(() => {
-    setWorkspace('TECHNICAL');
+    setWorkspace('RIG');
     setShowRig(true);
   }, []);
 
@@ -271,14 +280,21 @@ export default function App() {
     [activeView]
   );
 
+  const handleStageModeChange = useCallback((nextMode: StageRenderMode) => {
+    unlockStudioAudio();
+    setStageMode((prev) => {
+      if (prev === nextMode) return prev;
+      playStudioSfx('switch_mode', nextMode === '3D' ? 1.08 : 0.94);
+      return nextMode;
+    });
+  }, []);
+
   const handleSelectWorkspace = useCallback(
     (next: WorkspaceSection) => {
       unlockStudioAudio();
       setWorkspace(next);
       setIsDrawerOpen(true);
-      if (next === 'TECHNICAL') {
-        setShowRig(true);
-      } else if (next === 'CUSTOMIZE' || next === 'EXPRESS') {
+      if (next === 'STYLE' || next === 'EXPRESS') {
         setShowRig(false);
       } else if (next === 'ANIMATE') {
         anim.setIsClipPlaying(false);
@@ -290,8 +306,8 @@ export default function App() {
   const handleSelectSlotFromStage = useCallback(
     (slotId: WardrobeSlotId) => {
       setSelectedSlotId(slotId);
-      if (workspace !== 'TECHNICAL') {
-        setWorkspace('CUSTOMIZE');
+      if (workspace !== 'RIG') {
+        setWorkspace('STYLE');
         setCustomizeMode('WARDROBE');
         setIsDrawerOpen(true);
       }
@@ -314,31 +330,31 @@ export default function App() {
     setIsAudioMuted((prev) => {
       const next = !prev;
       setStudioAudioMuted(next);
-      pushToast(next ? 'Studio sound muted' : 'Studio sound enabled');
+      pushToast(next ? 'Sound muted' : 'Sound on');
       return next;
     });
   }, [pushToast]);
 
   const activePanelSection: WorkspaceSection =
     mobileSection === 'STAGE' ? workspace : mobileSection;
-  const showFullCatalog = activePanelSection === 'CUSTOMIZE' && customizeMode === 'CATALOG';
-  const activeAnimShort =
-    SIMULATION_ANIM_PRESETS.find((p) => p.id === animPreset)?.shortLabel ?? animPreset;
+  const showFullCatalog = activePanelSection === 'STYLE' && customizeMode === 'CATALOG';
 
   return (
     <div
       onPointerDownCapture={unlockStudioAudio}
       className="h-screen w-full bg-[#0A1313] text-[#F7F1E5] flex flex-col overflow-hidden"
     >
-      {/* TOP BAR — Clean 3-Zone Studio Contract */}
-      <header className="shrink-0 h-[52px] px-4 bg-[#0B1213] border-b border-white/[0.08] flex items-center justify-between gap-6">
-        <div className="text-sm lg:text-[15px] font-bold tracking-tight text-[#F7F1E5] whitespace-nowrap shrink-0">
-          Hearth &amp; Roast Studio
+      {/* TOP BAR — Calm 3-Zone Studio Header */}
+      <header className="shrink-0 h-[52px] px-4 bg-[#0C1415] border-b border-white/[0.07] flex items-center justify-between gap-6">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="text-sm lg:text-[15px] font-bold tracking-tight text-[#F7F1E5] whitespace-nowrap">
+            Hearth &amp; Roast
+          </span>
         </div>
 
         <nav
           aria-label="Studio workspaces"
-          className="hidden lg:flex items-center gap-7 h-full"
+          className="hidden lg:flex items-center gap-1 p-1 rounded-lg bg-[#080F10] border border-white/[0.06]"
         >
           {WORKSPACE_TABS.map((tab) => {
             const isActive = workspace === tab.id && isDrawerOpen;
@@ -347,30 +363,27 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectWorkspace(tab.id)}
-                className={`relative h-full flex items-center text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`px-4 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   isActive
-                    ? 'text-[#F7F1E5]'
+                    ? 'bg-[#1A292B] text-[#F7F1E5] shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
                     : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]/90'
                 }`}
               >
                 {tab.label}
-                {isActive && (
-                  <span className="absolute bottom-0 inset-x-0 h-[2px] bg-[#D4603A] rounded-full" />
-                )}
               </button>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center gap-0.5">
             <button
               type="button"
-              aria-label={isAudioMuted ? 'Unmute studio sound' : 'Mute studio sound'}
+              aria-label={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
               aria-pressed={isAudioMuted}
               onClick={handleToggleAudioMute}
-              className="p-2 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/[0.07] transition-colors"
-              title={isAudioMuted ? 'Unmute studio sound' : 'Mute studio sound'}
+              className="p-2 rounded-lg text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.06] transition-colors"
+              title={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
             >
               {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -379,7 +392,7 @@ export default function App() {
               aria-label="Undo"
               disabled={isAnimateWorkspace ? !anim.canAnimUndo : !rig.canUndo}
               onClick={isAnimateWorkspace ? anim.handleAnimUndo : rig.handleUndo}
-              className="p-2 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/[0.07] disabled:opacity-25 transition-colors"
+              className="p-2 rounded-lg text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.06] disabled:opacity-25 transition-colors"
               title="Undo (Ctrl+Z)"
             >
               <Undo2 className="w-4 h-4" />
@@ -389,7 +402,7 @@ export default function App() {
               aria-label="Redo"
               disabled={isAnimateWorkspace ? !anim.canAnimRedo : !rig.canRedo}
               onClick={isAnimateWorkspace ? anim.handleAnimRedo : rig.handleRedo}
-              className="p-2 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/[0.07] disabled:opacity-25 transition-colors"
+              className="p-2 rounded-lg text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.06] disabled:opacity-25 transition-colors"
               title="Redo (Ctrl+Shift+Z)"
             >
               <Redo2 className="w-4 h-4" />
@@ -424,8 +437,8 @@ export default function App() {
           onJumpToSlotEditor={(slotId) => {
             setSelectedSlotId(slotId);
             setCustomizeMode('WARDROBE');
-            setWorkspace('CUSTOMIZE');
-            setMobileSection('CUSTOMIZE');
+            setWorkspace('STYLE');
+            setMobileSection('STYLE');
             setIsDrawerOpen(true);
           }}
           onBackToWardrobe={() => setCustomizeMode('WARDROBE')}
@@ -437,54 +450,9 @@ export default function App() {
             aria-label="Studio tools panel"
             className={`${mobileSection !== 'STAGE' ? 'flex' : 'hidden'} ${
               isDrawerOpen ? 'lg:flex' : 'lg:hidden'
-            } flex-col w-full lg:w-[348px] xl:w-[364px] shrink-0 border-r border-white/[0.08] min-h-0`}
+            } flex-col w-full lg:w-[344px] xl:w-[360px] shrink-0 bg-[#111A1B] border-r border-white/[0.07] min-h-0`}
           >
-            {activePanelSection === 'TEST' && (
-              <TestPanel
-                activeView={activeView}
-                onSelectView={handleSelectView}
-                zoom={zoom}
-                onZoomChange={setZoom}
-                animPreset={animPreset}
-                onSelectAnimPreset={(preset) => {
-                  setAnimPreset(preset);
-                  setScrubTime(null);
-                  setIsPlaying(true);
-                  if (preset === 'Hop Turn') {
-                    setHopTurnTrigger((n) => n + 1);
-                  }
-                }}
-                isPlaying={isPlaying}
-                onTogglePlay={() => {
-                  setScrubTime(null);
-                  setIsPlaying((p) => !p);
-                }}
-                animSpeed={animSpeed}
-                onAnimSpeedChange={setAnimSpeed}
-                scrubTime={scrubTime}
-                timelineLoopSec={TIMELINE_LOOP_SEC}
-                timelineInputRef={timelineInputRef}
-                timelineLabelRef={timelineLabelRef}
-                onScrubChange={(val) => {
-                  setScrubTime(val);
-                  if (timelineLabelRef.current) {
-                    timelineLabelRef.current.textContent = `${val.toFixed(2)}s`;
-                  }
-                }}
-                onScrubRelease={() => setScrubTime(null)}
-                onTriggerBounce={triggerImpulse}
-                showRig={showRig}
-                onToggleRig={() => setShowRig((v) => !v)}
-                showGhosts={showGhosts}
-                onToggleGhosts={() => setShowGhosts((v) => !v)}
-                debugDepth={debugDepth}
-                onToggleDebugDepth={() => setDebugDepth((v) => !v)}
-                useStickerFilter={useStickerFilter}
-                onToggleSticker={() => setUseStickerFilter((v) => !v)}
-              />
-            )}
-
-            {activePanelSection === 'CUSTOMIZE' && (
+            {activePanelSection === 'STYLE' && (
               <WardrobePanel
                 selectedSlotId={selectedSlotId}
                 onSelectSlot={setSelectedSlotId}
@@ -542,7 +510,7 @@ export default function App() {
               />
             )}
 
-            {activePanelSection === 'TECHNICAL' && (
+            {activePanelSection === 'RIG' && (
               <InspectorPanel
                 finish={rig.finish}
                 onSelectFinish={rig.handleSelectFinish}
@@ -560,27 +528,27 @@ export default function App() {
                 onCaptureKeyframe={rig.handleCaptureKeyframe}
                 onApplyKeyframe={rig.handleApplyKeyframe}
                 onDeleteKeyframe={rig.handleDeleteKeyframe}
-              />
-            )}
-
-            {activePanelSection === 'LAYERS' && (
-              <LayersPanel
-                inspectDir={layers.inspectDir}
-                inspectedDepth={layers.inspectedDepth}
-                userLayerOrder={layers.userLayerOrder}
-                useManualOrderOverride={layers.useManualOrderOverride}
-                onToggleManualOrderOverride={layers.toggleManualOrderOverride}
-                hiddenLayers={layers.hiddenLayers}
-                soloLayers={layers.soloLayers}
-                layerOpacity={layers.layerOpacity}
-                onToggleLayerHidden={layers.handleToggleLayerHidden}
-                onToggleLayerSolo={layers.handleToggleLayerSolo}
-                onClearSolo={layers.handleClearSolo}
-                onToggleGroupVisibility={layers.handleToggleGroupVisibility}
-                onReorderLayer={layers.handleReorderLayer}
-                onNudgeLayerOrder={layers.handleNudgeLayerOrder}
-                onChangeLayerOpacity={layers.handleChangeLayerOpacity}
-                onResetLayers={layers.handleResetLayers}
+                layersSlot={
+                  <LayersPanel
+                    embedded
+                    inspectDir={layers.inspectDir}
+                    inspectedDepth={layers.inspectedDepth}
+                    userLayerOrder={layers.userLayerOrder}
+                    useManualOrderOverride={layers.useManualOrderOverride}
+                    onToggleManualOrderOverride={layers.toggleManualOrderOverride}
+                    hiddenLayers={layers.hiddenLayers}
+                    soloLayers={layers.soloLayers}
+                    layerOpacity={layers.layerOpacity}
+                    onToggleLayerHidden={layers.handleToggleLayerHidden}
+                    onToggleLayerSolo={layers.handleToggleLayerSolo}
+                    onClearSolo={layers.handleClearSolo}
+                    onToggleGroupVisibility={layers.handleToggleGroupVisibility}
+                    onReorderLayer={layers.handleReorderLayer}
+                    onNudgeLayerOrder={layers.handleNudgeLayerOrder}
+                    onChangeLayerOpacity={layers.handleChangeLayerOpacity}
+                    onResetLayers={layers.handleResetLayers}
+                  />
+                }
               />
             )}
           </aside>
@@ -591,13 +559,13 @@ export default function App() {
               mobileSection === 'STAGE' ? 'flex' : 'hidden'
             } lg:flex flex-1 flex-col min-w-0 relative`}
           >
-            {/* Subtle floating panel toggle (solid translucent fill, zero backdrop-blur over WebGL) */}
+            {/* Quiet floating panel toggle */}
             <button
               type="button"
               aria-label={isDrawerOpen ? 'Hide tools panel' : 'Show tools panel'}
               title={isDrawerOpen ? 'Hide tools panel ([)' : 'Show tools panel ([)'}
               onClick={() => setIsDrawerOpen((v) => !v)}
-              className="hidden lg:flex absolute top-3.5 left-3.5 z-20 items-center justify-center p-2 rounded-lg bg-[#0D1A1A]/90 hover:bg-[#152828] border border-white/[0.09] text-[#F7F1E5]/70 hover:text-[#F7F1E5] transition-colors"
+              className="hidden lg:flex absolute top-3.5 left-3.5 z-20 items-center justify-center p-2 rounded-lg bg-[#10191A]/90 hover:bg-[#172527] border border-white/[0.08] text-[#F7F1E5]/65 hover:text-[#F7F1E5] transition-colors"
             >
               {isDrawerOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -606,9 +574,73 @@ export default function App() {
               )}
             </button>
 
-            {/* Contextual pose readout — shown only when dragging nodes or Bones active */}
+            {/* Compact view/2D-3D bar in Animate workspace (since TimelineDock sits at bottom) */}
+            {isAnimateWorkspace && (
+              <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[#10191A]/92 border border-white/[0.09]">
+                {stageMode === '2D' && (
+                  <div role="group" aria-label="View angle" className="flex items-center gap-0.5">
+                    {ANIMATE_VIEW_OPTS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectView(opt.id)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          activeView === opt.id
+                            ? 'bg-[#D4603A] text-[#F7F1E5]'
+                            : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {stageMode === '3D' && (
+                  <div className="flex items-center gap-1 px-1 text-[11px] font-mono tabular-nums text-[#8AE0D4]">
+                    <span>3D · {dioramaDir}</span>
+                    <button
+                      type="button"
+                      onClick={() => setResetCameraTrigger((n) => n + 1)}
+                      aria-label="Reset 3D camera"
+                      className="p-0.5 rounded hover:bg-white/10 text-[#F7F1E5]/70"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+                <div aria-hidden="true" className="h-3.5 w-px bg-white/[0.09]" />
+                <div className="flex items-center p-0.5 rounded-lg bg-[#091112]">
+                  <button
+                    type="button"
+                    onClick={() => handleStageModeChange('2D')}
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      stageMode === '2D'
+                        ? 'bg-[#52B3A6]/24 text-[#8AE0D4]'
+                        : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    <Layers2 className="w-3 h-3" />
+                    2D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStageModeChange('3D')}
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      stageMode === '3D'
+                        ? 'bg-[#D4603A]/28 text-[#F5B097]'
+                        : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    <Box className="w-3 h-3" />
+                    3D
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Contextual bone drag / pose capture bar — shown ONLY while dragging or Bones active */}
             {(dragFeedback || (!isAnimateWorkspace && (showRig || rig.poseHasOverrides))) && (
-              <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0B1515]/94 border border-white/[0.1] max-w-[calc(100%-24px)]">
+              <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#10191A]/95 border border-white/[0.1] max-w-[calc(100%-24px)]">
                 {dragFeedback ? (
                   <div className="flex items-center gap-2 text-xs font-medium text-[#F7F1E5]">
                     <span>{dragFeedback.label}</span>
@@ -619,21 +651,21 @@ export default function App() {
                 ) : (
                   <>
                     <span className="hidden sm:inline text-[11px] text-[#F7F1E5]/65 whitespace-nowrap">
-                      Drag bone nodes to pose
+                      Drag handles on character to pose
                     </span>
                     <button
                       type="button"
                       onClick={() => rig.handleCaptureKeyframe()}
-                      className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#52B3A6]/20 hover:bg-[#52B3A6]/30 text-[11px] font-medium text-[#8AE0D4] whitespace-nowrap"
+                      className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#52B3A6]/20 hover:bg-[#52B3A6]/30 text-[11px] font-medium text-[#8AE0D4] whitespace-nowrap"
                     >
                       <Bookmark className="w-3 h-3" />
-                      Capture
+                      Save Pose
                     </button>
                     {rig.poseHasOverrides && (
                       <button
                         type="button"
                         onClick={rig.handleResetPose}
-                        className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#D4603A]/20 hover:bg-[#D4603A]/30 text-[11px] font-medium text-[#F29A7C] whitespace-nowrap"
+                        className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4603A]/20 hover:bg-[#D4603A]/30 text-[11px] font-medium text-[#F29A7C] whitespace-nowrap"
                       >
                         <RotateCcw className="w-3 h-3" />
                         Reset
@@ -678,46 +710,61 @@ export default function App() {
               showOnionSkin={isAnimateWorkspace && anim.showOnionSkin && !anim.isClipPlaying}
               onSculptStart={anim.pushAnimUndoCheckpoint}
               onSculptMotion={anim.handleSculptMotion}
+              stageMode={stageMode}
+              onStageModeChange={handleStageModeChange}
+              resetCameraTrigger={resetCameraTrigger}
+              onDioramaDirChange={setDioramaDir}
+              hideBuiltInStageSwitcher
             />
 
-            {/* Single quiet floating status/play control in bottom-left */}
+            {/* Single cohesive floating Stage Toolbar (non-Animate workspaces) */}
             {!isAnimateWorkspace && (
-              <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#0D1A1A]/90 border border-white/[0.09]">
-                <button
-                  type="button"
-                  aria-label={isPlaying && scrubTime === null ? 'Pause animation' : 'Play animation'}
-                  onClick={() => {
-                    setScrubTime(null);
-                    setIsPlaying((p) => !p);
-                  }}
-                  className="p-1 rounded hover:bg-white/10 text-[#6CC7BB] transition-colors"
-                >
-                  {isPlaying && scrubTime === null ? (
-                    <Pause className="w-3.5 h-3.5" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectWorkspace('TEST')}
-                  title="Open Test panel"
-                  className="text-[11px] font-medium text-[#F7F1E5]/80 hover:text-[#F7F1E5] px-1 whitespace-nowrap"
-                >
-                  {activeAnimShort}
-                </button>
-                <span aria-hidden="true" className="text-[#F7F1E5]/20 text-[11px]">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom(1.0)}
-                  title="Reset zoom to 100%"
-                  className="font-mono text-[11px] tabular-nums text-[#F7F1E5]/55 hover:text-[#F7F1E5] px-1"
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-              </div>
+              <StageToolbar
+                activeView={activeView}
+                onSelectView={handleSelectView}
+                stageMode={stageMode}
+                onStageModeChange={handleStageModeChange}
+                dioramaDir={dioramaDir}
+                onReset3DCamera={() => setResetCameraTrigger((n) => n + 1)}
+                animPreset={animPreset}
+                onSelectAnimPreset={(preset) => {
+                  setAnimPreset(preset);
+                  setScrubTime(null);
+                  setIsPlaying(true);
+                  if (preset === 'Hop Turn') {
+                    setHopTurnTrigger((n) => n + 1);
+                  }
+                }}
+                isPlaying={isPlaying}
+                onTogglePlay={() => {
+                  setScrubTime(null);
+                  setIsPlaying((p) => !p);
+                }}
+                animSpeed={animSpeed}
+                onAnimSpeedChange={setAnimSpeed}
+                scrubTime={scrubTime}
+                timelineLoopSec={TIMELINE_LOOP_SEC}
+                timelineInputRef={timelineInputRef}
+                timelineLabelRef={timelineLabelRef}
+                onScrubChange={(val) => {
+                  setScrubTime(val);
+                  if (timelineLabelRef.current) {
+                    timelineLabelRef.current.textContent = `${val.toFixed(2)}s`;
+                  }
+                }}
+                onScrubRelease={() => setScrubTime(null)}
+                onTriggerBounce={triggerImpulse}
+                zoom={zoom}
+                onZoomChange={setZoom}
+                showRig={showRig}
+                onToggleRig={() => setShowRig((v) => !v)}
+                showGhosts={showGhosts}
+                onToggleGhosts={() => setShowGhosts((v) => !v)}
+                debugDepth={debugDepth}
+                onToggleDebugDepth={() => setDebugDepth((v) => !v)}
+                useStickerFilter={useStickerFilter}
+                onToggleSticker={() => setUseStickerFilter((v) => !v)}
+              />
             )}
 
             {/* Stop-motion timeline scrubber dock (Animate workspace only) */}
@@ -760,8 +807,8 @@ export default function App() {
               <div
                 role="status"
                 aria-live="polite"
-                className={`absolute left-1/2 -translate-x-1/2 z-30 px-3.5 py-2 rounded-lg bg-[#0B1213]/96 border border-[#52B3A6]/45 text-xs font-medium text-[#F7F1E5] shadow-xl pointer-events-none whitespace-nowrap ${
-                  isAnimateWorkspace ? 'bottom-32' : 'bottom-4'
+                className={`absolute left-1/2 -translate-x-1/2 z-30 px-3.5 py-2 rounded-lg bg-[#0C1415]/96 border border-[#52B3A6]/45 text-xs font-medium text-[#F7F1E5] shadow-xl pointer-events-none whitespace-nowrap ${
+                  isAnimateWorkspace ? 'bottom-32' : 'bottom-18'
                 }`}
               >
                 {toast}
@@ -771,19 +818,18 @@ export default function App() {
         </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION (< lg) */}
+      {/* MOBILE BOTTOM NAVIGATION (< lg) — Clean 5-Tab Bar */}
       <nav
         aria-label="Mobile studio navigation"
-        className="lg:hidden shrink-0 h-14 grid grid-cols-6 bg-[#0B1213] border-t border-white/[0.08]"
+        className="lg:hidden shrink-0 h-14 grid grid-cols-5 bg-[#0C1415] border-t border-white/[0.07]"
       >
         {(
           [
             { id: 'STAGE', label: 'Stage', icon: Compass },
+            { id: 'STYLE', label: 'Style', icon: Shirt },
             { id: 'EXPRESS', label: 'Express', icon: Smile },
             { id: 'ANIMATE', label: 'Animate', icon: Film },
-            { id: 'CUSTOMIZE', label: 'Customize', icon: Shirt },
-            { id: 'TEST', label: 'Test', icon: FlaskConical },
-            { id: 'LAYERS', label: 'Layers', icon: Layers },
+            { id: 'RIG', label: 'Rig', icon: Sliders },
           ] as const
         ).map(({ id, label, icon: Icon }) => {
           const active = mobileSection === id;
@@ -796,8 +842,8 @@ export default function App() {
                 if (id !== 'STAGE') setWorkspace(id);
                 if (id === 'ANIMATE') anim.setIsClipPlaying(false);
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
-                active ? 'text-[#7DD4C8] bg-white/[0.05]' : 'text-[#F7F1E5]/55'
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                active ? 'text-[#7DD4C8] bg-white/[0.04]' : 'text-[#F7F1E5]/55'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -833,3 +879,4 @@ export default function App() {
     </div>
   );
 }
+

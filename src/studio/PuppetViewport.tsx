@@ -92,6 +92,12 @@ export interface PuppetViewportProps {
   onSculptStart?: () => void;
   onSculptMotion?: (patch: Partial<StopMotionPose>) => void;
   onSculptCommit?: () => void;
+  // Optional controlled 2D / 3D stage mode for unified StageToolbar
+  stageMode?: StageRenderMode;
+  onStageModeChange?: (mode: StageRenderMode) => void;
+  resetCameraTrigger?: number;
+  onDioramaDirChange?: (dir: Direction4) => void;
+  hideBuiltInStageSwitcher?: boolean;
 }
 
 const DRAGGABLE_NODES: { id: CapsuleNodeId; label: string }[] = [
@@ -151,6 +157,11 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   onSculptStart,
   onSculptMotion,
   onSculptCommit,
+  stageMode: controlledStageMode,
+  onStageModeChange,
+  resetCameraTrigger = 0,
+  onDioramaDirChange,
+  hideBuiltInStageSwitcher = false,
 }: PuppetViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pixiMountRef = useRef<HTMLDivElement | null>(null);
@@ -161,7 +172,12 @@ export const PuppetViewport = React.memo(function PuppetViewport({
 
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 960, h: 560 });
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [stageMode, setStageMode] = useState<StageRenderMode>('2D');
+  const [internalStageMode, setInternalStageMode] = useState<StageRenderMode>('2D');
+  const stageMode = controlledStageMode ?? internalStageMode;
+  const setStageMode = (next: StageRenderMode) => {
+    setInternalStageMode(next);
+    onStageModeChange?.(next);
+  };
   const [dioramaDir, setDioramaDir] = useState<Direction4>('SE');
   const [pixiReady, setPixiReady] = useState<boolean>(false);
 
@@ -1179,6 +1195,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       onDioramaDirectionChange: (dir) => {
         if (!cancelled) {
           setDioramaDir(dir);
+          onDioramaDirChange?.(dir);
           dirtyRef.current = true;
           wake();
         }
@@ -1233,6 +1250,14 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     };
   }, []);
 
+  useEffect(() => {
+    if (resetCameraTrigger > 0) {
+      pixiStageRef.current?.resetOrbitCamera();
+      dirtyRef.current = true;
+      wakeLoopRef.current();
+    }
+  }, [resetCameraTrigger]);
+
   const handleToggleStageMode = (nextMode: StageRenderMode) => {
     unlockStudioAudio();
     if (nextMode === stageMode) return;
@@ -1252,65 +1277,67 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       {/* Dedicated empty mount target for PixiJS v8 + @pixi/3d canvas (sibling to React overlays) */}
       <div ref={pixiMountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Top-right compact 2D Stage / 3D Diorama switcher (solid translucent fill, zero backdrop-blur) */}
-      <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
-        {stageMode === '3D' && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1] text-[11px] font-mono tabular-nums text-[#8AE0D4]">
-            <span>{dioramaDir}</span>
+      {/* Optional built-in top-right 2D/3D switcher when not controlled by unified StageToolbar */}
+      {!hideBuiltInStageSwitcher && (
+        <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
+          {stageMode === '3D' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1] text-[11px] font-mono tabular-nums text-[#8AE0D4]">
+              <span>{dioramaDir}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  pixiStageRef.current?.resetOrbitCamera();
+                  dirtyRef.current = true;
+                  wakeLoopRef.current();
+                }}
+                aria-label="Reset 3D camera"
+                title="Reset 3D camera"
+                className="p-0.5 rounded hover:bg-white/10 text-[#F7F1E5]/70 hover:text-[#F7F1E5] transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          <div
+            role="group"
+            aria-label="Stage render mode"
+            className="flex items-center p-0.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1]"
+          >
             <button
               type="button"
-              onClick={() => {
-                pixiStageRef.current?.resetOrbitCamera();
-                dirtyRef.current = true;
-                wakeLoopRef.current();
-              }}
-              aria-label="Reset 3D camera"
-              title="Reset 3D camera"
-              className="p-0.5 rounded hover:bg-white/10 text-[#F7F1E5]/70 hover:text-[#F7F1E5] transition-colors"
+              onClick={() => handleToggleStageMode('2D')}
+              aria-pressed={stageMode === '2D'}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                stageMode === '2D'
+                  ? 'bg-[#52B3A6]/25 text-[#8AE0D4]'
+                  : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
+              }`}
             >
-              <RotateCcw className="w-3 h-3" />
+              <Layers2 className="w-3.5 h-3.5" />
+              2D Stage
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleStageMode('3D')}
+              aria-pressed={stageMode === '3D'}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                stageMode === '3D'
+                  ? 'bg-[#D4603A]/28 text-[#F5B097]'
+                  : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              3D Diorama
             </button>
           </div>
-        )}
-        <div
-          role="group"
-          aria-label="Stage render mode"
-          className="flex items-center p-0.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1]"
-        >
-          <button
-            type="button"
-            onClick={() => handleToggleStageMode('2D')}
-            aria-pressed={stageMode === '2D'}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-              stageMode === '2D'
-                ? 'bg-[#52B3A6]/25 text-[#8AE0D4]'
-                : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
-            }`}
-          >
-            <Layers2 className="w-3.5 h-3.5" />
-            2D Stage
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleStageMode('3D')}
-            aria-pressed={stageMode === '3D'}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-              stageMode === '3D'
-                ? 'bg-[#D4603A]/28 text-[#F5B097]'
-                : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
-            3D Diorama
-          </button>
         </div>
-      </div>
+      )}
 
       {stageMode === '2D' && (Math.abs(panOffset.x) > 8 || Math.abs(panOffset.y) > 8) && (
         <button
           type="button"
           onClick={() => setPanOffset({ x: 0, y: 0 })}
-          className="absolute bottom-4 right-4 z-20 px-3 py-1.5 rounded-md bg-[#122121]/95 border border-[#52B3A6]/40 text-xs font-medium text-[#F7F1E5] hover:bg-[#1B3030] transition-colors"
+          className="absolute bottom-16 right-4 z-20 px-3 py-1.5 rounded-lg bg-[#10191A]/95 border border-[#52B3A6]/40 text-xs font-medium text-[#F7F1E5] hover:bg-[#1B3030] transition-colors"
         >
           Center Stage
         </button>

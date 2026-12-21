@@ -168,7 +168,7 @@ export function TimelineDock({
   return (
     <div
       data-testid="stop-motion-timeline"
-      className="shrink-0 bg-[#0B1415] border-t border-white/[0.09] px-3.5 py-2.5 space-y-2 select-none"
+      className="shrink-0 bg-[#0D1617] border-t border-white/[0.07] px-4 py-2.5 space-y-2 select-none"
     >
       {/* Row 1: Transport, frame readout, key actions, easing, and toggles */}
       <div className="flex flex-wrap items-center justify-between gap-2">

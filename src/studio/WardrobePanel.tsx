@@ -418,9 +418,10 @@ export const WardrobePanel = React.memo(function WardrobePanel({
   onDeleteCustomPreset,
 }: WardrobePanelProps) {
   const [category, setCategory] = useState<WardrobeCategoryId>('OUTFIT');
+  const [showCastTray, setShowCastTray] = useState(false);
   const [showSavePreset, setShowSavePreset] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
-  const [showWoolTray, setShowWoolTray] = useState(false);
+  const [showFinishTray, setShowFinishTray] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
   const [activePaletteId, setActivePaletteId] = useState<SwatchPaletteId>('hearth_roast');
 
@@ -429,6 +430,10 @@ export const WardrobePanel = React.memo(function WardrobePanel({
   }, [selectedSlotId]);
 
   const allPresets = useMemo(() => [...CAST_PRESETS, ...customPresets], [customPresets]);
+  const activePreset = useMemo(
+    () => allPresets.find((p) => p.id === activePresetId) ?? null,
+    [allPresets, activePresetId]
+  );
 
   const currentCategoryDef = useMemo(() => {
     const found = WARDROBE_CATEGORIES.find((c) => c.slots.some((s) => s.id === selectedSlotId));
@@ -497,196 +502,473 @@ export const WardrobePanel = React.memo(function WardrobePanel({
     return null;
   }, [activeColorHex]);
 
+  const cleanSlotLabel = (label: string) => label.replace(/\s*\(L\d+\)/g, '').trim();
+
+  const characterSwatch =
+    wardrobe.apronStyle !== 'none'
+      ? wardrobe.apronHex
+      : wardrobe.garmentStyle !== 'none'
+        ? wardrobe.garmentHex
+        : wardrobe.woolBaseHex;
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
-      {/* Unified Customize header with Wardrobe / Catalog mode switch */}
-      {onOpenCatalog && (
-        <div className="shrink-0 px-4 pt-3 pb-2.5 border-b border-white/[0.07]">
-          <div
-            role="tablist"
-            aria-label="Customize mode"
-            className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0B1213] border border-white/[0.06]"
+    <div className="flex flex-col h-full min-h-0 bg-[#111A1B]">
+      {/* Compact Character Switcher + Catalog Trigger */}
+      <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.07] space-y-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={showCastTray}
+            onClick={() => setShowCastTray((v) => !v)}
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B1213] hover:bg-[#152224] border border-white/[0.08] transition-colors text-left"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              className="py-1.5 px-2 rounded-md bg-[#1D2E30] text-xs font-medium text-[#F7F1E5] whitespace-nowrap"
-            >
-              Wardrobe
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              onClick={onOpenCatalog}
-              className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium text-[#F7F1E5]/55 hover:text-[#F7F1E5] transition-colors whitespace-nowrap"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              Catalog
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
-        {/* 1. HEARTH & ROAST CAST PRESETS */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-[#F7F1E5]/85">Cast Presets</h2>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onStripAll}
-                disabled={!hasEquippedItems}
-                title="Strip all hair, face, clothes, footwear, headwear, and props"
-                className="flex items-center gap-1 px-2 py-1 rounded-md border border-white/10 bg-[#0E1617]/80 hover:border-[#F29A7C]/60 hover:text-[#F29A7C] disabled:opacity-35 disabled:pointer-events-none text-[11px] font-medium text-[#F7F1E5]/75 transition-colors whitespace-nowrap"
-              >
-                <Eraser className="w-3 h-3" />
-                Strip All
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSavePreset((v) => !v)}
-                className="flex items-center gap-1 text-[11px] font-medium text-[#7DD4C8] hover:text-[#A4E6DD] transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Save Look
-              </button>
-            </div>
-          </div>
-
-          {showSavePreset && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = newPresetName.trim();
-                if (!trimmed) return;
-                onSaveCustomPreset(trimmed);
-                setNewPresetName('');
-                setShowSavePreset(false);
-              }}
-              className="flex gap-1.5"
-            >
-              <input
-                type="text"
-                aria-label="Custom preset name"
-                value={newPresetName}
-                onChange={(e) => setNewPresetName(e.target.value)}
-                placeholder="Name your character..."
-                autoFocus
-                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#0E1617] border border-white/12 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+            <span className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                style={{ backgroundColor: characterSwatch }}
               />
-              <button
-                type="submit"
-                disabled={!newPresetName.trim()}
-                className="px-3 py-1.5 rounded-md bg-[#D4603A] hover:bg-[#DF6D47] disabled:opacity-40 text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
-              >
-                Save
-              </button>
-            </form>
-          )}
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {allPresets.map((preset) => {
-              const isActive = activePresetId === preset.id;
-              const swatch =
-                preset.wardrobe.apronStyle !== 'none'
-                  ? preset.wardrobe.apronHex
-                  : preset.wardrobe.garmentStyle !== 'none'
-                    ? preset.wardrobe.garmentHex
-                    : preset.wardrobe.woolBaseHex;
-
-              return (
-                <div
-                  key={preset.id}
-                  className={`group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border transition-colors duration-75 ${
-                    isActive
-                      ? 'bg-[#D4603A]/16 border-[#D4603A]/75 text-[#F7F1E5]'
-                      : 'bg-[#0E1617]/70 border-white/[0.07] text-[#F7F1E5]/80 hover:bg-[#192627] hover:border-white/15'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onApplyPreset(preset)}
-                    title={preset.subtitle}
-                    className="flex-1 flex items-center gap-2 text-left min-w-0"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                      style={{ backgroundColor: swatch }}
-                    />
-                    <span className="text-xs font-medium truncate">{preset.label}</span>
-                  </button>
-                  {preset.isCustom && (
-                    <button
-                      type="button"
-                      aria-label={`Delete preset ${preset.label}`}
-                      onClick={() => onDeleteCustomPreset(preset.id)}
-                      className="p-1 rounded text-[#F7F1E5]/40 hover:text-[#F29A7C] hover:bg-white/5 shrink-0"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 2. ARTISTIC COLOR MEDIUM & WOOL BASE TRAY */}
-        <section className="pt-4 border-t border-white/[0.07] space-y-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="flex items-center gap-1.5 font-medium text-[#F7F1E5]/85">
-                <Paintbrush className="w-3.5 h-3.5 text-[#52B3A6]" />
-                Artistic Medium
+              <span className="text-xs font-semibold text-[#F7F1E5] truncate">
+                {activePreset ? activePreset.label : 'Custom Character'}
               </span>
-              <span className="text-[11px] text-[#F7F1E5]/55 truncate">
-                {activeMediumDef.label}
-              </span>
-            </div>
-            <div
-              role="group"
-              aria-label="Character color medium"
-              className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]"
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[#F7F1E5]/50 shrink-0 transition-transform ${
+                showCastTray ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {onOpenCatalog && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              title="Browse full visual catalog"
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-xs font-medium text-[#F7F1E5]/75 hover:text-[#F7F1E5] transition-colors whitespace-nowrap shrink-0"
             >
-              {COLOR_MEDIUMS.map((m) => {
-                const active = activeMedium === m.id;
+              <LayoutGrid className="w-3.5 h-3.5 text-[#7DD4C8]" />
+              <span>Catalog</span>
+            </button>
+          )}
+        </div>
+
+        {/* Collapsible Cast & Saved Presets Tray */}
+        {showCastTray && (
+          <div className="pt-1 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-[#F7F1E5]/50">
+                Characters &amp; Saved Looks
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStripAll();
+                    setShowCastTray(false);
+                  }}
+                  disabled={!hasEquippedItems}
+                  title="Clear all outfit, hair, and props"
+                  className="flex items-center gap-1 text-[11px] font-medium text-[#F7F1E5]/60 hover:text-[#F29A7C] disabled:opacity-30 transition-colors whitespace-nowrap"
+                >
+                  <Eraser className="w-3 h-3" />
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSavePreset((v) => !v)}
+                  className="flex items-center gap-1 text-[11px] font-medium text-[#7DD4C8] hover:text-[#A4E6DD] transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3 h-3" />
+                  Save Look
+                </button>
+              </div>
+            </div>
+
+            {showSavePreset && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = newPresetName.trim();
+                  if (!trimmed) return;
+                  onSaveCustomPreset(trimmed);
+                  setNewPresetName('');
+                  setShowSavePreset(false);
+                }}
+                className="flex gap-1.5"
+              >
+                <input
+                  type="text"
+                  aria-label="Custom preset name"
+                  value={newPresetName}
+                  onChange={(e) => setNewPresetName(e.target.value)}
+                  placeholder="Name this look..."
+                  autoFocus
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/12 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+                />
+                <button
+                  type="submit"
+                  disabled={!newPresetName.trim()}
+                  className="px-3 py-1.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] disabled:opacity-40 text-xs font-semibold text-[#F7F1E5] transition-colors whitespace-nowrap"
+                >
+                  Save
+                </button>
+              </form>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto studio-scroll pr-0.5">
+              {allPresets.map((preset) => {
+                const isActive = activePresetId === preset.id;
+                const swatch =
+                  preset.wardrobe.apronStyle !== 'none'
+                    ? preset.wardrobe.apronHex
+                    : preset.wardrobe.garmentStyle !== 'none'
+                      ? preset.wardrobe.garmentHex
+                      : preset.wardrobe.woolBaseHex;
+
                 return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    title={`${m.label} — ${m.desc}`}
-                    onClick={() => onUpdateWardrobe({ colorMedium: m.id })}
-                    className={`py-1.5 px-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      active
-                        ? 'bg-[#1D2E30] text-[#F7F1E5]'
-                        : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                  <div
+                    key={preset.id}
+                    className={`flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg transition-colors ${
+                      isActive
+                        ? 'bg-[#D4603A]/20 text-[#F7F1E5] ring-1 ring-[#D4603A]/60'
+                        : 'bg-white/[0.03] text-[#F7F1E5]/78 hover:bg-white/[0.07]'
                     }`}
                   >
-                    {m.shortLabel}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onApplyPreset(preset);
+                        setShowCastTray(false);
+                      }}
+                      title={preset.subtitle}
+                      className="flex-1 flex items-center gap-2 text-left min-w-0"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
+                        style={{ backgroundColor: swatch }}
+                      />
+                      <span className="text-xs font-medium truncate">{preset.label}</span>
+                    </button>
+                    {preset.isCustom && (
+                      <button
+                        type="button"
+                        aria-label={`Delete preset ${preset.label}`}
+                        onClick={() => onDeleteCustomPreset(preset.id)}
+                        className="p-1 rounded text-[#F7F1E5]/40 hover:text-[#F29A7C] hover:bg-white/5 shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
           </div>
+        )}
 
+        {/* Category Strip — Immediately accessible at the top */}
+        <div
+          role="tablist"
+          aria-label="Wardrobe categories"
+          className="grid grid-cols-4 gap-1 pt-0.5"
+        >
+          {CATEGORY_TABS.map(({ id, shortLabel, icon: Icon }) => {
+            const isActive = activeCategory === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectCategory(id)}
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'bg-[#1D2E30] text-[#F7F1E5]'
+                    : 'text-[#F7F1E5]/52 hover:text-[#F7F1E5] hover:bg-white/[0.04]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#52B3A6]' : ''}`} />
+                <span className="truncate">{shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Scrollable Wardrobe Workspace */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-5">
+        {/* 1. Slot Selector (only shows multi-slot list when category has > 1 slot) */}
+        {currentCategoryDef.slots.length > 1 && (
+          <section className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {currentCategoryDef.slots.map((slot) => {
+                const meta = getSlotMeta(slot.id, wardrobe);
+                const isSelected = selectedSlotId === slot.id;
+                const label = cleanSlotLabel(slot.label);
+                return (
+                  <div
+                    key={slot.id}
+                    className={`inline-flex items-center rounded-lg transition-colors ${
+                      isSelected
+                        ? 'bg-[#1D2E30] text-[#F7F1E5] ring-1 ring-[#52B3A6]/60'
+                        : 'bg-white/[0.04] text-[#F7F1E5]/72 hover:bg-white/[0.08] hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectSlot(slot.id)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap"
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          meta.isEquipped ? 'border border-white/25' : 'border border-white/20 opacity-30'
+                        }`}
+                        style={{
+                          backgroundColor: meta.isEquipped ? meta.swatchHex : 'transparent',
+                        }}
+                      />
+                      <span>{label}</span>
+                    </button>
+                    {meta.styleKey && meta.isEquipped && slot.id !== 'bodyArchetype' && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${label}`}
+                        title={`Remove ${label}`}
+                        onClick={() =>
+                          onUpdateWardrobe({ [meta.styleKey!]: 'none' } as Partial<CapsuleWardrobeConfig>)
+                        }
+                        className="pr-2 pl-0.5 py-1.5 text-[#F7F1E5]/35 hover:text-[#F29A7C] transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 2. Style Designs Picker */}
+        {filteredStyles && slotMeta.styles && slotMeta.styleKey && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#F7F1E5]/85">
+                {selectedSlotId === 'bodyArchetype'
+                  ? 'Body Shape'
+                  : cleanSlotLabel(
+                      currentCategoryDef.slots.find((s) => s.id === selectedSlotId)?.label ?? 'Style'
+                    )}
+              </span>
+              <span className="text-[11px] text-[#F7F1E5]/45 truncate">{slotMeta.summary}</span>
+            </div>
+
+            {selectedSlotId === 'bodyArchetype' && (
+              <p className="text-[11.5px] text-[#F7F1E5]/52 leading-relaxed">
+                {BODY_ARCHETYPE_BY_ID[wardrobe.bodyArchetype ?? 'classic_bean']?.desc}
+              </p>
+            )}
+
+            {slotMeta.styles.length > 10 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#F7F1E5]/35 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  aria-label="Filter designs"
+                  value={styleSearch}
+                  onChange={(e) => setStyleSearch(e.target.value)}
+                  placeholder={`Search ${slotMeta.styles.length - 1} designs...`}
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.08] text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto studio-scroll pr-0.5">
+              {filteredStyles.map((opt) => {
+                const isChosen = slotMeta.styleValue === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={
+                      selectedSlotId === 'bodyArchetype'
+                        ? BODY_ARCHETYPE_BY_ID[opt.id as BodyArchetypeId]?.desc
+                        : undefined
+                    }
+                    onClick={() => {
+                      if (selectedSlotId === 'bodyArchetype') {
+                        onSelectBodyArchetype(opt.id as BodyArchetypeId);
+                        return;
+                      }
+                      const patch: Partial<CapsuleWardrobeConfig> = {
+                        [slotMeta.styleKey!]: opt.id,
+                      };
+                      if (opt.defaultColorHex && slotMeta.colorKey && opt.id !== 'none') {
+                        (patch as Record<string, unknown>)[slotMeta.colorKey] = opt.defaultColorHex;
+                      }
+                      if (opt.defaultPattern && slotMeta.patternKey && opt.id !== 'none') {
+                        (patch as Record<string, unknown>)[slotMeta.patternKey] = opt.defaultPattern;
+                      }
+                      onUpdateWardrobe(patch);
+                    }}
+                    className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg text-xs text-left transition-colors ${
+                      isChosen
+                        ? 'bg-[#52B3A6]/20 ring-1 ring-[#52B3A6]/75 text-[#F7F1E5] font-semibold'
+                        : 'bg-white/[0.03] text-[#F7F1E5]/75 hover:bg-white/[0.07] hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {isChosen && <Check className="w-3.5 h-3.5 text-[#7DD4C8] shrink-0" />}
+                  </button>
+                );
+              })}
+              {filteredStyles.length === 0 && (
+                <p className="col-span-2 py-4 text-center text-xs text-[#F7F1E5]/45">
+                  No designs match “{styleSearch}”
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 3. Color & Fabric Texture */}
+        {activeColorHex && slotMeta.colorKey && (
+          <section className="space-y-3.5 pt-4 border-t border-white/[0.07]">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-semibold text-[#F7F1E5]/85">Color</span>
+                  <span className="text-[11px] text-[#F7F1E5]/45 truncate">
+                    {matchedSwatch ? matchedSwatch.name : activeColorHex.toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    aria-label="Color palette"
+                    value={activePalette.id}
+                    onChange={(e) => setActivePaletteId(e.target.value as SwatchPaletteId)}
+                    className="px-2 py-1 rounded-md bg-[#0A1112] border border-white/[0.09] text-[11px] text-[#F7F1E5]/80 focus:outline-none focus:border-[#52B3A6]"
+                  >
+                    {ARTIST_COLOR_PALETTES.map((pal) => (
+                      <option key={pal.id} value={pal.id}>
+                        {pal.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label
+                    title="Pick any custom color"
+                    className="flex items-center justify-center w-6 h-6 rounded-md border border-white/15 overflow-hidden cursor-pointer shrink-0"
+                    style={{ backgroundColor: activeColorHex }}
+                  >
+                    <input
+                      type="color"
+                      aria-label="Custom color"
+                      value={activeColorHex}
+                      onChange={(e) =>
+                        onUpdateWardrobe({
+                          [slotMeta.colorKey!]: e.target.value,
+                        } as Partial<CapsuleWardrobeConfig>)
+                      }
+                      className="opacity-0 w-full h-full cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-8 gap-1.5">
+                {activePalette.swatches.map((swatch) => {
+                  const isSelected = activeColorHex.toLowerCase() === swatch.hex.toLowerCase();
+                  return (
+                    <button
+                      key={`${activePalette.id}-${swatch.hex}-${swatch.name}`}
+                      type="button"
+                      aria-label={`Color ${swatch.name}`}
+                      title={swatch.name}
+                      onClick={() =>
+                        onUpdateWardrobe({
+                          [slotMeta.colorKey!]: swatch.hex,
+                        } as Partial<CapsuleWardrobeConfig>)
+                      }
+                      className={`h-7 rounded-md border transition-transform ${
+                        isSelected
+                          ? 'border-[#F7F1E5] scale-110 ring-2 ring-[#52B3A6]'
+                          : 'border-white/15 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.hex }}
+                    />
+                  );
+                })}
+              </div>
+
+              {activePalette.recommendedMedium !== activeMedium && (
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#F7F1E5]/48">
+                  <span className="truncate">
+                    Pairs well with{' '}
+                    {COLOR_MEDIUMS.find((m) => m.id === activePalette.recommendedMedium)?.label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateWardrobe({ colorMedium: activePalette.recommendedMedium })
+                    }
+                    className="text-[#7DD4C8] hover:underline whitespace-nowrap shrink-0 font-medium"
+                  >
+                    Apply medium
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activePattern && slotMeta.patternKey && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-medium text-[#F7F1E5]/52">Fabric Texture</div>
+                <div className="grid grid-cols-5 gap-1">
+                  {VECTOR_PATTERNS.map((pat) => {
+                    const active = activePattern === pat.id;
+                    return (
+                      <button
+                        key={pat.id}
+                        type="button"
+                        title={`${pat.label} — ${pat.desc}`}
+                        onClick={() =>
+                          onUpdateWardrobe({
+                            [slotMeta.patternKey!]: pat.id,
+                          } as Partial<CapsuleWardrobeConfig>)
+                        }
+                        className={`py-1.5 px-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1D2E30] text-[#F7F1E5] ring-1 ring-[#52B3A6]/60'
+                            : 'bg-white/[0.03] text-[#F7F1E5]/58 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {pat.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 4. Collapsible Finish, Wool Base & Outline Ink (progressive disclosure) */}
+        <section className="pt-4 border-t border-white/[0.07]">
           <button
             type="button"
-            onClick={() => setShowWoolTray((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 text-left py-1 text-xs font-medium text-[#F7F1E5]/80 hover:text-[#F7F1E5] transition-colors"
+            aria-expanded={showFinishTray}
+            onClick={() => setShowFinishTray((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 py-1 text-left text-xs font-medium text-[#F7F1E5]/80 hover:text-[#F7F1E5] transition-colors"
           >
             <span className="flex items-center gap-2">
-              <Palette className="w-3.5 h-3.5 text-[#52B3A6]" />
-              Wool Base &amp; Outline Ink
+              <Paintbrush className="w-3.5 h-3.5 text-[#52B3A6]" />
+              <span>Medium, Base &amp; Outline</span>
             </span>
-            <span className="flex items-center gap-2 text-[11px] text-[#F7F1E5]/50">
+            <span className="flex items-center gap-2 text-[11px] text-[#F7F1E5]/48">
+              <span className="truncate max-w-[110px]">{activeMediumDef.shortLabel}</span>
               <span
-                className="w-3.5 h-3.5 rounded-full border border-white/25"
+                className="w-3 h-3 rounded-full border border-white/25"
                 style={{ backgroundColor: wardrobe.woolBaseHex }}
               />
-              <span className="font-mono tabular-nums">{wardrobe.inkWidth.toFixed(1)}px</span>
-              {showWoolTray ? (
+              {showFinishTray ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -694,11 +976,42 @@ export const WardrobePanel = React.memo(function WardrobePanel({
             </span>
           </button>
 
-          {showWoolTray && (
-            <div className="space-y-3.5 pt-1">
+          {showFinishTray && (
+            <div className="space-y-4 pt-3.5">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-[#F7F1E5]/60">
-                  <span>Wool Base Tone</span>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#F7F1E5]/55">Artistic Medium</span>
+                  <span className="text-[#F7F1E5]/75">{activeMediumDef.label}</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Character color medium"
+                  className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-[#0A1112]"
+                >
+                  {COLOR_MEDIUMS.map((m) => {
+                    const active = activeMedium === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        title={`${m.label} — ${m.desc}`}
+                        onClick={() => onUpdateWardrobe({ colorMedium: m.id })}
+                        className={`py-1.5 px-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          active
+                            ? 'bg-[#1D2E30] text-[#F7F1E5]'
+                            : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                        }`}
+                      >
+                        {m.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-[#F7F1E5]/55">
+                  <span>Base Wool Tone</span>
                   <label className="flex items-center gap-1.5 font-mono tabular-nums cursor-pointer hover:text-[#F7F1E5]">
                     <span>{wardrobe.woolBaseHex.toUpperCase()}</span>
                     <input
@@ -736,7 +1049,7 @@ export const WardrobePanel = React.memo(function WardrobePanel({
               </div>
 
               <div className="grid grid-cols-[auto_1fr] items-center gap-3">
-                <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0E1617] border border-white/10 text-xs cursor-pointer">
+                <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.08] text-xs cursor-pointer">
                   <span className="text-[#F7F1E5]/75">Ink</span>
                   <input
                     type="color"
@@ -759,307 +1072,6 @@ export const WardrobePanel = React.memo(function WardrobePanel({
                   compact
                 />
               </div>
-            </div>
-          )}
-        </section>
-
-        {/* 3. CATEGORY SELECTOR (7 categories in clean grid) */}
-        <section className="space-y-3 pt-4 border-t border-white/[0.07]">
-          <div
-            role="tablist"
-            aria-label="Wardrobe categories"
-            className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]"
-          >
-            {CATEGORY_TABS.map(({ id, shortLabel, icon: Icon }) => {
-              const isActive = activeCategory === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => handleSelectCategory(id)}
-                  className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    isActive
-                      ? 'bg-[#1D2E30] text-[#F7F1E5]'
-                      : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]/90'
-                  }`}
-                >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#52B3A6]' : ''}`} />
-                  <span className="truncate">{shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 4. SLOTS LIST */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium text-[#F7F1E5]/55">Equipped Parts</div>
-            <div className="space-y-1">
-              {currentCategoryDef.slots.map((slot) => {
-                const meta = getSlotMeta(slot.id, wardrobe);
-                const isSelected = selectedSlotId === slot.id;
-                return (
-                  <div
-                    key={slot.id}
-                    className={`flex items-center justify-between gap-1.5 px-3 py-2 rounded-lg border transition-colors ${
-                      isSelected
-                        ? 'bg-[#1D2E30] border-[#52B3A6]/65 text-[#F7F1E5]'
-                        : 'bg-[#0E1617]/60 border-transparent hover:border-white/10 text-[#F7F1E5]/80 hover:bg-[#182526]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectSlot(slot.id)}
-                      className="flex-1 flex items-center justify-between gap-2 text-left min-w-0"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-3 h-3 rounded-sm border border-white/25 shrink-0"
-                          style={{
-                            backgroundColor: meta.isEquipped ? meta.swatchHex : 'transparent',
-                          }}
-                        />
-                        <span className="text-xs font-medium truncate">{slot.label}</span>
-                      </span>
-                      <span className="text-[11px] text-[#F7F1E5]/50 shrink-0 truncate max-w-[112px]">
-                        {meta.summary}
-                      </span>
-                    </button>
-                    {meta.styleKey && meta.isEquipped && selectedSlotId !== 'bodyArchetype' && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${slot.label}`}
-                        title={`Clear ${slot.label}`}
-                        onClick={() =>
-                          onUpdateWardrobe({ [meta.styleKey!]: 'none' } as Partial<CapsuleWardrobeConfig>)
-                        }
-                        className="p-1 rounded text-[#F7F1E5]/40 hover:text-[#F29A7C] hover:bg-white/5 shrink-0"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 5. STYLE PICKER (with quick search for expanded 16–28 silhouette libraries) */}
-          {filteredStyles && slotMeta.styles && slotMeta.styleKey && (
-            <div className="space-y-2 pt-3 border-t border-white/[0.07]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                  {selectedSlotId === 'bodyArchetype'
-                    ? `Archetypes · ${slotMeta.styles.length} builds`
-                    : `Style · ${slotMeta.styles.length - 1} designs`}
-                </span>
-                {styleSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setStyleSearch('')}
-                    className="text-[10.5px] text-[#7DD4C8] hover:underline"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-
-              {selectedSlotId === 'bodyArchetype' && (
-                <p className="text-[11px] text-[#F7F1E5]/50 leading-relaxed">
-                  {BODY_ARCHETYPE_BY_ID[wardrobe.bodyArchetype ?? 'classic_bean']?.desc}
-                </p>
-              )}
-
-              {slotMeta.styles.length > 10 && (
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#F7F1E5]/35 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    aria-label="Filter slot styles"
-                    value={styleSearch}
-                    onChange={(e) => setStyleSearch(e.target.value)}
-                    placeholder="Filter designs..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#0E1617] border border-white/[0.08] text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto studio-scroll pr-0.5">
-                {filteredStyles.map((opt) => {
-                  const isChosen = slotMeta.styleValue === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      title={
-                        selectedSlotId === 'bodyArchetype'
-                          ? BODY_ARCHETYPE_BY_ID[opt.id as BodyArchetypeId]?.desc
-                          : undefined
-                      }
-                      onClick={() => {
-                        if (selectedSlotId === 'bodyArchetype') {
-                          onSelectBodyArchetype(opt.id as BodyArchetypeId);
-                          return;
-                        }
-                        const patch: Partial<CapsuleWardrobeConfig> = {
-                          [slotMeta.styleKey!]: opt.id,
-                        };
-                        if (opt.defaultColorHex && slotMeta.colorKey && opt.id !== 'none') {
-                          (patch as Record<string, unknown>)[slotMeta.colorKey] = opt.defaultColorHex;
-                        }
-                        if (opt.defaultPattern && slotMeta.patternKey && opt.id !== 'none') {
-                          (patch as Record<string, unknown>)[slotMeta.patternKey] = opt.defaultPattern;
-                        }
-                        onUpdateWardrobe(patch);
-                      }}
-                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg text-xs text-left transition-colors border ${
-                        isChosen
-                          ? 'bg-[#52B3A6]/20 border-[#52B3A6] text-[#F7F1E5] font-semibold'
-                          : 'bg-[#0E1617]/75 border-white/[0.07] text-[#F7F1E5]/75 hover:bg-[#192627] hover:text-[#F7F1E5]'
-                      }`}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {isChosen && <Check className="w-3.5 h-3.5 text-[#7DD4C8] shrink-0" />}
-                    </button>
-                  );
-                })}
-                {filteredStyles.length === 0 && (
-                  <p className="col-span-2 py-3 text-center text-xs text-[#F7F1E5]/45">
-                    No designs match “{styleSearch}”
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* 6. ARTISTIC SWATCH STUDIO & FABRIC TEXTURE */}
-          {activeColorHex && slotMeta.colorKey && (
-            <div className="space-y-3.5 pt-3 border-t border-white/[0.07]">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-[#F7F1E5]/65 truncate">
-                    {matchedSwatch ? matchedSwatch.name : activePalette.label}
-                  </span>
-                  <label className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#F7F1E5]/70 cursor-pointer hover:text-[#F7F1E5] shrink-0">
-                    <span>{activeColorHex.toUpperCase()}</span>
-                    <input
-                      type="color"
-                      aria-label="Custom slot color"
-                      value={activeColorHex}
-                      onChange={(e) =>
-                        onUpdateWardrobe({
-                          [slotMeta.colorKey!]: e.target.value,
-                        } as Partial<CapsuleWardrobeConfig>)
-                      }
-                      className="w-4 h-4 bg-transparent border-0 cursor-pointer"
-                    />
-                  </label>
-                </div>
-
-                {/* 6 Artist Swatch Palette Collections */}
-                <div
-                  role="tablist"
-                  aria-label="Artist swatch collections"
-                  className="grid grid-cols-6 gap-1 p-0.5 rounded-md bg-[#0E1617] border border-white/[0.06]"
-                >
-                  {ARTIST_COLOR_PALETTES.map((pal) => {
-                    const isPalActive = pal.id === activePalette.id;
-                    return (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isPalActive}
-                        title={`${pal.label} — ${pal.desc}`}
-                        onClick={() => setActivePaletteId(pal.id)}
-                        className={`py-1 px-0.5 rounded text-[10.5px] font-medium whitespace-nowrap transition-colors ${
-                          isPalActive
-                            ? 'bg-[#1D2E30] text-[#F7F1E5]'
-                            : 'text-[#F7F1E5]/50 hover:text-[#F7F1E5]'
-                        }`}
-                      >
-                        {pal.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 16 Curated Swatches */}
-                <div className="grid grid-cols-8 gap-1.5">
-                  {activePalette.swatches.map((swatch) => {
-                    const isSelected = activeColorHex.toLowerCase() === swatch.hex.toLowerCase();
-                    return (
-                      <button
-                        key={`${activePalette.id}-${swatch.hex}-${swatch.name}`}
-                        type="button"
-                        aria-label={`Color ${swatch.name}`}
-                        title={swatch.code ? `${swatch.name} (${swatch.hex})` : swatch.name}
-                        onClick={() =>
-                          onUpdateWardrobe({
-                            [slotMeta.colorKey!]: swatch.hex,
-                          } as Partial<CapsuleWardrobeConfig>)
-                        }
-                        className={`h-7 rounded-md border transition-transform ${
-                          isSelected
-                            ? 'border-[#F7F1E5] scale-110 ring-2 ring-[#52B3A6]'
-                            : 'border-white/15 hover:scale-105'
-                        }`}
-                        style={{ backgroundColor: swatch.hex }}
-                      />
-                    );
-                  })}
-                </div>
-
-                {/* Optional quick medium match bar when browsing Pastel / Water / Oil / Copic swatches */}
-                {activePalette.recommendedMedium !== activeMedium && (
-                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#F7F1E5]/50">
-                    <span className="truncate">
-                      Best with{' '}
-                      {COLOR_MEDIUMS.find((m) => m.id === activePalette.recommendedMedium)?.label}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateWardrobe({ colorMedium: activePalette.recommendedMedium })
-                      }
-                      className="text-[#7DD4C8] hover:underline whitespace-nowrap shrink-0 font-medium"
-                    >
-                      Switch Medium
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {activePattern && slotMeta.patternKey && (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-medium text-[#F7F1E5]/55">Fabric Texture</div>
-                  <div className="grid grid-cols-5 gap-1">
-                    {VECTOR_PATTERNS.map((pat) => {
-                      const active = activePattern === pat.id;
-                      return (
-                        <button
-                          key={pat.id}
-                          type="button"
-                          title={`${pat.label} — ${pat.desc}`}
-                          onClick={() =>
-                            onUpdateWardrobe({
-                              [slotMeta.patternKey!]: pat.id,
-                            } as Partial<CapsuleWardrobeConfig>)
-                          }
-                          className={`py-1.5 px-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-[#1D2E30] border-[#52B3A6]/70 text-[#F7F1E5]'
-                              : 'bg-[#0E1617]/75 border-white/[0.06] text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
-                          }`}
-                        >
-                          {pat.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </section>

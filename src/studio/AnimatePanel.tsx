@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
   ClipboardCopy,
   ClipboardPaste,
   Copy,
@@ -91,6 +93,7 @@ export function AnimatePanel({
   const [limbTab, setLimbTab] = useState<LimbGroupTab>('BODY');
   const [bakePreset, setBakePreset] = useState<AnimPresetId>('Walk Waddle');
   const [lockSquashVolume, setLockSquashVolume] = useState<boolean>(true);
+  const [showClipTools, setShowClipTools] = useState<boolean>(false);
 
   const starterClips = clips.filter((c) => c.isBuiltIn);
   const customClips = clips.filter((c) => !c.isBuiltIn);
@@ -107,9 +110,9 @@ export function AnimatePanel({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0F1718] min-h-0">
+    <div className="flex flex-col h-full bg-[#111A1B] min-h-0">
       {/* Header with active action summary */}
-      <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.08] space-y-2.5">
+      <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.07] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-[13px] font-semibold text-[#F7F1E5] truncate">
@@ -123,7 +126,7 @@ export function AnimatePanel({
           <button
             type="button"
             onClick={() => onDuplicateClip(activeClip.id)}
-            title="Save a duplicate action preset"
+            title="Duplicate this clip"
             className="p-1.5 rounded-md text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors shrink-0"
           >
             <Copy className="w-3.5 h-3.5" />
@@ -133,7 +136,7 @@ export function AnimatePanel({
         <div
           role="tablist"
           aria-label="Animate panel sections"
-          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0A1112] border border-white/[0.06]"
+          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0A1112]"
         >
           {(
             [
@@ -747,20 +750,20 @@ export function AnimatePanel({
         {panelTab === 'ACTIONS' && (
           <div className="space-y-4">
             {/* Active clip settings */}
-            <div className="space-y-3 pb-4 border-b border-white/[0.08]">
+            <div className="space-y-3 pb-4 border-b border-white/[0.07]">
               <div className="space-y-1">
                 <label
                   htmlFor="clip-name-input"
                   className="text-[11px] font-medium text-[#F7F1E5]/55"
                 >
-                  Action Name
+                  Clip Name
                 </label>
                 <input
                   id="clip-name-input"
                   type="text"
                   value={activeClip.name}
                   onChange={(e) => onUpdateClipMeta({ name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 text-xs text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] text-xs text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
                 />
               </div>
 
@@ -779,11 +782,11 @@ export function AnimatePanel({
                         onUpdateClipMeta({ durationSec: Math.min(10, Math.max(0.4, val)) });
                       }
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 font-mono text-xs tabular-nums text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] font-mono text-xs tabular-nums text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Stop-Mo FPS</span>
+                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Frame Rate</span>
                   <div className="grid grid-cols-4 gap-1">
                     {STOP_MOTION_FPS_OPTIONS.map((fps) => (
                       <button
@@ -793,7 +796,7 @@ export function AnimatePanel({
                         className={`py-1.5 rounded-md font-mono text-[11px] tabular-nums transition-colors ${
                           activeClip.fps === fps
                             ? 'bg-[#52B3A6] text-[#0A1313] font-bold'
-                            : 'bg-[#0A1112] text-[#F7F1E5]/65 hover:text-[#F7F1E5] border border-white/[0.07]'
+                            : 'bg-white/[0.04] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
                         }`}
                       >
                         {fps}
@@ -803,73 +806,88 @@ export function AnimatePanel({
                 </div>
               </div>
 
-              {/* Clip timing helpers */}
-              <div className="grid grid-cols-3 gap-1.5 pt-1">
-                <button
-                  type="button"
-                  disabled={activeClip.keyframes.length <= 1}
-                  onClick={onSpaceKeysEvenly}
-                  title="Space all keyframes evenly across duration"
-                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                >
-                  <ArrowLeftRight className="w-3 h-3 text-[#7DD4C8]" />
-                  Space
-                </button>
-                <button
-                  type="button"
-                  disabled={activeClip.keyframes.length <= 1}
-                  onClick={onReverseClip}
-                  title="Reverse keyframe timing"
-                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                >
-                  <FlipHorizontal2 className="w-3 h-3 text-[#E3B261]" />
-                  Reverse
-                </button>
-                <button
-                  type="button"
-                  disabled={activeClip.keyframes.length <= 1}
-                  onClick={onMakePingPong}
-                  title="Append reversed return keyframes for a seamless loop"
-                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                >
-                  <Repeat2 className="w-3 h-3 text-[#F29A7C]" />
-                  Ping-Pong
-                </button>
-              </div>
-            </div>
-
-            {/* New / Bake controls */}
-            <div className="space-y-2">
               <button
                 type="button"
                 onClick={onCreateBlankClip}
                 className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] text-xs font-semibold text-[#F7F1E5] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Blank Action
+                New Blank Clip
               </button>
 
-              <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="Procedural motion to bake"
-                  value={bakePreset}
-                  onChange={(e) => setBakePreset(e.target.value as AnimPresetId)}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 text-xs text-[#F7F1E5]"
-                >
-                  {SIMULATION_ANIM_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id}
-                    </option>
-                  ))}
-                </select>
+              {/* Collapsible Timing & Bake Utilities */}
+              <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() => onBakeFromProcedural(bakePreset)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#162728] hover:bg-[#1E3536] border border-[#52B3A6]/35 text-xs font-medium text-[#8AE0D4] whitespace-nowrap shrink-0 transition-colors"
+                  aria-expanded={showClipTools}
+                  onClick={() => setShowClipTools((v) => !v)}
+                  className="w-full flex items-center justify-between py-1 text-[11.5px] font-medium text-[#F7F1E5]/65 hover:text-[#F7F1E5]"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  Bake
+                  <span>Timing &amp; Motion Bake Tools</span>
+                  {showClipTools ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
+                  )}
                 </button>
+                {showClipTools && (
+                  <div className="space-y-2.5 pt-2">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={activeClip.keyframes.length <= 1}
+                        onClick={onSpaceKeysEvenly}
+                        title="Space all keyframes evenly across duration"
+                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                      >
+                        <ArrowLeftRight className="w-3 h-3 text-[#7DD4C8]" />
+                        Space
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeClip.keyframes.length <= 1}
+                        onClick={onReverseClip}
+                        title="Reverse keyframe timing"
+                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                      >
+                        <FlipHorizontal2 className="w-3 h-3 text-[#E3B261]" />
+                        Reverse
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeClip.keyframes.length <= 1}
+                        onClick={onMakePingPong}
+                        title="Append reversed return keyframes for a seamless loop"
+                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                      >
+                        <Repeat2 className="w-3 h-3 text-[#F29A7C]" />
+                        Ping-Pong
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="Motion preset to bake"
+                        value={bakePreset}
+                        onChange={(e) => setBakePreset(e.target.value as AnimPresetId)}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] text-xs text-[#F7F1E5]"
+                      >
+                        {SIMULATION_ANIM_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.id}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => onBakeFromProcedural(bakePreset)}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#162728] hover:bg-[#1E3536] border border-[#52B3A6]/35 text-xs font-medium text-[#8AE0D4] whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        Bake
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

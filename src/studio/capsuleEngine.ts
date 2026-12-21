@@ -119,26 +119,29 @@ export interface CapsuleGeometryMetrics {
  */
 export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeometryMetrics {
   const heightNorm = p.capsuleHeight / 1.3;
-  const bodyHeight = 127 * heightNorm;
+  const bodyHeight = 128 * heightNorm;
   const crownLocalY = -bodyHeight * 0.55;
   const bottomLocalY = bodyHeight * 0.45;
-  const faceLocalY = crownLocalY + bodyHeight * 0.30 + p.neckSink * 0.9;
-  const neckLocalY = crownLocalY + bodyHeight * 0.445 + p.neckSink * 0.6;
-  const chestLocalY = crownLocalY + bodyHeight * 0.525 + p.neckSink * 0.5;
+  // Slightly lower-mid face placement matching Anchor 2 plush felted wool doll proportions
+  const faceLocalY = crownLocalY + bodyHeight * 0.315 + p.neckSink * 0.9;
+  const neckLocalY = crownLocalY + bodyHeight * 0.45 + p.neckSink * 0.6;
+  const chestLocalY = crownLocalY + bodyHeight * 0.53 + p.neckSink * 0.5;
 
   const headFactor = 0.64 + 0.36 * p.headScale;
-  const topHalfW = 30.2 * p.capsuleWidth * headFactor;
-  const cheekHalfW = (36.8 + p.cheekPlushness * 3.0) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
-  // Gentle, unmistakable plush doll neck pinch (balanced for both unclad mannequin & dressed barista)
-  const pinchRatio = clamp(0.80 + p.neckSink * 0.014, 0.74, 0.89);
+  const topHalfW = 31.4 * p.capsuleWidth * headFactor;
+  const cheekHalfW = (35.8 + p.cheekPlushness * 2.4) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
+  // Soft, seamless felted-wool neck hollow matching Anchor 1 & Anchor 2
+  const pinchRatio = clamp(0.835 + p.neckSink * 0.012, 0.77, 0.9);
   const neckHalfW = cheekHalfW * pinchRatio;
-  const midHalfW = (36.2 + p.neckSink * 0.45) * p.capsuleWidth;
-  const baseHalfW = 39.2 * p.capsuleWidth;
-  const shoulderHalfW = Math.max(neckHalfW * 0.94, midHalfW * 0.82);
-  const armLength = 38.5 * p.nubArmLength;
-  const upperArmLength = armLength * 0.52;
-  const forearmLength = armLength * 0.48;
-  const footClearance = 15.0 * p.stubFeetScale;
+  const midHalfW = (35.6 + p.neckSink * 0.45) * p.capsuleWidth;
+  const baseHalfW = 38.6 * p.capsuleWidth;
+  // Plush outer-flank shoulder sockets matching Anchor 2 so arms sweep cleanly beside torso/apron
+  const shoulderHalfW = Math.max(neckHalfW * 0.96, midHalfW * 0.9);
+  // Shorter, cozier plump mitten-nub arms (matching Anchor 2: 04 & 05 Nub Arms)
+  const armLength = 31.5 * p.nubArmLength;
+  const upperArmLength = armLength * 0.5;
+  const forearmLength = armLength * 0.5;
+  const footClearance = 14.5 * p.stubFeetScale;
   const restComY = -(footClearance + bottomLocalY);
 
   return {
@@ -206,9 +209,9 @@ export function computeBentArmGeometry(
   rawBendRad: number
 ): BentArmLocalGeometry {
   const bendRad = clamp(rawBendRad, -145 * DEG_TO_RAD, 115 * DEG_TO_RAD);
-  const topR = 9.0;
-  const elbowR = 8.2;
-  const tipR = 7.7;
+  const topR = 9.6;
+  const elbowR = 9.0;
+  const tipR = 8.4;
 
   const u2x = -Math.sin(bendRad);
   const u2y = Math.cos(bendRad);
@@ -317,16 +320,16 @@ export function computeCapsuleContour(
   const topY = m.crownLocalY;
   const botY = m.bottomLocalY;
   const h = m.bodyHeight;
-  const cheekY = topY + h * 0.285;
+  const cheekY = topY + h * 0.295;
   const neckY = m.neckLocalY;
-  const bellyY = topY + h * 0.745;
-  const hipY = botY - h * 0.105;
+  const bellyY = topY + h * 0.74;
+  const hipY = botY - h * 0.1;
 
   const rTop = m.topHalfW;
   const rCheek = m.cheekHalfW * (1 + chestPuff * 0.025);
   const rNeck = m.neckHalfW * (1 + chestPuff * 0.038);
   const rBelly = m.baseHalfW * (1 + chestPuff * 0.062);
-  const rHip = m.baseHalfW * 0.84;
+  const rHip = m.baseHalfW * 0.86;
 
   // Quadratic spine C-curve horizontal shift: 0 at grounded hips, max at crown apex
   const shiftAt = (y: number) => {
@@ -1111,13 +1114,13 @@ export function evaluateCapsuleRig(
   const nearSideSign = isFront ? -1 : 1;
   const farSideSign = -nearSideSign;
 
-  const nearShoulderLocalX = chestFacingBiasX * 0.42 + nearSideSign * metrics.shoulderHalfW + shoulderTwist * 2.4;
-  const farShoulderLocalX = chestFacingBiasX * 0.42 + farSideSign * metrics.shoulderHalfW - shoulderTwist * 2.4;
-  const nearShoulderLocalY = metrics.chestLocalY + 1.5 - shoulderShrug * 6.2 - shoulderTwist * 3.6;
-  const farShoulderLocalY = metrics.chestLocalY - 3.0 - shoulderShrug * 5.8 + shoulderTwist * 3.6;
+  const nearShoulderLocalX = chestFacingBiasX * 0.14 + nearSideSign * metrics.shoulderHalfW + shoulderTwist * 2.4;
+  const farShoulderLocalX = chestFacingBiasX * 0.14 + farSideSign * metrics.shoulderHalfW - shoulderTwist * 2.4;
+  const nearShoulderLocalY = metrics.chestLocalY + 2.5 - shoulderShrug * 6.2 - shoulderTwist * 3.6;
+  const farShoulderLocalY = metrics.chestLocalY - 1.5 - shoulderShrug * 5.8 + shoulderTwist * 3.6;
 
-  // Natural gentle outward arm drape matching Reference Images 1 & 3 (~22 deg resting splay)
-  const splayRad = (proportions.armRestSplay + 10) * DEG_TO_RAD;
+  // Cozy natural tucked nub-arm drape matching Anchor 1 & Anchor 2 (~21 deg resting angle)
+  const splayRad = (proportions.armRestSplay + 1) * DEG_TO_RAD;
   const rearForwardScale = custom ? 1.0 : isFront ? 1.0 : animState === 'Walk Waddle' ? 0.62 : 0.46;
   const nearSwingDeg = custom
     ? proc.nearArmDeg

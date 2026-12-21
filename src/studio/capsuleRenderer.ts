@@ -122,38 +122,58 @@ function mulberry32(seed: number): () => number {
 function getPatternBank(targetCtx: CanvasRenderingContext2D): PatternBank {
   if (cachedPatterns) return cachedPatterns;
 
-  // 1. Soft Felted Wool micro-fiber grain (96x96 seamless tile — fine & tactile, never blotchy)
+  // 1. Tactile Needle-Felted Wool micro-fiber & cloudy mottling grain (128x128 seamless tile matching Anchor 2)
   const woolCanvas = document.createElement('canvas');
-  woolCanvas.width = 96;
-  woolCanvas.height = 96;
+  woolCanvas.width = 128;
+  woolCanvas.height = 128;
   const wCtx = woolCanvas.getContext('2d');
   if (wCtx) {
     const rand = mulberry32(41907);
-    // Fine subtle wool nap stipple
-    for (let i = 0; i < 240; i++) {
-      const x = rand() * 96;
-      const y = rand() * 96;
-      const r = 0.8 + rand() * 1.6;
-      const light = rand() > 0.5;
-      wCtx.fillStyle = light ? 'rgba(255, 250, 242, 0.048)' : 'rgba(64, 42, 28, 0.038)';
+    // Soft cloudy organic felt tonal mottling (gentle warm cream & toasted-oatmeal tufts)
+    for (let i = 0; i < 48; i++) {
+      const x = rand() * 128;
+      const y = rand() * 128;
+      const rad = 7 + rand() * 13;
+      const isWarmLight = rand() > 0.45;
+      const g = wCtx.createRadialGradient(x, y, 0.5, x, y, rad);
+      if (isWarmLight) {
+        g.addColorStop(0, 'rgba(255, 252, 244, 0.11)');
+        g.addColorStop(1, 'rgba(255, 252, 244, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(122, 86, 54, 0.052)');
+        g.addColorStop(1, 'rgba(122, 86, 54, 0)');
+      }
+      wCtx.fillStyle = g;
+      wCtx.beginPath();
+      wCtx.arc(x, y, rad, 0, Math.PI * 2);
+      wCtx.fill();
+    }
+    // Fine dense wool nap stipple
+    for (let i = 0; i < 380; i++) {
+      const x = rand() * 128;
+      const y = rand() * 128;
+      const r = 0.7 + rand() * 1.35;
+      const light = rand() > 0.46;
+      wCtx.fillStyle = light ? 'rgba(255, 251, 244, 0.085)' : 'rgba(94, 64, 42, 0.042)';
       wCtx.beginPath();
       wCtx.arc(x, y, r, 0, Math.PI * 2);
       wCtx.fill();
     }
-    // Delicate short curved wool micro-fibers
+    // Delicate intersecting needle-felted wool micro-fibers
     wCtx.lineCap = 'round';
-    for (let i = 0; i < 260; i++) {
-      const x = rand() * 96;
-      const y = rand() * 96;
-      const len = 1.8 + rand() * 3.0;
+    for (let i = 0; i < 440; i++) {
+      const x = rand() * 128;
+      const y = rand() * 128;
+      const len = 2.0 + rand() * 3.8;
       const ang = rand() * Math.PI * 2;
-      wCtx.strokeStyle = rand() > 0.45 ? 'rgba(84, 56, 38, 0.06)' : 'rgba(255, 252, 245, 0.085)';
-      wCtx.lineWidth = 0.65;
+      const bend = (rand() - 0.5) * 0.9;
+      wCtx.strokeStyle = rand() > 0.45 ? 'rgba(104, 72, 48, 0.066)' : 'rgba(255, 252, 246, 0.13)';
+      wCtx.lineWidth = 0.55 + rand() * 0.32;
       wCtx.beginPath();
       wCtx.moveTo(x, y);
       wCtx.quadraticCurveTo(
-        x + Math.cos(ang + 0.35) * len * 0.5,
-        y + Math.sin(ang + 0.35) * len * 0.5,
+        x + Math.cos(ang + bend) * len * 0.5,
+        y + Math.sin(ang + bend) * len * 0.5,
         x + Math.cos(ang) * len,
         y + Math.sin(ang) * len
       );
@@ -161,25 +181,35 @@ function getPatternBank(targetCtx: CanvasRenderingContext2D): PatternBank {
     }
   }
 
-  // 2. Ribbed Knit vertical stitches
+  // 2. Cozy Ribbed Knit vertical stitches with subtle yarn twist
   const knitCanvas = document.createElement('canvas');
   knitCanvas.width = 12;
   knitCanvas.height = 12;
   const kCtx = knitCanvas.getContext('2d');
   if (kCtx) {
-    kCtx.strokeStyle = 'rgba(59, 40, 30, 0.12)';
-    kCtx.lineWidth = 1.1;
+    kCtx.strokeStyle = 'rgba(68, 46, 32, 0.13)';
+    kCtx.lineWidth = 1.05;
     kCtx.beginPath();
     kCtx.moveTo(3, 0);
     kCtx.lineTo(3, 12);
     kCtx.moveTo(9, 0);
     kCtx.lineTo(9, 12);
     kCtx.stroke();
-    kCtx.strokeStyle = 'rgba(255, 250, 240, 0.14)';
+    kCtx.strokeStyle = 'rgba(255, 251, 242, 0.16)';
     kCtx.lineWidth = 0.9;
     kCtx.beginPath();
     kCtx.moveTo(6, 0);
     kCtx.lineTo(6, 12);
+    kCtx.stroke();
+    kCtx.strokeStyle = 'rgba(68, 46, 32, 0.07)';
+    kCtx.lineWidth = 0.75;
+    kCtx.beginPath();
+    kCtx.moveTo(1.5, 4);
+    kCtx.lineTo(3, 6);
+    kCtx.lineTo(4.5, 4);
+    kCtx.moveTo(7.5, 10);
+    kCtx.lineTo(9, 12);
+    kCtx.lineTo(10.5, 10);
     kCtx.stroke();
   }
 
@@ -189,28 +219,28 @@ function getPatternBank(targetCtx: CanvasRenderingContext2D): PatternBank {
   stripeCanvas.height = 10;
   const sCtx = stripeCanvas.getContext('2d');
   if (sCtx) {
-    sCtx.fillStyle = 'rgba(59, 40, 30, 0.09)';
-    sCtx.fillRect(0, 0, 16, 2.2);
-    sCtx.fillStyle = 'rgba(255, 250, 242, 0.13)';
+    sCtx.fillStyle = 'rgba(64, 42, 30, 0.085)';
+    sCtx.fillRect(0, 0, 16, 2.0);
+    sCtx.fillStyle = 'rgba(255, 250, 242, 0.14)';
     sCtx.fillRect(0, 5, 16, 1.5);
   }
 
-  // 4. Woven Canvas apron texture
+  // 4. Soft Woven Linen/Canvas café apron texture
   const canvasTex = document.createElement('canvas');
   canvasTex.width = 12;
   canvasTex.height = 12;
   const cCtx = canvasTex.getContext('2d');
   if (cCtx) {
-    cCtx.strokeStyle = 'rgba(59, 40, 30, 0.09)';
-    cCtx.lineWidth = 0.85;
+    cCtx.strokeStyle = 'rgba(64, 42, 30, 0.08)';
+    cCtx.lineWidth = 0.8;
     cCtx.beginPath();
     cCtx.moveTo(0, 4);
     cCtx.lineTo(12, 4);
     cCtx.moveTo(4, 0);
     cCtx.lineTo(4, 12);
     cCtx.stroke();
-    cCtx.fillStyle = 'rgba(255, 250, 240, 0.08)';
-    cCtx.fillRect(7, 7, 2.5, 2.5);
+    cCtx.fillStyle = 'rgba(255, 250, 242, 0.09)';
+    cCtx.fillRect(7, 7, 2.4, 2.4);
   }
 
   // 5. Pastel Chalk dusty paper tooth (72x72 deterministic grain)
@@ -383,7 +413,7 @@ function applyPatternOverlay(
               : null;
     if (pat) {
       ctx.fillStyle = pat;
-      ctx.fill();
+      ctx.fillRect(-360, -360, 720, 720);
     }
   }
 
@@ -405,7 +435,7 @@ function applyPatternOverlay(
     ctx.save();
     ctx.globalAlpha = activeRenderMedium === 'felted_wool' ? 0.45 : 0.85;
     ctx.fillStyle = mediumPat;
-    ctx.fill();
+    ctx.fillRect(-360, -360, 720, 720);
     ctx.restore();
   }
 }
@@ -761,15 +791,26 @@ function drawNubArm(
   isFar: boolean,
   woolHandHex?: string,
   bendRad = 0,
-  wristwear?: { style: WristwearStyleId; colorHex: string; h: ExtendedPatternHelpers }
+  wristwear?: { style: WristwearStyleId; colorHex: string; h: ExtendedPatternHelpers },
+  isFront = true
 ): void {
   const g = computeBentArmGeometry(upperLen, forearmLen, bendRad);
   const { topR, elbowR, tipR } = g;
   const baseFill = isFar ? shadeHex(fillHex, -16) : fillHex;
+  // On SE/SW (isFront), near arm is on left (-X) so right (+X) faces torso; on NE/NW, left (-X) faces torso
+  const torsoIsRight = isFront;
 
-  const traceArmShape = () => {
+  const traceArmOutline = (openShoulderCap: boolean) => {
     ctx.beginPath();
-    ctx.moveTo(-topR, 0);
+    if (openShoulderCap && torsoIsRight) {
+      // Sweep cleanly from outer-top shoulder arc down left (-X) silhouette, leaving upper-right torso join open
+      ctx.arc(0, 0, topR, -Math.PI * 0.56, Math.PI, true);
+    } else if (openShoulderCap && !torsoIsRight) {
+      // Inner left (-X) faces torso; start slightly down the inner edge
+      ctx.moveTo(-topR, 4.6);
+    } else {
+      ctx.moveTo(-topR, 0);
+    }
 
     if (g.bendRad <= -0.005) {
       // Forward flex: outer convex arc on left (-X), crisp rounded crook on right (+X)
@@ -779,7 +820,7 @@ function drawNubArm(
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
       ctx.lineTo(g.innerForearmX, g.innerForearmY);
       ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerUpperX, g.innerUpperY);
-      ctx.lineTo(topR, 0);
+      ctx.lineTo(topR, openShoulderCap && torsoIsRight ? 4.6 : 0);
     } else if (g.bendRad >= 0.005) {
       // Backward flex: crisp rounded crook on left (-X), outer convex arc on right (+X)
       ctx.lineTo(g.innerUpperX, g.innerUpperY);
@@ -788,34 +829,40 @@ function drawNubArm(
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
       ctx.lineTo(g.elbowRightX, g.elbowRightY);
       ctx.arc(0, g.elbowY, elbowR, g.bendRad, 0, true);
-      ctx.lineTo(topR, 0);
+      ctx.lineTo(topR, openShoulderCap && torsoIsRight ? 4.6 : 0);
     } else {
       ctx.lineTo(-elbowR, g.elbowY);
       ctx.lineTo(g.wristLeftX, g.wristLeftY);
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
       ctx.lineTo(elbowR, g.elbowY);
-      ctx.lineTo(topR, 0);
+      ctx.lineTo(topR, openShoulderCap && torsoIsRight ? 4.6 : 0);
     }
 
-    ctx.arc(0, 0, topR, 0, Math.PI, true);
-    ctx.closePath();
+    if (!openShoulderCap) {
+      ctx.arc(0, 0, topR, 0, Math.PI, true);
+      ctx.closePath();
+    } else if (!torsoIsRight) {
+      // Sweep outer-right shoulder arc up into the shoulder slope (NE/NW)
+      ctx.arc(0, 0, topR, 0, -Math.PI * 0.44, true);
+    }
   };
 
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rotation);
 
-  traceArmShape();
+  traceArmOutline(false);
 
+  // Soft painterly top-left key light & toasted-almond underside shading matching Anchor 2
   const grad = ctx.createLinearGradient(
-    -topR,
-    0,
+    -topR * 1.1,
+    -topR * 0.4,
     Math.max(topR, g.tipCx + tipR),
     Math.max(g.elbowY, g.tipCy + tipR)
   );
-  grad.addColorStop(0, shadeHex(baseFill, 14));
-  grad.addColorStop(0.55, baseFill);
-  grad.addColorStop(1, shadeHex(baseFill, -20));
+  grad.addColorStop(0, shadeHex(baseFill, 16));
+  grad.addColorStop(0.5, baseFill);
+  grad.addColorStop(1, shadeHex(baseFill, -22));
   ctx.fillStyle = grad;
   ctx.fill();
 
@@ -823,49 +870,85 @@ function drawNubArm(
   ctx.clip();
   applyPatternOverlay(ctx, patternId, finish, patterns);
 
-  // Cozy knitted wrist cuff + peeking wool nub hand when wearing a torso garment (tracks bent forearm!)
+  // Soft sunlit outer shoulder & forearm highlight rim
+  ctx.strokeStyle = 'rgba(255, 250, 240, 0.28)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-topR * 0.58, 2);
+  ctx.lineTo(-elbowR * 0.58, g.elbowY * 0.92);
+  ctx.stroke();
+
+  // Gentle under-arm warm wool crease shadow near inner torso tuck
+  if (!isFar) {
+    const tuckGrad = ctx.createRadialGradient(topR * 0.85, 6.5, 1, topR * 0.85, 6.5, topR * 1.05);
+    tuckGrad.addColorStop(0, 'rgba(84, 56, 36, 0.16)');
+    tuckGrad.addColorStop(1, 'rgba(84, 56, 36, 0)');
+    ctx.fillStyle = tuckGrad;
+    ctx.beginPath();
+    ctx.arc(topR * 0.85, 6.5, topR * 1.05, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cozy knitted wrist cuff + peeking plush wool mitten hand when wearing a torso garment
   if (woolHandHex) {
     const handColor = isFar ? shadeHex(woolHandHex, -18) : woolHandHex;
     ctx.save();
     ctx.translate(g.tipCx, g.tipCy);
     ctx.rotate(g.bendRad);
-    const cuffY = -tipR * 0.9;
-    // Peeking felted wool hand tip
-    ctx.fillStyle = handColor;
+    const cuffY = -tipR * 0.82;
+    // Peeking plump felted wool mitten tip with subtle highlight
+    const handGrad = ctx.createRadialGradient(-2, cuffY + 4, 1, 0, cuffY + 6, tipR * 1.3);
+    handGrad.addColorStop(0, shadeHex(handColor, 14));
+    handGrad.addColorStop(1, shadeHex(handColor, -14));
+    ctx.fillStyle = handGrad;
     ctx.beginPath();
-    ctx.roundRect(-tipR - 2, cuffY + 2, (tipR + 2) * 2, tipR * 2.2, 4);
+    ctx.roundRect(-tipR - 2, cuffY + 2, (tipR + 2) * 2, tipR * 2.2, 5);
     ctx.fill();
     // Subtle ribbed cuff band overlapping the hand tip
-    ctx.fillStyle = shadeHex(baseFill, -12);
+    ctx.fillStyle = shadeHex(baseFill, -10);
     ctx.beginPath();
-    ctx.moveTo(-tipR - 3, cuffY - 3.8);
-    ctx.quadraticCurveTo(0, cuffY - 1.2, tipR + 3, cuffY - 3.8);
-    ctx.lineTo(tipR + 3, cuffY + 2.6);
-    ctx.quadraticCurveTo(0, cuffY + 5.2, -tipR - 3, cuffY + 2.6);
+    ctx.moveTo(-tipR - 3, cuffY - 3.6);
+    ctx.quadraticCurveTo(0, cuffY - 1.0, tipR + 3, cuffY - 3.6);
+    ctx.lineTo(tipR + 3, cuffY + 2.4);
+    ctx.quadraticCurveTo(0, cuffY + 5.0, -tipR - 3, cuffY + 2.4);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = inkHex;
-    ctx.lineWidth = Math.max(1.1, inkWidth * 0.62);
+    ctx.lineWidth = Math.max(1.05, inkWidth * 0.58);
     ctx.beginPath();
-    ctx.moveTo(-tipR - 2, cuffY - 3.6);
-    ctx.quadraticCurveTo(0, cuffY - 1.0, tipR + 2, cuffY - 3.6);
-    ctx.moveTo(-tipR - 2, cuffY + 2.6);
-    ctx.quadraticCurveTo(0, cuffY + 5.2, tipR + 2, cuffY + 2.6);
+    ctx.moveTo(-tipR - 2, cuffY - 3.4);
+    ctx.quadraticCurveTo(0, cuffY - 0.8, tipR + 2, cuffY - 3.4);
+    ctx.moveTo(-tipR - 2, cuffY + 2.4);
+    ctx.quadraticCurveTo(0, cuffY + 5.0, tipR + 2, cuffY + 2.4);
     ctx.stroke();
     // Soft rib stitch ticks
-    ctx.strokeStyle = 'rgba(59, 40, 30, 0.22)';
-    ctx.lineWidth = 0.9;
-    for (const rx of [-3.5, 0, 3.5]) {
+    ctx.strokeStyle = 'rgba(68, 46, 32, 0.20)';
+    ctx.lineWidth = 0.85;
+    for (const rx of [-3.6, 0, 3.6]) {
       ctx.beginPath();
-      ctx.moveTo(rx, cuffY - 1.2);
-      ctx.lineTo(rx, cuffY + 3.1);
+      ctx.moveTo(rx, cuffY - 1.0);
+      ctx.lineTo(rx, cuffY + 2.9);
       ctx.stroke();
     }
     ctx.restore();
   }
   ctx.restore();
 
-  traceArmShape();
+  // Near arm blends smoothly into the felted shoulder cap (matching Anchor 2 03·SE & 04·SW!)
+  const openShoulderCap = !isFar;
+  if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+    traceArmOutline(openShoulderCap);
+    ctx.save();
+    ctx.globalAlpha *= 0.14;
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = inkWidth + 1.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+  traceArmOutline(openShoulderCap);
   ctx.strokeStyle = inkHex;
   ctx.lineWidth = inkWidth;
   ctx.lineJoin = 'round';
@@ -873,11 +956,11 @@ function drawNubArm(
   ctx.stroke();
 
   if (g.showCrease) {
-    const creaseAlpha = clamp((Math.abs(g.bendRad) - 0.36) / 0.6, 0, 1) * 0.58;
+    const creaseAlpha = clamp((Math.abs(g.bendRad) - 0.36) / 0.6, 0, 1) * 0.52;
     ctx.save();
     ctx.globalAlpha *= creaseAlpha;
     ctx.strokeStyle = inkHex;
-    ctx.lineWidth = Math.max(1.1, inkWidth * 0.58);
+    ctx.lineWidth = Math.max(1.0, inkWidth * 0.52);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(g.creaseStartX, g.creaseStartY);
@@ -1429,11 +1512,18 @@ function drawCapsulePuppetCore(
       case 'L01': {
         withLayerOpacity('L01', () => {
           const s = frame.shadowScale;
+          const rx = 38 * proportions.capsuleWidth * s;
+          const ry = 11.2 * s;
           ctx.save();
-          ctx.translate(0, 2);
-          ctx.fillStyle = 'rgba(12, 18, 20, 0.34)';
+          ctx.translate(0, 2.5);
+          ctx.scale(1, ry / Math.max(1, rx));
+          const shGrad = ctx.createRadialGradient(0, 0, rx * 0.14, 0, 0, rx);
+          shGrad.addColorStop(0, 'rgba(14, 18, 20, 0.40)');
+          shGrad.addColorStop(0.68, 'rgba(14, 18, 20, 0.24)');
+          shGrad.addColorStop(1, 'rgba(14, 18, 20, 0)');
+          ctx.fillStyle = shGrad;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 36 * proportions.capsuleWidth * s, 10.5 * s, 0, 0, Math.PI * 2);
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         });
@@ -1512,25 +1602,25 @@ function drawCapsulePuppetCore(
             }
 
             const fill = isFar ? shadeHex(feetHex, -18) : feetHex;
-            const grad = ctx.createRadialGradient(2.2, -9.5, 2, 0.5, -5.5, 18);
-            grad.addColorStop(0, shadeHex(fill, 15));
-            grad.addColorStop(0.65, fill);
-            grad.addColorStop(1, shadeHex(fill, -18));
+            const grad = ctx.createRadialGradient(1.8, -10.5, 1.5, 0.5, -5.0, 18.5);
+            grad.addColorStop(0, shadeHex(fill, 18));
+            grad.addColorStop(0.58, fill);
+            grad.addColorStop(1, shadeHex(fill, -22));
             ctx.fillStyle = grad;
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
-            // Plump softly-tapered vertical wool stub leg/paw (matches Reference Images 1 & 3)
-            const toePull = isFront ? 10.4 : 9.8;
-            const heelPull = isFront ? -8.6 : -9.2;
-            const legTopY = -18.5;
+            // Chubby rounded felted bootie stub foot with gentle 3/4 toe round (matching Anchor 2: 06 & 07)
+            const toePull = isFront ? 11.2 : 10.2;
+            const heelPull = isFront ? -8.4 : -9.4;
+            const legTopY = -18.0;
             const traceLeg = () => {
               ctx.beginPath();
-              ctx.moveTo(heelPull + 0.6, legTopY + 3.2);
-              ctx.bezierCurveTo(heelPull + 0.8, legTopY - 2.0, toePull - 1.8, legTopY - 2.0, toePull - 1.2, legTopY + 3.2);
-              ctx.bezierCurveTo(toePull - 0.5, -7.8, toePull + 1.2, -1.6, toePull - 0.8, 2.0);
-              ctx.quadraticCurveTo(toePull - 2.6, 4.7, (heelPull + toePull) * 0.5, 4.5);
-              ctx.quadraticCurveTo(heelPull + 2.0, 4.6, heelPull + 0.1, 1.8);
-              ctx.bezierCurveTo(heelPull - 1.0, -2.4, heelPull - 0.3, -8.8, heelPull + 0.6, legTopY + 3.2);
+              ctx.moveTo(heelPull + 0.8, legTopY + 3.0);
+              ctx.bezierCurveTo(heelPull + 1.0, legTopY - 2.0, toePull - 2.6, legTopY - 2.0, toePull - 2.0, legTopY + 3.0);
+              ctx.bezierCurveTo(toePull - 1.4, -7.8, toePull + 2.2, -1.5, toePull - 0.2, 2.5);
+              ctx.quadraticCurveTo(toePull - 2.2, 5.2, (heelPull + toePull) * 0.48, 4.9);
+              ctx.quadraticCurveTo(heelPull + 1.8, 4.8, heelPull + 0.2, 2.0);
+              ctx.bezierCurveTo(heelPull - 1.1, -2.6, heelPull - 0.4, -8.8, heelPull + 0.8, legTopY + 3.0);
               ctx.closePath();
             };
             traceLeg();
@@ -1538,13 +1628,19 @@ function drawCapsulePuppetCore(
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
-            // Smooth hip-socket shadow fading softly down the leg (zero sharp oval seam)
-            const legAoGrad = ctx.createLinearGradient(0, legTopY + 2, 0, -4);
-            legAoGrad.addColorStop(0, 'rgba(62, 40, 26, 0.24)');
-            legAoGrad.addColorStop(0.6, 'rgba(62, 40, 26, 0.08)');
-            legAoGrad.addColorStop(1, 'rgba(62, 40, 26, 0)');
+            // Smooth hip-socket shadow fading softly down the stub leg
+            const legAoGrad = ctx.createLinearGradient(0, legTopY + 1, 0, -3.5);
+            legAoGrad.addColorStop(0, 'rgba(72, 46, 28, 0.28)');
+            legAoGrad.addColorStop(0.58, 'rgba(72, 46, 28, 0.09)');
+            legAoGrad.addColorStop(1, 'rgba(72, 46, 28, 0)');
             ctx.fillStyle = legAoGrad;
-            ctx.fillRect(heelPull - 3, legTopY, toePull - heelPull + 6, 18);
+            ctx.fillRect(heelPull - 3, legTopY, toePull - heelPull + 7, 18);
+            // Soft bottom sole grounding shade
+            const soleGrad = ctx.createLinearGradient(0, 1.0, 0, 5.5);
+            soleGrad.addColorStop(0, 'rgba(72, 46, 28, 0)');
+            soleGrad.addColorStop(1, 'rgba(72, 46, 28, 0.22)');
+            ctx.fillStyle = soleGrad;
+            ctx.fillRect(heelPull - 3, 1.0, toePull - heelPull + 7, 5);
             ctx.restore();
             if (legwearStyle !== 'none') {
               drawLegwearOverlay({
@@ -1914,7 +2010,8 @@ function drawCapsulePuppetCore(
             true,
             wardrobe.garmentStyle !== 'none' ? woolHex : undefined,
             frame.farElbowBendRad,
-            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined
+            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined,
+            isFront
           );
         });
         // Split off-hand prop (Z04b Front / Z03b Back) right after Far Nub Arm
@@ -1952,67 +2049,113 @@ function drawCapsulePuppetCore(
 
           traceCurvedCapsule(ctx, m);
 
-          // Warm volumetric felted wool shading centered on plump head dome & belly
+          // Painterly top-left studio lighting across head dome & plush pear belly (matching Anchor 2)
           const radGrad = ctx.createRadialGradient(
-            isFront ? 10 : -10,
-            m.crownLocalY + m.bodyHeight * 0.25,
-            8,
-            0,
+            isFront ? -8 : -11,
+            m.crownLocalY + m.bodyHeight * 0.22,
+            6,
+            isFront ? 2 : -2,
             m.crownLocalY + m.bodyHeight * 0.56,
-            m.bodyHeight * 0.80
+            m.bodyHeight * 0.84
           );
           radGrad.addColorStop(0, shadeHex(woolHex, 18));
-          radGrad.addColorStop(0.58, woolHex);
-          radGrad.addColorStop(1, shadeHex(woolHex, -26));
+          radGrad.addColorStop(0.46, woolHex);
+          radGrad.addColorStop(0.82, shadeHex(woolHex, -20));
+          radGrad.addColorStop(1, shadeHex(woolHex, -34));
           ctx.fillStyle = radGrad;
           ctx.fill();
 
           ctx.save();
           ctx.clip();
 
-          // Soft sculpted under-chin / neck-pinch ambient occlusion shadow (fades cleanly to alpha 0)
+          // Warm sunlit upper-torso belly highlight bloom (gives separate 3D form to torso capsule)
           ctx.save();
-          ctx.translate(isFront ? 2.5 : -2.5, m.neckLocalY + 2.2);
-          ctx.scale(1, 0.32);
-          const neckR = m.neckHalfW * 1.15;
-          const neckShade = ctx.createRadialGradient(0, 0, neckR * 0.12, 0, 0, neckR);
-          neckShade.addColorStop(0, 'rgba(78, 52, 34, 0.17)');
-          neckShade.addColorStop(0.55, 'rgba(78, 52, 34, 0.08)');
-          neckShade.addColorStop(1, 'rgba(78, 52, 34, 0)');
+          const chestGlow = ctx.createRadialGradient(
+            isFront ? 5 : -7,
+            m.chestLocalY + 12,
+            3,
+            isFront ? 3 : -5,
+            m.chestLocalY + 16,
+            m.baseHalfW * 0.92
+          );
+          chestGlow.addColorStop(0, 'rgba(255, 251, 242, 0.26)');
+          chestGlow.addColorStop(0.6, 'rgba(255, 250, 240, 0.08)');
+          chestGlow.addColorStop(1, 'rgba(255, 250, 240, 0)');
+          ctx.fillStyle = chestGlow;
+          ctx.beginPath();
+          ctx.arc(isFront ? 3 : -5, m.chestLocalY + 16, m.baseHalfW * 0.92, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Soft sculpted under-chin / neck-hollow ambient occlusion shadow (nested head-on-torso depth like Anchor 2)
+          ctx.save();
+          ctx.translate(isFront ? 3.2 : -3.2, m.neckLocalY + 3.0);
+          ctx.scale(1, 0.36);
+          const neckR = m.neckHalfW * 1.18;
+          const neckShade = ctx.createRadialGradient(0, 0, neckR * 0.08, 0, 0, neckR);
+          neckShade.addColorStop(0, 'rgba(92, 62, 38, 0.24)');
+          neckShade.addColorStop(0.55, 'rgba(92, 62, 38, 0.11)');
+          neckShade.addColorStop(1, 'rgba(92, 62, 38, 0)');
           ctx.fillStyle = neckShade;
           ctx.beginPath();
           ctx.arc(0, 0, neckR, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          // Soft ambient wool shadow gradient at lower belly & rear rim (no crisp sticker border)
+          // Cylindrical warm-toasted lower-belly & opposite-flank core shadow
           ctx.save();
-          ctx.translate(isFront ? -m.baseHalfW * 0.36 : m.baseHalfW * 0.36, m.bottomLocalY - 4);
-          ctx.scale(1, 0.68);
-          const bellyR = m.baseHalfW * 1.22;
-          const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.15, 0, 0, bellyR);
-          bellyShade.addColorStop(0, 'rgba(72, 48, 32, 0.16)');
-          bellyShade.addColorStop(0.6, 'rgba(72, 48, 32, 0.07)');
-          bellyShade.addColorStop(1, 'rgba(72, 48, 32, 0)');
+          ctx.translate(isFront ? -m.baseHalfW * 0.32 : m.baseHalfW * 0.36, m.bottomLocalY - 3);
+          ctx.scale(1, 0.72);
+          const bellyR = m.baseHalfW * 1.28;
+          const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.12, 0, 0, bellyR);
+          bellyShade.addColorStop(0, 'rgba(84, 54, 34, 0.22)');
+          bellyShade.addColorStop(0.58, 'rgba(84, 54, 34, 0.09)');
+          bellyShade.addColorStop(1, 'rgba(84, 54, 34, 0)');
           ctx.fillStyle = bellyShade;
           ctx.beginPath();
           ctx.arc(0, 0, bellyR, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          // Warm felt rim light along upper round head dome
-          ctx.strokeStyle = 'rgba(255, 250, 240, 0.34)';
-          ctx.lineWidth = 4.0;
+          // Subtle luminous warm studio rim light hugging upper crown & sunlit cheek edge
+          ctx.strokeStyle = 'rgba(255, 251, 242, 0.42)';
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.92, m.topHalfW * 0.88, -Math.PI * 0.78, -Math.PI * 0.18);
+          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.94, m.topHalfW * 0.9, -Math.PI * 0.82, -Math.PI * 0.2);
           ctx.stroke();
 
-          // Subtle hand-felted fiber grain overlay
+          // Warm studio bounce rim along lower-outer belly edge
+          ctx.strokeStyle = 'rgba(255, 246, 228, 0.24)';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(
+            isFront ? 4 : -4,
+            m.bottomLocalY - m.baseHalfW * 0.62,
+            m.baseHalfW * 0.9,
+            isFront ? Math.PI * 0.06 : Math.PI * 0.56,
+            isFront ? Math.PI * 0.42 : Math.PI * 0.92
+          );
+          ctx.stroke();
+
+          // Rich tactile hand-felted wool fiber grain overlay
           applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
 
           ctx.restore();
 
-          // Re-trace sculpted contour so outer espresso ink outline never strokes inner rim arc
+          // Subtle soft-felt outer edge micro-halo (gives pressed wool warmth instead of harsh vector line)
+          if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+            traceCurvedCapsule(ctx, m);
+            ctx.save();
+            ctx.globalAlpha *= 0.14;
+            ctx.strokeStyle = inkHex;
+            ctx.lineWidth = inkW + 1.5;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Re-trace sculpted contour for clean warm-cocoa espresso outline
           traceCurvedCapsule(ctx, m);
           ctx.strokeStyle = inkHex;
           ctx.lineWidth = inkW;
@@ -2101,12 +2244,19 @@ function drawCapsulePuppetCore(
           ctx.quadraticCurveTo(collarCenterX, collarY + collarDrop - 1, collarHalfW + 4, collarY - 1);
           ctx.stroke();
 
-          // 3D cylindrical wrap fill across the rounded bean belly
-          const baseGrad = ctx.createLinearGradient(-m.baseHalfW, collarY, m.baseHalfW, hemY);
-          baseGrad.addColorStop(0, shadeHex(garmentHex, -24));
-          baseGrad.addColorStop(0.28, shadeHex(garmentHex, 6));
-          baseGrad.addColorStop(isFront ? 0.62 : 0.44, shadeHex(garmentHex, 16));
-          baseGrad.addColorStop(1, shadeHex(garmentHex, -26));
+          // 3D painterly cylindrical wrap fill matching Anchor 1 & 2 top-left key light
+          const baseGrad = ctx.createRadialGradient(
+            isFront ? -m.baseHalfW * 0.24 : -m.baseHalfW * 0.34,
+            collarY + 14,
+            4,
+            isFront ? 2 : -2,
+            (collarY + hemY) * 0.54,
+            m.baseHalfW * 1.48
+          );
+          baseGrad.addColorStop(0, shadeHex(garmentHex, 18));
+          baseGrad.addColorStop(0.52, garmentHex);
+          baseGrad.addColorStop(0.86, shadeHex(garmentHex, -18));
+          baseGrad.addColorStop(1, shadeHex(garmentHex, -28));
 
           ctx.fillStyle = baseGrad;
           ctx.beginPath();
@@ -2119,26 +2269,42 @@ function drawCapsulePuppetCore(
 
           applyPatternOverlay(ctx, wardrobe.garmentPattern, finish, patterns);
 
-          // Soft belly volumetric shade at the bottom curve
-          ctx.fillStyle = 'rgba(42, 26, 18, 0.13)';
-          ctx.beginPath();
-          ctx.ellipse(
-            isFront ? -m.baseHalfW * 0.36 : m.baseHalfW * 0.34,
-            m.bottomLocalY - 6,
-            m.baseHalfW * 0.92,
-            24,
-            isFront ? 0.16 : -0.16,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
+          // Soft vertical draped fabric fold hints (adds hand-painted textile softness)
+          ctx.save();
+          ctx.strokeStyle = 'rgba(72, 46, 28, 0.08)';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          for (const f of [-0.46, 0.42]) {
+            const fx = collarCenterX * 0.55 + f * m.baseHalfW * 0.72;
+            ctx.beginPath();
+            ctx.moveTo(fx, collarY + 14);
+            ctx.quadraticCurveTo(fx + f * 3.5, (collarY + hemY) * 0.58, fx + f * 1.5, hemY - 12);
+            ctx.stroke();
+          }
+          ctx.restore();
 
-          // Subtle cozy chest rim highlight
-          ctx.strokeStyle = 'rgba(255, 250, 240, 0.2)';
-          ctx.lineWidth = 3.5;
+          // Soft sculpted lower-belly & opposite-flank core shadow
+          ctx.save();
+          ctx.translate(isFront ? -m.baseHalfW * 0.34 : m.baseHalfW * 0.34, m.bottomLocalY - 4);
+          ctx.scale(1, 0.68);
+          const gBellyR = m.baseHalfW * 1.18;
+          const gBellyShade = ctx.createRadialGradient(0, 0, gBellyR * 0.1, 0, 0, gBellyR);
+          gBellyShade.addColorStop(0, 'rgba(66, 42, 26, 0.22)');
+          gBellyShade.addColorStop(0.6, 'rgba(66, 42, 26, 0.08)');
+          gBellyShade.addColorStop(1, 'rgba(66, 42, 26, 0)');
+          ctx.fillStyle = gBellyShade;
           ctx.beginPath();
-          ctx.moveTo(-collarHalfW * 0.65, collarY + 8);
-          ctx.quadraticCurveTo(collarCenterX + 4, collarY + collarDrop + 8, collarHalfW * 0.72, collarY + 6);
+          ctx.arc(0, 0, gBellyR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Warm sunlit upper-chest rim highlight
+          ctx.strokeStyle = 'rgba(255, 250, 240, 0.24)';
+          ctx.lineWidth = 3.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-collarHalfW * 0.64, collarY + 8.5);
+          ctx.quadraticCurveTo(collarCenterX + 3, collarY + collarDrop + 8.5, collarHalfW * 0.7, collarY + 6.5);
           ctx.stroke();
 
           // Cardigan open V-placket with cozy drop shadows & wooden buttons
@@ -2387,10 +2553,21 @@ function drawCapsulePuppetCore(
 
           ctx.restore();
 
-          // Re-stroke outer capsule border cleanly
+          // Re-stroke outer capsule border cleanly with subtle pressed-felt micro-halo
+          if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+            traceCurvedCapsule(ctx, m);
+            ctx.save();
+            ctx.globalAlpha *= 0.12;
+            ctx.strokeStyle = inkHex;
+            ctx.lineWidth = inkW + 1.4;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            ctx.restore();
+          }
           traceCurvedCapsule(ctx, m);
           ctx.strokeStyle = inkHex;
           ctx.lineWidth = inkW;
+          ctx.lineJoin = 'round';
           ctx.stroke();
 
           // Plush oversized ribbed roll collar for Turtleneck (extends +2.5px proud for snug knit volume!)
@@ -2551,26 +2728,26 @@ function drawCapsulePuppetCore(
               ctx.closePath();
               ctx.fill();
 
-              // Volumetric 3D apron body panel
-              const grad = ctx.createRadialGradient(cx + 5, waistY + 14, 4, cx, waistY + 24, 44);
-              grad.addColorStop(0, shadeHex(apronHex, 16));
-              grad.addColorStop(0.65, apronHex);
-              grad.addColorStop(1, shadeHex(apronHex, -24));
+              // Volumetric 3D linen apron panel with warm top-left key light (Anchor 1 baristas)
+              const grad = ctx.createRadialGradient(cx - 8, waistY + 8, 4, cx, waistY + 24, 48);
+              grad.addColorStop(0, shadeHex(apronHex, 18));
+              grad.addColorStop(0.58, apronHex);
+              grad.addColorStop(1, shadeHex(apronHex, -22));
               ctx.fillStyle = grad;
               ctx.strokeStyle = inkHex;
-              ctx.lineWidth = inkW * 0.92;
+              ctx.lineWidth = inkW * 0.9;
 
               const traceApron = () => {
                 ctx.beginPath();
                 if (isBib) {
                   // Front bib chest tapering smoothly out into a FULL wrap-around lower skirt hugging both hips
-                  ctx.moveTo(cx - 19, waistY - 13);
-                  ctx.quadraticCurveTo(cx, waistY - 8.5, cx + 19, waistY - 13);
-                  ctx.quadraticCurveTo(cx + 25, waistY - 2, m.baseHalfW + 4, waistY + 4);
+                  ctx.moveTo(cx - 18.5, waistY - 12.5);
+                  ctx.quadraticCurveTo(cx, waistY - 8.2, cx + 18.5, waistY - 12.5);
+                  ctx.quadraticCurveTo(cx + 24.5, waistY - 1.5, m.baseHalfW + 4, waistY + 4.5);
                   ctx.lineTo(m.baseHalfW + 6, apronBottomY + 2);
                   ctx.quadraticCurveTo(cx, apronBottomY + 6, -m.baseHalfW - 6, apronBottomY + 2);
-                  ctx.lineTo(-m.baseHalfW - 4, waistY + 4);
-                  ctx.quadraticCurveTo(cx - 25, waistY - 2, cx - 19, waistY - 13);
+                  ctx.lineTo(-m.baseHalfW - 4, waistY + 4.5);
+                  ctx.quadraticCurveTo(cx - 24.5, waistY - 1.5, cx - 18.5, waistY - 12.5);
                 } else {
                   ctx.moveTo(-m.baseHalfW - 2, waistY);
                   ctx.quadraticCurveTo(cx, waistY + 7.5, m.baseHalfW + 2, waistY);
@@ -2585,6 +2762,19 @@ function drawCapsulePuppetCore(
               ctx.save();
               ctx.clip();
               applyPatternOverlay(ctx, wardrobe.apronPattern, finish, patterns);
+
+              // Subtle draped linen skirt folds & gentle lower hem warmth (Anchor 1 hand-painted look)
+              ctx.save();
+              ctx.strokeStyle = 'rgba(54, 30, 18, 0.14)';
+              ctx.lineWidth = 2.6;
+              ctx.lineCap = 'round';
+              for (const fx of [cx - 17, cx + 16]) {
+                ctx.beginPath();
+                ctx.moveTo(fx, waistY + 6);
+                ctx.quadraticCurveTo(fx + (fx < cx ? -2.2 : 2.2), (waistY + apronBottomY) * 0.56, fx + (fx < cx ? -1.4 : 1.4), apronBottomY - 2);
+                ctx.stroke();
+              }
+              ctx.restore();
 
               // Curved waist band accent on waist apron
               if (!isBib) {
@@ -2601,15 +2791,15 @@ function drawCapsulePuppetCore(
                 ctx.stroke();
               }
 
-              // Delicate dashed canvas stitching along bib edge
+              // Delicate dashed linen stitching along bib edge
               if (isBib) {
                 ctx.save();
                 ctx.setLineDash([2.2, 2.2]);
                 ctx.strokeStyle = 'rgba(255, 244, 226, 0.34)';
-                ctx.lineWidth = 1.05;
+                ctx.lineWidth = 1.0;
                 ctx.beginPath();
-                ctx.moveTo(cx - 15.5, waistY - 9.5);
-                ctx.quadraticCurveTo(cx, waistY - 6, cx + 15.5, waistY - 9.5);
+                ctx.moveTo(cx - 15.2, waistY - 9.2);
+                ctx.quadraticCurveTo(cx, waistY - 5.8, cx + 15.2, waistY - 9.2);
                 ctx.stroke();
                 ctx.restore();
               }
@@ -2617,43 +2807,47 @@ function drawCapsulePuppetCore(
 
               traceApron();
               ctx.strokeStyle = inkHex;
-              ctx.lineWidth = inkW * 0.92;
+              ctx.lineWidth = inkW * 0.9;
               ctx.stroke();
 
-              // Cozy front stitched pocket(s) with soft drop shadow
+              // Clean rounded front stitched pocket matching Anchor 1 baristas (no loud yellow stick)
               if (isBib) {
-                ctx.fillStyle = 'rgba(34, 18, 12, 0.2)';
+                ctx.fillStyle = 'rgba(42, 22, 14, 0.16)';
                 ctx.beginPath();
-                ctx.roundRect(cx - 12.5, waistY + 10, 25, 16, [2, 2, 7, 7]);
+                ctx.roundRect(cx - 12.2, waistY + 10.5, 24.4, 15.5, [2.5, 2.5, 7, 7]);
                 ctx.fill();
-                ctx.fillStyle = shadeHex(apronHex, -8);
+                const pktGrad = ctx.createLinearGradient(cx - 12, waistY + 8, cx + 12, waistY + 23);
+                pktGrad.addColorStop(0, shadeHex(apronHex, 6));
+                pktGrad.addColorStop(1, shadeHex(apronHex, -14));
+                ctx.fillStyle = pktGrad;
                 ctx.strokeStyle = inkHex;
-                ctx.lineWidth = inkW * 0.85;
+                ctx.lineWidth = inkW * 0.82;
                 ctx.beginPath();
-                ctx.roundRect(cx - 12.5, waistY + 8, 25, 15.5, [2, 2, 6.5, 6.5]);
+                ctx.roundRect(cx - 12.2, waistY + 8.5, 24.4, 15, [2.5, 2.5, 6.8, 6.8]);
                 ctx.fill();
                 ctx.stroke();
-                // Double pocket top rim highlight + dashed perimeter stitch
-                ctx.strokeStyle = 'rgba(255, 244, 226, 0.36)';
-                ctx.lineWidth = 1.1;
+                // Folded top pocket hem highlight & subtle stitch line
+                ctx.strokeStyle = 'rgba(255, 246, 230, 0.36)';
+                ctx.lineWidth = 1.05;
                 ctx.beginPath();
-                ctx.moveTo(cx - 10, waistY + 10.2);
-                ctx.lineTo(cx + 10, waistY + 10.2);
+                ctx.moveTo(cx - 9.8, waistY + 10.7);
+                ctx.lineTo(cx + 9.8, waistY + 10.7);
                 ctx.stroke();
                 ctx.save();
                 ctx.setLineDash([1.8, 2.0]);
                 ctx.strokeStyle = 'rgba(255, 244, 226, 0.28)';
                 ctx.lineWidth = 0.85;
                 ctx.beginPath();
-                ctx.roundRect(cx - 10.5, waistY + 10.5, 21, 11, [1, 1, 4.5, 4.5]);
+                ctx.roundRect(cx - 10.2, waistY + 11, 20.4, 10.5, [1, 1, 4.5, 4.5]);
                 ctx.stroke();
                 ctx.restore();
-                // Tucked wooden barista pen corner
-                ctx.strokeStyle = finish === 'GREYSCALE_STUDY' ? '#C4CAD0' : '#E2B45E';
-                ctx.lineWidth = 2.0;
+                // Subtle warm woven craft tab on pocket corner
+                ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#C4CAD0' : '#D9B684';
+                ctx.strokeStyle = inkHex;
+                ctx.lineWidth = 0.9;
                 ctx.beginPath();
-                ctx.moveTo(cx + 7.5, waistY + 8.5);
-                ctx.lineTo(cx + 9.0, waistY + 3.0);
+                ctx.roundRect(cx + 6.5, waistY + 9.8, 4.2, 2.8, 1.0);
+                ctx.fill();
                 ctx.stroke();
               } else {
                 // Split café waist pockets with contrast stitch
@@ -2679,32 +2873,29 @@ function drawCapsulePuppetCore(
                 ctx.restore();
               }
 
-              // Brass bib grommets with tiny specular highlights
+              // Subtle brushed brass bib rivets
               if (isBib) {
-                for (const gx of [cx - 16.5, cx + 16.5]) {
-                  ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#D6DADE' : '#E5B869';
+                for (const gx of [cx - 16.0, cx + 16.0]) {
+                  ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#D6DADE' : '#DDB46A';
                   ctx.beginPath();
-                  ctx.arc(gx, waistY - 10.5, 2.2, 0, Math.PI * 2);
+                  ctx.arc(gx, waistY - 10.0, 1.9, 0, Math.PI * 2);
                   ctx.fill();
-                  ctx.fillStyle = 'rgba(255, 255, 244, 0.7)';
+                  ctx.fillStyle = 'rgba(255, 255, 244, 0.65)';
                   ctx.beginPath();
-                  ctx.arc(gx - 0.6, waistY - 11.1, 0.7, 0, Math.PI * 2);
+                  ctx.arc(gx - 0.5, waistY - 10.5, 0.6, 0, Math.PI * 2);
                   ctx.fill();
                 }
               }
             } else {
-              // BACK VIEW (NE / NW): Fully closed wrap-around lower apron skirt + continuous over-shoulder X-straps + curved belt + plump rear bow!
-              // 1. Fully closed wrap-around lower apron skirt covering hips & entire back with a clean center-back overlap seam
+              // BACK VIEW (NE / NW): Anchor-1 wrap-around lower apron skirt + over-shoulder X-straps + plump tied rear bow!
               const skirtTopY = waistY + 2;
               const seamX = cx;
 
-              const rearSkirtGrad = ctx.createLinearGradient(-m.baseHalfW, skirtTopY, m.baseHalfW, apronBottomY);
-              rearSkirtGrad.addColorStop(0, shadeHex(apronHex, -20));
-              rearSkirtGrad.addColorStop(0.35, shadeHex(apronHex, 4));
-              rearSkirtGrad.addColorStop(0.75, shadeHex(apronHex, -12));
-              rearSkirtGrad.addColorStop(1, shadeHex(apronHex, -26));
+              const rearSkirtGrad = ctx.createRadialGradient(cx - 8, skirtTopY + 10, 4, cx, skirtTopY + 20, 48);
+              rearSkirtGrad.addColorStop(0, shadeHex(apronHex, 12));
+              rearSkirtGrad.addColorStop(0.58, apronHex);
+              rearSkirtGrad.addColorStop(1, shadeHex(apronHex, -24));
 
-              // Continuous full wrap-around skirt from outer left hip edge to outer right hip edge
               ctx.fillStyle = rearSkirtGrad;
               ctx.beginPath();
               ctx.moveTo(-m.baseHalfW - 4, skirtTopY);
@@ -2717,26 +2908,36 @@ function drawCapsulePuppetCore(
               ctx.save();
               ctx.clip();
               applyPatternOverlay(ctx, wardrobe.apronPattern, finish, patterns);
+              // Soft gathered waist fold lines radiating gently from the rear tie
+              ctx.strokeStyle = 'rgba(42, 24, 16, 0.14)';
+              ctx.lineWidth = 2.2;
+              ctx.lineCap = 'round';
+              for (const off of [-13, 12]) {
+                ctx.beginPath();
+                ctx.moveTo(seamX + off * 0.6, waistY + 5);
+                ctx.quadraticCurveTo(seamX + off, (waistY + apronBottomY) * 0.58, seamX + off * 1.15, apronBottomY + 2);
+                ctx.stroke();
+              }
               // Subtle shadow & vertical center-back overlap fold beneath the tied bow
-              ctx.strokeStyle = 'rgba(34, 20, 14, 0.24)';
-              ctx.lineWidth = 4.2;
+              ctx.strokeStyle = 'rgba(34, 20, 14, 0.22)';
+              ctx.lineWidth = 3.8;
               ctx.beginPath();
               ctx.moveTo(seamX + 1.5, waistY + 4);
-              ctx.quadraticCurveTo(seamX + 2.5, (waistY + apronBottomY) * 0.55, seamX + 1.0, apronBottomY + 4);
+              ctx.quadraticCurveTo(seamX + 2.4, (waistY + apronBottomY) * 0.55, seamX + 1.0, apronBottomY + 4);
               ctx.stroke();
 
               ctx.strokeStyle = inkHex;
-              ctx.lineWidth = inkW * 0.68;
+              ctx.lineWidth = inkW * 0.66;
               ctx.beginPath();
               ctx.moveTo(seamX, waistY + 4);
               ctx.quadraticCurveTo(seamX + 1.0, (waistY + apronBottomY) * 0.55, seamX - 0.5, apronBottomY + 4);
               ctx.stroke();
               ctx.restore();
 
-              // 2. Crossed bib straps continuing ALL the way over the exact same shoulder edges as front view!
+              // Crossed bib straps continuing over the exact same shoulder edges as front view
               if (isBib) {
-                ctx.strokeStyle = 'rgba(38, 22, 16, 0.2)';
-                ctx.lineWidth = 8.4;
+                ctx.strokeStyle = 'rgba(38, 22, 16, 0.18)';
+                ctx.lineWidth = 8.0;
                 ctx.lineCap = 'round';
                 ctx.beginPath();
                 ctx.moveTo(-shoulderEdgeHW, shoulderExitY);
@@ -2745,14 +2946,14 @@ function drawCapsulePuppetCore(
                 ctx.quadraticCurveTo(cx * 0.72, m.chestLocalY + 2, cx - 19, waistY + 4);
                 ctx.stroke();
                 ctx.strokeStyle = inkHex;
-                ctx.lineWidth = 6.5;
+                ctx.lineWidth = 6.2;
                 ctx.stroke();
-                ctx.strokeStyle = shadeHex(apronHex, 4);
-                ctx.lineWidth = 3.4;
+                ctx.strokeStyle = shadeHex(apronHex, 6);
+                ctx.lineWidth = 3.3;
                 ctx.stroke();
               }
               // Soft under-belt shadow curving UP across the back flanks (NE/NW)
-              ctx.fillStyle = 'rgba(38, 22, 16, 0.2)';
+              ctx.fillStyle = 'rgba(38, 22, 16, 0.18)';
               ctx.beginPath();
               ctx.moveTo(-m.baseHalfW - 2, waistY + 4);
               ctx.quadraticCurveTo(cx, waistY - 2, m.baseHalfW + 2, waistY + 4);
@@ -2761,7 +2962,7 @@ function drawCapsulePuppetCore(
               ctx.closePath();
               ctx.fill();
 
-              // Waist tie belt wrapping snugly across back (curved upward for true 3/4 rear perspective)
+              // Waist tie belt wrapping snugly across back
               ctx.fillStyle = apronHex;
               ctx.strokeStyle = inkHex;
               ctx.lineWidth = inkW * 0.85;
@@ -2774,64 +2975,74 @@ function drawCapsulePuppetCore(
               ctx.fill();
               ctx.stroke();
 
-              // Sculpted plump tied bow centered on the rear facing spine (cx)
+              // Plump tied rear bow centered on the rear facing spine (Anchor 1 top-right sink barista)
               const bx = cx;
               const by = waistY + 3.5;
-              ctx.fillStyle = 'rgba(34, 18, 12, 0.2)';
+              ctx.fillStyle = 'rgba(34, 18, 12, 0.18)';
               ctx.beginPath();
-              ctx.ellipse(bx, by + 3, 15, 7.5, 0, 0, Math.PI * 2);
+              ctx.ellipse(bx, by + 3.2, 16, 8, 0, 0, Math.PI * 2);
               ctx.fill();
 
-              // Ribbon tails swaying with apronLagRad
+              // Soft curved ribbon tails swaying with apronLagRad
               ctx.save();
               ctx.translate(bx, by + 2.5);
               ctx.rotate(frame.apronLagRad * 0.9);
-              ctx.fillStyle = shadeHex(apronHex, -8);
+              ctx.fillStyle = shadeHex(apronHex, -6);
               ctx.beginPath();
               ctx.moveTo(-2, 0);
-              ctx.quadraticCurveTo(-8, 7, -8.5, 13.5);
-              ctx.lineTo(-3.5, 14.5);
-              ctx.quadraticCurveTo(-1, 8, 0, 3);
-              ctx.quadraticCurveTo(2, 8, 4.5, 14.5);
-              ctx.lineTo(9.5, 12.5);
-              ctx.quadraticCurveTo(8, 6, 2, 0);
+              ctx.quadraticCurveTo(-8.5, 7.5, -9.2, 14.5);
+              ctx.lineTo(-3.6, 15.2);
+              ctx.quadraticCurveTo(-1, 8.2, 0, 3);
+              ctx.quadraticCurveTo(2, 8.2, 4.6, 15.2);
+              ctx.lineTo(10.2, 13.5);
+              ctx.quadraticCurveTo(8.5, 6.5, 2, 0);
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
               ctx.restore();
 
-              // Plump bow loops with inner fold crease
+              // Plump rounded bow loops with warm linen crease
               for (const side of [-1, 1]) {
                 ctx.save();
-                ctx.translate(bx + side * 7.5, by - 1);
-                ctx.rotate(side * 0.26);
-                const loopGrad = ctx.createRadialGradient(-side * 1, -2, 1, 0, 0, 8.5);
-                loopGrad.addColorStop(0, shadeHex(apronHex, 18));
+                ctx.translate(bx + side * 8.2, by - 1.2);
+                ctx.rotate(side * 0.24);
+                const loopGrad = ctx.createRadialGradient(-side * 1.5, -2.2, 1, 0, 0, 9.5);
+                loopGrad.addColorStop(0, shadeHex(apronHex, 20));
                 loopGrad.addColorStop(1, shadeHex(apronHex, -12));
                 ctx.fillStyle = loopGrad;
                 ctx.beginPath();
-                ctx.ellipse(0, 0, 7.8, 4.8, 0, 0, Math.PI * 2);
+                ctx.ellipse(0, 0, 8.6, 5.4, 0, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.stroke();
-                ctx.strokeStyle = 'rgba(59, 40, 30, 0.28)';
+                ctx.strokeStyle = 'rgba(59, 40, 30, 0.26)';
                 ctx.lineWidth = 1.1;
                 ctx.beginPath();
-                ctx.moveTo(-side * 5, 0.5);
-                ctx.lineTo(side * 2, 0);
+                ctx.moveTo(-side * 5.4, 0.5);
+                ctx.lineTo(side * 2.2, 0);
                 ctx.stroke();
                 ctx.restore();
               }
               // Center knot
               ctx.beginPath();
-              ctx.roundRect(bx - 4, by - 4.2, 8, 8.4, 3.8);
-              ctx.fillStyle = shadeHex(apronHex, -4);
+              ctx.roundRect(bx - 4.3, by - 4.4, 8.6, 8.8, 4.0);
+              ctx.fillStyle = shadeHex(apronHex, -2);
               ctx.fill();
               ctx.stroke();
             }
 
             ctx.restore();
 
-            // Re-stroke the seamless outer capsule ink line cleanly so clipped apron edges & straps wrap crisply around the silhouette
+            // Re-stroke seamless outer capsule ink line with subtle felt micro-halo
+            if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+              traceCurvedCapsule(ctx, m);
+              ctx.save();
+              ctx.globalAlpha *= 0.12;
+              ctx.strokeStyle = inkHex;
+              ctx.lineWidth = inkW + 1.4;
+              ctx.lineJoin = 'round';
+              ctx.stroke();
+              ctx.restore();
+            }
             traceCurvedCapsule(ctx, m);
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
@@ -2938,18 +3149,25 @@ function drawCapsulePuppetCore(
               ctx.restore();
             }
 
-            // Main plump wrap-around knit ring hugging exact neck-pinch contour
-            const scarfGrad = ctx.createLinearGradient(-scarfHW, sy - 5, scarfHW, sy + 11);
-            scarfGrad.addColorStop(0, shadeHex(scarfHex, isFront ? -20 : -12));
-            scarfGrad.addColorStop(isFront ? 0.55 : 0.36, shadeHex(scarfHex, 16));
-            scarfGrad.addColorStop(1, shadeHex(scarfHex, isFront ? -18 : -26));
+            // Main plump wrap-around knit ring hugging exact neck-pinch contour (Anchor 1 cozy café scarf)
+            const scarfGrad = ctx.createRadialGradient(
+              isFront ? -scarfHW * 0.28 : -scarfHW * 0.35,
+              sy - 3,
+              3,
+              scx,
+              sy + 2,
+              scarfHW * 1.25
+            );
+            scarfGrad.addColorStop(0, shadeHex(scarfHex, 20));
+            scarfGrad.addColorStop(0.58, scarfHex);
+            scarfGrad.addColorStop(1, shadeHex(scarfHex, -22));
             const traceScarfRing = () => {
               ctx.beginPath();
-              ctx.moveTo(-scarfHW, sy - 5.2);
-              ctx.quadraticCurveTo(scx, sy + arcDrop - 7.8, scarfHW, sy - 5.2);
-              ctx.quadraticCurveTo(scarfHW + 2.8, sy + 1.8, scarfHW - 0.8, sy + 7.6);
-              ctx.quadraticCurveTo(scx, sy + arcDrop + 7.6, -scarfHW + 0.8, sy + 7.6);
-              ctx.quadraticCurveTo(-scarfHW - 2.8, sy + 1.8, -scarfHW, sy - 5.2);
+              ctx.moveTo(-scarfHW - 0.5, sy - 5.8);
+              ctx.quadraticCurveTo(scx, sy + arcDrop - 8.2, scarfHW + 0.5, sy - 5.8);
+              ctx.quadraticCurveTo(scarfHW + 3.4, sy + 1.8, scarfHW - 0.4, sy + 8.4);
+              ctx.quadraticCurveTo(scx, sy + arcDrop + 8.2, -scarfHW + 0.4, sy + 8.4);
+              ctx.quadraticCurveTo(-scarfHW - 3.4, sy + 1.8, -scarfHW - 0.5, sy - 5.8);
               ctx.closePath();
             };
             ctx.fillStyle = scarfGrad;
@@ -2960,11 +3178,18 @@ function drawCapsulePuppetCore(
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'ribbed_knit', finish, patterns);
-            ctx.strokeStyle = 'rgba(42, 24, 16, 0.22)';
+            // Soft warm sunlit upper highlight + wrap crease fold
+            ctx.strokeStyle = 'rgba(255, 250, 240, 0.24)';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-scarfHW * 0.85, sy - 2.6);
+            ctx.quadraticCurveTo(scx, sy + arcDrop - 4.4, scarfHW * 0.85, sy - 2.6);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(42, 24, 16, 0.20)';
             ctx.lineWidth = 1.45;
             ctx.beginPath();
-            ctx.moveTo(-scarfHW, sy + 1.2);
-            ctx.quadraticCurveTo(scx, sy + arcDrop + 0.4, scarfHW, sy + 1.2);
+            ctx.moveTo(-scarfHW, sy + 1.6);
+            ctx.quadraticCurveTo(scx, sy + arcDrop + 0.8, scarfHW, sy + 1.6);
             ctx.stroke();
             ctx.restore();
             traceScarfRing();
@@ -3173,8 +3398,8 @@ function drawCapsulePuppetCore(
           ctx.rotate(l.rotation);
           ctx.scale(l.scaleX, l.scaleY);
 
-          // Subtle 3/4 horizontal foreshortening on the forward (right) eye & cheek matching concept art 03 · SE
-          const eyeSpread = 12.2;
+          // Harmonious wide-set 3/4 eye spacing matching Anchor 2 (02: Facial Features & 03 · SE)
+          const eyeSpread = 12.6;
           const leftEyeX = -eyeSpread * 0.94;
           const rightEyeX = eyeSpread * 0.92;
 
@@ -3182,23 +3407,20 @@ function drawCapsulePuppetCore(
             if (frame.expression.liveFaceEnabled) {
               drawExpressiveFace(ctx, frame.expression, leftEyeX, rightEyeX, inkHex, finish);
             } else {
-            // Soft radial rosy felted cheek blush with subtle pastel highlight flecks
-            for (const bx of [leftEyeX - 5, rightEyeX + 4.5]) {
-              const blushGrad = ctx.createRadialGradient(bx, 6.5, 0.5, bx, 6.5, 6.6);
+            // Soft airbrushed rosy-peach cheek blush matching Anchor 2
+            for (const bx of [leftEyeX - 3.6, rightEyeX + 3.4]) {
+              const blushGrad = ctx.createRadialGradient(bx, 5.4, 0.5, bx, 5.4, 7.0);
               if (finish === 'GREYSCALE_STUDY') {
-                blushGrad.addColorStop(0, 'rgba(122, 132, 140, 0.42)');
+                blushGrad.addColorStop(0, 'rgba(122, 132, 140, 0.40)');
                 blushGrad.addColorStop(1, 'rgba(122, 132, 140, 0)');
               } else {
-                blushGrad.addColorStop(0, 'rgba(232, 132, 118, 0.62)');
-                blushGrad.addColorStop(1, 'rgba(232, 132, 118, 0)');
+                blushGrad.addColorStop(0, 'rgba(238, 140, 128, 0.58)');
+                blushGrad.addColorStop(0.58, 'rgba(238, 148, 136, 0.26)');
+                blushGrad.addColorStop(1, 'rgba(238, 148, 136, 0)');
               }
               ctx.fillStyle = blushGrad;
               ctx.beginPath();
-              ctx.ellipse(bx, 6.5, 6.8, 4.2, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = 'rgba(255, 248, 244, 0.45)';
-              ctx.beginPath();
-              ctx.arc(bx - 1.2, 5.6, 0.9, 0, Math.PI * 2);
+              ctx.ellipse(bx, 5.4, 7.0, 4.3, 0, 0, Math.PI * 2);
               ctx.fill();
             }
 
@@ -3213,80 +3435,75 @@ function drawCapsulePuppetCore(
             ) {
               // Handled by extended/atelier expression renderer
             } else if (wardrobe.faceStyle === 'happy_beam') {
-              ctx.lineWidth = 2.4;
+              ctx.lineWidth = 2.25;
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
-                ctx.arc(ex, 0.5, 4.2, Math.PI * 1.12, Math.PI * 1.88);
+                ctx.arc(ex, 0.5, 4.0, Math.PI * 1.12, Math.PI * 1.88);
                 ctx.stroke();
               }
               // Happy open smile
               ctx.fillStyle = finish === 'GREYSCALE_STUDY' ? '#707880' : '#C8604A';
               ctx.beginPath();
-              ctx.arc(1, 5.5, 4.4, 0, Math.PI);
+              ctx.arc(0.8, 4.8, 4.2, 0, Math.PI);
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
             } else if (wardrobe.faceStyle === 'sleepy_rest') {
-              ctx.lineWidth = 2.3;
+              ctx.lineWidth = 2.15;
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
-                ctx.arc(ex, -0.5, 4.2, Math.PI * 0.15, Math.PI * 0.85);
+                ctx.arc(ex, -0.4, 4.0, Math.PI * 0.15, Math.PI * 0.85);
                 ctx.stroke();
               }
-              ctx.lineWidth = 2.0;
+              ctx.lineWidth = 1.9;
               ctx.beginPath();
-              ctx.moveTo(-2.5, 6.5);
-              ctx.quadraticCurveTo(1, 8.8, 4.5, 6.5);
+              ctx.moveTo(-2.4, 5.6);
+              ctx.quadraticCurveTo(0.8, 7.8, 4.0, 5.6);
               ctx.stroke();
             } else if (wardrobe.faceStyle === 'calm_focus') {
-              // Distinct serene eyes with gentle eyelids & soft horizontal brows
+              // Serene oval bead eyes with gentle upper lid
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
-                ctx.ellipse(ex, 0.1, 3.0, 3.4, 0, 0, Math.PI * 2);
+                ctx.ellipse(ex, 0.0, 3.0, 3.5, 0, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.fillStyle = '#FFFFFF';
+                ctx.fillStyle = '#FFFDF7';
                 ctx.beginPath();
-                ctx.arc(ex - 0.9, -1.2, 1.05, 0, Math.PI * 2);
+                ctx.arc(ex - 0.9, -1.3, 1.05, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.fillStyle = inkHex;
-                // Subtle calm upper lid & steady brow
-                ctx.lineWidth = 1.9;
+                ctx.lineWidth = 1.75;
                 ctx.beginPath();
-                ctx.moveTo(ex - 3.6, -2.5);
-                ctx.lineTo(ex + 3.6, -2.2);
-                ctx.stroke();
-                ctx.lineWidth = 1.45;
-                ctx.beginPath();
-                ctx.moveTo(ex - 4.0, -6.8);
-                ctx.quadraticCurveTo(ex, -7.6, ex + 4.0, -6.6);
+                ctx.moveTo(ex - 3.5, -2.5);
+                ctx.lineTo(ex + 3.5, -2.2);
                 ctx.stroke();
               }
-              ctx.lineWidth = 2.0;
+              ctx.lineWidth = 1.9;
               ctx.beginPath();
-              ctx.moveTo(-2.8, 6.7);
-              ctx.quadraticCurveTo(1.2, 8.0, 4.8, 6.5);
+              ctx.moveTo(-2.6, 5.8);
+              ctx.quadraticCurveTo(1.0, 7.2, 4.4, 5.6);
               ctx.stroke();
             } else {
-              // cozy_smile: glossy espresso dot eyes with lash taper & double catchlight
+              // cozy_smile: glossy warm-espresso bead eyes + soft lower sheen + single crisp catchlight (Anchor 2!)
               for (const ex of [leftEyeX, rightEyeX]) {
                 ctx.beginPath();
-                ctx.ellipse(ex, -0.5, 3.2, 4.1, 0, 0, Math.PI * 2);
+                ctx.ellipse(ex, -0.3, 3.15, 3.9, 0, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.lineWidth = 1.45;
+                if (finish !== 'GREYSCALE_STUDY') {
+                  ctx.fillStyle = 'rgba(138, 88, 62, 0.42)';
+                  ctx.beginPath();
+                  ctx.ellipse(ex, 1.3, 1.9, 1.2, 0, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+                ctx.fillStyle = '#FFFDF7';
                 ctx.beginPath();
-                ctx.arc(ex, -0.7, 3.7, Math.PI * 1.15, Math.PI * 1.85);
-                ctx.stroke();
-                ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath();
-                ctx.arc(ex - 1, -2.1, 1.25, 0, Math.PI * 2);
-                ctx.arc(ex + 1.0, 0.9, 0.55, 0, Math.PI * 2);
+                ctx.arc(ex - 1.05, -1.8, 1.18, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.fillStyle = inkHex;
               }
-              ctx.lineWidth = 2.1;
+              ctx.lineWidth = 1.95;
               ctx.beginPath();
-              ctx.moveTo(-3.8, 5.6);
-              ctx.quadraticCurveTo(1, 10.2, 5.8, 5.6);
+              ctx.moveTo(-3.6, 4.8);
+              ctx.quadraticCurveTo(0.8, 9.0, 5.2, 4.8);
               ctx.stroke();
             }
             }
@@ -3527,13 +3744,13 @@ function drawCapsulePuppetCore(
                 ctx.quadraticCurveTo(-domeW * 0.34, edgeY + 4.8, -domeW * 0.62, edgeY + 0.5);
                 ctx.quadraticCurveTo(-domeW * 0.78, edgeY + 6.5, -domeW - 0.6, edgeY + 14.5);
               } else if (wardrobe.hairFrontStyle === 'parted_fringe') {
-                // Airy parted curtain fringe opening gently over center brow with side swoops
+                // Smooth storybook center-parted curtain arches framing brow & cheeks (Anchor 1 baristas!)
                 const p = partShiftX;
-                ctx.quadraticCurveTo(domeW * 0.78, edgeY + 6.5, domeW * 0.62, edgeY + 2.2);
-                ctx.quadraticCurveTo(p + 10.5, edgeY + 3.2, p + 3.0, edgeY - 7.8);
-                ctx.quadraticCurveTo(p, edgeY - 9.0, p - 3.0, edgeY - 7.4);
-                ctx.quadraticCurveTo(-domeW * 0.36, edgeY + 4.4, -domeW * 0.66, edgeY + 2.0);
-                ctx.quadraticCurveTo(-domeW * 0.82, edgeY + 7.2, -domeW - 0.6, edgeY + 14.5);
+                ctx.quadraticCurveTo(domeW * 0.84, edgeY + 5.8, domeW * 0.68, edgeY + 0.8);
+                ctx.quadraticCurveTo(p + 12.0, edgeY - 1.2, p + 2.2, edgeY - 8.6);
+                ctx.quadraticCurveTo(p, edgeY - 9.4, p - 2.2, edgeY - 8.4);
+                ctx.quadraticCurveTo(-domeW * 0.34, edgeY - 0.4, -domeW * 0.70, edgeY + 1.0);
+                ctx.quadraticCurveTo(-domeW * 0.86, edgeY + 6.2, -domeW - 0.6, edgeY + 14.5);
               } else {
                 // neat_bangs: airy sculpted multi-lock fringe clearing the eyes with cheek wisps
                 ctx.quadraticCurveTo(domeW * 0.80, edgeY + 7.5, domeW * 0.70, edgeY + 0.6);
@@ -3718,64 +3935,70 @@ function drawCapsulePuppetCore(
           ctx.fillStyle = grad;
 
           if (wardrobe.hatStyle === 'pom_beanie') {
-            // Pom-pom shifts along crown yaw (-X on SE facing right; -6.8 on NE facing away-right)
-            const px = isFront ? -4.2 : -6.8;
-            const py = -31.0;
+            // Fluffy yarn pom-pom with top-left sunlit highlight & soft yarn texture (Anchor 1 guests/barista)
+            const px = isFront ? -3.6 : -6.4;
+            const py = -31.8;
             ctx.save();
             ctx.translate(px, py);
-            const pomGrad = ctx.createRadialGradient(isFront ? 3 : -3, -3, 2, 0, 0, 12.5);
-            pomGrad.addColorStop(0, shadeHex(hatHex, 24));
-            pomGrad.addColorStop(0.65, hatHex);
-            pomGrad.addColorStop(1, shadeHex(hatHex, -18));
+            const pomGrad = ctx.createRadialGradient(-3.2, -3.5, 1.5, 0, 0, 12.8);
+            pomGrad.addColorStop(0, shadeHex(hatHex, 26));
+            pomGrad.addColorStop(0.62, hatHex);
+            pomGrad.addColorStop(1, shadeHex(hatHex, -20));
             ctx.fillStyle = pomGrad;
             ctx.beginPath();
-            ctx.arc(0, 0, 11.4, 0, Math.PI * 2);
+            ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
             ctx.fill();
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
-            // Fluffy yarn puff highlight ticks inside pom-pom
-            ctx.strokeStyle = 'rgba(255, 250, 240, 0.42)';
-            ctx.lineWidth = 1.4;
+            // Soft fluffy yarn highlight arcs inside pom-pom
+            ctx.strokeStyle = 'rgba(255, 250, 240, 0.45)';
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.arc(0, 0, 7.6, Math.PI * 1.12, Math.PI * 1.62);
+            ctx.arc(0, 0, 7.8, Math.PI * 1.08, Math.PI * 1.62);
             ctx.stroke();
             ctx.restore();
             ctx.beginPath();
-            ctx.arc(0, 0, 11.4, 0, Math.PI * 2);
+            ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.stroke();
             ctx.restore();
 
-            // Snug plush knit dome hugging the round head contour
+            // Snug plush ribbed knit dome hugging the round head contour
+            const domeGrad = ctx.createRadialGradient(-w * 0.32, -16, 4, 0, -4, w * 1.28);
+            domeGrad.addColorStop(0, shadeHex(hatHex, 22));
+            domeGrad.addColorStop(0.56, hatHex);
+            domeGrad.addColorStop(1, shadeHex(hatHex, -24));
             const traceDome = () => {
               ctx.beginPath();
-              ctx.moveTo(-w * 0.96, 5.5);
-              ctx.bezierCurveTo(-w * 0.94, -29.5, w * 0.94, -29.5, w * 0.96, 5.5);
-              ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 2, -w * 0.96, 5.5);
+              ctx.moveTo(-w * 0.97, 5.5);
+              ctx.bezierCurveTo(-w * 0.95, -30.5, w * 0.95, -30.5, w * 0.97, 5.5);
+              ctx.quadraticCurveTo(crownBiasX * 0.9, cuffDrop + 2, -w * 0.97, 5.5);
               ctx.closePath();
             };
-            ctx.fillStyle = grad;
+            ctx.fillStyle = domeGrad;
             traceDome();
             ctx.fill();
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, wardrobe.hatPattern, finish, patterns);
-            // Soft curved knit ribs converging cleanly toward off-center pom-pom
+            // Soft curved sphere-hugging knit ribs converging cleanly toward the pom-pom
             ctx.strokeStyle = 'rgba(59, 40, 30, 0.22)';
             ctx.lineWidth = 1.45;
-            for (const f of [-0.58, -0.22, 0.22, 0.58]) {
+            ctx.lineCap = 'round';
+            for (const f of [-0.66, -0.34, 0.0, 0.34, 0.66]) {
               ctx.beginPath();
-              ctx.moveTo(px + f * w * 0.28, -22.5);
-              ctx.quadraticCurveTo(crownBiasX * 0.85 + f * w * 0.92, -7, crownBiasX * 0.78 + f * w * 0.88, cuffDrop + 2);
+              ctx.moveTo(px + f * w * 0.22, -23.5);
+              ctx.quadraticCurveTo(crownBiasX * 0.72 + f * w * 0.94, -8, crownBiasX * 0.68 + f * w * 0.88, cuffDrop + 3);
               ctx.stroke();
             }
-            // Cozy rim light biased onto crown curve
-            ctx.strokeStyle = 'rgba(255, 250, 240, 0.28)';
-            ctx.lineWidth = 3;
+            // Warm studio rim light hugging upper-left crown curve
+            ctx.strokeStyle = 'rgba(255, 250, 240, 0.34)';
+            ctx.lineWidth = 3.2;
             ctx.beginPath();
-            ctx.arc(crownBiasX * 0.45, -1, w * 0.65, -Math.PI * 0.76, -Math.PI * 0.34);
+            ctx.arc(-4, -1, w * 0.68, -Math.PI * 0.82, -Math.PI * 0.36);
             ctx.stroke();
             ctx.restore();
             traceDome();
@@ -3784,19 +4007,19 @@ function drawCapsulePuppetCore(
             ctx.stroke();
 
             // Thick snug curved folded ribbed cuff wrapping around brow (down in SE) / nape (up in NE)
-            const cuffGrad = ctx.createLinearGradient(-w, 0, w, Math.max(6, cuffDrop + 6));
-            cuffGrad.addColorStop(0, shadeHex(hatHex, -12));
-            cuffGrad.addColorStop(isFront ? 0.62 : 0.36, shadeHex(hatHex, 14));
-            cuffGrad.addColorStop(1, shadeHex(hatHex, -16));
-            const cuffTopY = isFront ? 0.5 : 3.5;
-            const cuffBotY = isFront ? 11.5 : 13.0;
+            const cuffGrad = ctx.createRadialGradient(-w * 0.28, 3, 4, crownBiasX * 0.3, 6, w * 1.15);
+            cuffGrad.addColorStop(0, shadeHex(hatHex, 18));
+            cuffGrad.addColorStop(0.62, hatHex);
+            cuffGrad.addColorStop(1, shadeHex(hatHex, -18));
+            const cuffTopY = isFront ? 0.2 : 3.2;
+            const cuffBotY = isFront ? 12.2 : 13.4;
             const traceCuff = () => {
               ctx.beginPath();
-              ctx.moveTo(-w * 1.03, cuffTopY);
-              ctx.quadraticCurveTo(crownBiasX, cuffDrop - 6.0, w * 1.03, cuffTopY);
-              ctx.quadraticCurveTo(w * 1.07, (cuffTopY + cuffBotY) * 0.5, w * 0.96, cuffBotY);
-              ctx.quadraticCurveTo(crownBiasX, cuffDrop + 6.5, -w * 0.96, cuffBotY);
-              ctx.quadraticCurveTo(-w * 1.07, (cuffTopY + cuffBotY) * 0.5, -w * 1.03, cuffTopY);
+              ctx.moveTo(-w * 1.04, cuffTopY);
+              ctx.quadraticCurveTo(crownBiasX, cuffDrop - 6.2, w * 1.04, cuffTopY);
+              ctx.quadraticCurveTo(w * 1.08, (cuffTopY + cuffBotY) * 0.5, w * 0.97, cuffBotY);
+              ctx.quadraticCurveTo(crownBiasX, cuffDrop + 6.8, -w * 0.97, cuffBotY);
+              ctx.quadraticCurveTo(-w * 1.08, (cuffTopY + cuffBotY) * 0.5, -w * 1.04, cuffTopY);
               ctx.closePath();
             };
             ctx.fillStyle = cuffGrad;
@@ -3805,13 +4028,13 @@ function drawCapsulePuppetCore(
             ctx.save();
             ctx.clip();
             applyPatternOverlay(ctx, 'ribbed_knit', finish, patterns);
-            ctx.strokeStyle = 'rgba(59, 40, 30, 0.18)';
+            ctx.strokeStyle = 'rgba(59, 40, 30, 0.19)';
             ctx.lineWidth = 1.25;
-            for (const f of [-0.72, -0.42, -0.14, 0.14, 0.42, 0.72]) {
-              const rx = crownBiasX * 0.55 + f * w * (f > 0 && !isFront ? 0.80 : 1.0);
+            for (const f of [-0.74, -0.46, -0.18, 0.10, 0.38, 0.68]) {
+              const rx = crownBiasX * 0.48 + f * w * (f > 0 && !isFront ? 0.80 : 1.0);
               ctx.beginPath();
               ctx.moveTo(rx, -6);
-              ctx.lineTo(rx * 0.96, 16);
+              ctx.lineTo(rx * 0.96, 17);
               ctx.stroke();
             }
             ctx.restore();
@@ -4090,7 +4313,8 @@ function drawCapsulePuppetCore(
             false,
             wardrobe.garmentStyle !== 'none' ? woolHex : undefined,
             frame.nearElbowBendRad,
-            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined
+            wristwearCfg ? { ...wristwearCfg, h: extHelpers } : undefined,
+            isFront
           );
         });
         break;
