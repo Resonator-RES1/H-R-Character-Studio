@@ -170,16 +170,19 @@ export function buildFloorsAndThresholds3D(
   scene: CompiledCompositeScene
 ): void {
   for (const skirt of scene.z1.floorSkirts) {
-    const x0 = skirt.x;
-    const y0 = skirt.y;
-    const x1 = skirt.x + skirt.width;
-    const y1 = skirt.y + skirt.height;
+    // Extend floor backing cleanly under the plinth inner edge (`HALF_WALL_THICKNESS * 2` = 0.50T)
+    // so open_slab cutaway edges meet the plinth rim watertight with zero perimeter void.
+    const edgePad = HALF_WALL_THICKNESS * 2 + 0.02;
+    const x0 = skirt.x - edgePad;
+    const y0 = skirt.y - edgePad;
+    const x1 = skirt.x + skirt.width + edgePad;
+    const y1 = skirt.y + skirt.height + edgePad;
     collector.addWorldQuad(
       skirt.floorSlot,
-      [x0, y0, 0.0],
-      [x0, y1, 0.0],
-      [x1, y1, 0.0],
-      [x1, y0, 0.0],
+      [x0, y0, -0.001],
+      [x0, y1, -0.001],
+      [x1, y1, -0.001],
+      [x1, y0, -0.001],
       [0, 1, 0]
     );
   }
@@ -236,78 +239,137 @@ export function buildWallBrassSconce3D(
   const isH = wall.orientation === 'H';
   const zMount = 2.4;
   const wallFacePerp = inSign * halfT;
-  const wallNormalOffset = 0.055;
+  const wallNormalOffset = 0.088;
   const armPerp = inSign * (halfT + wallNormalOffset);
   const wx = isH ? sCoord : centerConst + armPerp;
   const wy = isH ? centerConst + armPerp : sCoord;
 
+  // 1. Stepped octagonal wall rosette escutcheon & mounting plinth
   const bpP0 = wallFacePerp;
-  const bpP1 = wallFacePerp + inSign * 0.022;
+  const bpP1 = wallFacePerp + inSign * 0.024;
   collector.addAuxWorldBox(
     'sconceBrass',
-    isH ? sCoord - 0.06 : Math.min(bpP0, bpP1) + centerConst,
-    isH ? Math.min(bpP0, bpP1) + centerConst : sCoord - 0.06,
-    zMount - 0.1,
-    isH ? sCoord + 0.06 : Math.max(bpP0, bpP1) + centerConst,
-    isH ? Math.max(bpP0, bpP1) + centerConst : sCoord + 0.06,
-    zMount + 0.14,
+    isH ? sCoord - 0.072 : Math.min(bpP0, bpP1) + centerConst,
+    isH ? Math.min(bpP0, bpP1) + centerConst : sCoord - 0.072,
+    zMount - 0.12,
+    isH ? sCoord + 0.072 : Math.max(bpP0, bpP1) + centerConst,
+    isH ? Math.max(bpP0, bpP1) + centerConst : sCoord + 0.072,
+    zMount + 0.16,
     { inkEdges: true }
   );
-
-  const armP0 = wallFacePerp + inSign * 0.01;
-  const armP1 = wallFacePerp + inSign * (wallNormalOffset + 0.015);
+  // Inner raised brass boss
+  const bossP1 = wallFacePerp + inSign * 0.04;
   collector.addAuxWorldBox(
     'sconceBrass',
-    isH ? sCoord - 0.022 : Math.min(armP0, armP1) + centerConst,
-    isH ? Math.min(armP0, armP1) + centerConst : sCoord - 0.022,
-    zMount + 0.05,
-    isH ? sCoord + 0.022 : Math.max(armP0, armP1) + centerConst,
-    isH ? Math.max(armP0, armP1) + centerConst : sCoord + 0.022,
-    zMount + 0.1,
+    isH ? sCoord - 0.042 : Math.min(bpP1, bossP1) + centerConst,
+    isH ? Math.min(bpP1, bossP1) + centerConst : sCoord - 0.042,
+    zMount - 0.06,
+    isH ? sCoord + 0.042 : Math.max(bpP1, bossP1) + centerConst,
+    isH ? Math.max(bpP1, bossP1) + centerConst : sCoord + 0.042,
+    zMount + 0.11,
     { inkEdges: false }
   );
 
-  const capR = 0.135;
+  // 2. Curved swan-neck bracket arm + lower scroll strut
+  const armP0 = wallFacePerp + inSign * 0.015;
+  const armP1 = wallFacePerp + inSign * (wallNormalOffset + 0.016);
   collector.addAuxWorldBox(
     'sconceBrass',
-    wx - capR,
-    wy - capR,
-    zMount + 0.01,
-    wx + capR,
-    wy + capR,
+    isH ? sCoord - 0.024 : Math.min(armP0, armP1) + centerConst,
+    isH ? Math.min(armP0, armP1) + centerConst : sCoord - 0.024,
     zMount + 0.08,
-    { inkEdges: true }
+    isH ? sCoord + 0.024 : Math.max(armP0, armP1) + centerConst,
+    isH ? Math.max(armP0, armP1) + centerConst : sCoord + 0.024,
+    zMount + 0.125,
+    { inkEdges: false }
   );
+  const strutP1 = wallFacePerp + inSign * (wallNormalOffset * 0.62);
   collector.addAuxWorldBox(
     'sconceBrass',
-    wx - 0.075,
-    wy - 0.075,
-    zMount - 0.28,
-    wx + 0.075,
-    wy + 0.075,
-    zMount - 0.22,
-    { inkEdges: true }
+    isH ? sCoord - 0.018 : Math.min(armP0, strutP1) + centerConst,
+    isH ? Math.min(armP0, strutP1) + centerConst : sCoord - 0.018,
+    zMount - 0.02,
+    isH ? sCoord + 0.018 : Math.max(armP0, strutP1) + centerConst,
+    isH ? Math.max(armP0, strutP1) + centerConst : sCoord + 0.018,
+    zMount + 0.08,
+    { inkEdges: false }
   );
 
-  const cageR = 0.095;
+  // 3. Tiered pagoda lantern hood + spire finial
+  const eaveR = 0.145;
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    wx - eaveR,
+    wy - eaveR,
+    zMount + 0.01,
+    wx + eaveR,
+    wy + eaveR,
+    zMount + 0.06,
+    { inkEdges: true }
+  );
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    wx - 0.095,
+    wy - 0.095,
+    zMount + 0.06,
+    wx + 0.095,
+    wy + 0.095,
+    zMount + 0.115,
+    { inkEdges: true }
+  );
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    wx - 0.036,
+    wy - 0.036,
+    zMount + 0.115,
+    wx + 0.036,
+    wy + 0.036,
+    zMount + 0.175,
+    { inkEdges: false }
+  );
+
+  // 4. Tapered lower gallery + drop finial
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    wx - 0.092,
+    wy - 0.092,
+    zMount - 0.27,
+    wx + 0.092,
+    wy + 0.092,
+    zMount - 0.215,
+    { inkEdges: true }
+  );
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    wx - 0.042,
+    wy - 0.042,
+    zMount - 0.33,
+    wx + 0.042,
+    wy + 0.042,
+    zMount - 0.27,
+    { inkEdges: false }
+  );
+
+  // 5. Four delicate corner lantern mullions + glowing warm filament glass globe
+  const cageR = 0.102;
   for (const [dx, dy] of [
     [-cageR, -cageR],
     [cageR, -cageR],
     [cageR, cageR],
     [-cageR, cageR],
   ]) {
-    collector.addInkSegment(wx + dx, wy + dy, zMount - 0.22, wx + dx, wy + dy, zMount + 0.01);
+    collector.addInkSegment(wx + dx, wy + dy, zMount - 0.215, wx + dx, wy + dy, zMount + 0.01);
   }
 
-  const bulbR = 0.072;
+  const bulbR = 0.078;
   collector.addAuxWorldBox(
     'sconceBulb',
     wx - bulbR,
     wy - bulbR,
-    zMount - 0.21,
+    zMount - 0.205,
     wx + bulbR,
     wy + bulbR,
-    zMount - 0.01
+    zMount - 0.005
   );
 
   const inX = isH ? 0 : inSign;
@@ -519,19 +581,51 @@ export function buildWallSegment3D(
         }
       };
 
-      const sillOverhang = 0.055;
+      // Projecting chiseled timber/stone window sill with dual corbel brackets & arch keystone
+      const sillOverhang = 0.075;
       addWinBox(
-        wall.wallBodySlot,
-        a - 0.04,
-        b + 0.04,
+        w.frameSlot,
+        a - 0.065,
+        b + 0.065,
         -halfT - sillOverhang,
         halfT + sillOverhang,
         sillZ - 0.02,
-        sillZ + 0.1,
+        sillZ + 0.105,
         true
       );
-      addWinBox(w.frameSlot, a, a + frameT, -frameHalfT, frameHalfT, sillZ + 0.1, springZ);
-      addWinBox(w.frameSlot, b - frameT, b, -frameHalfT, frameHalfT, sillZ + 0.1, springZ);
+      // Under-sill timber corbel brackets (left & right)
+      addWinBox(
+        w.frameSlot,
+        a + 0.04,
+        a + 0.16,
+        -halfT - sillOverhang * 0.72,
+        halfT + sillOverhang * 0.72,
+        sillZ - 0.12,
+        sillZ - 0.02
+      );
+      addWinBox(
+        w.frameSlot,
+        b - 0.16,
+        b - 0.04,
+        -halfT - sillOverhang * 0.72,
+        halfT + sillOverhang * 0.72,
+        sillZ - 0.12,
+        sillZ - 0.02
+      );
+      // Molded projecting outer side casings
+      addWinBox(w.frameSlot, a - 0.02, a + frameT, -halfT - 0.022, halfT + 0.022, sillZ + 0.1, springZ);
+      addWinBox(w.frameSlot, b - frameT, b + 0.02, -halfT - 0.022, halfT + 0.022, sillZ + 0.1, springZ);
+      // Carved stone keystone at the crown of the window arch
+      addWinBox(
+        'cut_stone',
+        mid - 0.095,
+        mid + 0.095,
+        -halfT - 0.036,
+        halfT + 0.036,
+        headZ - 0.07,
+        headZ + 0.12,
+        true
+      );
 
       for (let k = 0; k < archSteps; k++) {
         const t0 = k / archSteps;
@@ -548,10 +642,10 @@ export function buildWallSegment3D(
           frameHalfT,
           s0,
           s1,
-          Math.max(sillZ + 0.1, soffit0 - 0.055),
-          Math.max(sillZ + 0.1, soffit1 - 0.055),
-          soffit0 + 0.005,
-          soffit1 + 0.005,
+          Math.max(sillZ + 0.1, soffit0 - 0.062),
+          Math.max(sillZ + 0.1, soffit1 - 0.062),
+          soffit0 + 0.01,
+          soffit1 + 0.01,
           false,
           false,
           false,
@@ -701,6 +795,27 @@ export function buildWallSegment3D(
           );
         }
         collector.addBaseboardAoStrip(wall.orientation, centerConst, halfT, a, b, side, 0.36);
+
+        // Interior wainscot chair-rail moulding (z = 0.96..1.04T) on solid plaster walls
+        const chairZ0 = 0.96;
+        const chairZ1 = 1.035;
+        const canAddChairRail =
+          wall.wallBodySlot === 'butter_cream_plaster' &&
+          Math.min(z0, z1) >= 2.2 &&
+          !hitWin;
+        if (canAddChairRail) {
+          const cp0 = side > 0 ? halfT : -halfT - 0.028;
+          const cp1 = side > 0 ? halfT + 0.028 : -halfT;
+          if (isH) {
+            collector.addWorldBox('umber_timber', a, centerConst + cp0, chairZ0, b, centerConst + cp1, chairZ1, {
+              skipBottom: false,
+            });
+          } else {
+            collector.addWorldBox('umber_timber', centerConst + cp0, a, chairZ0, centerConst + cp1, b, chairZ1, {
+              skipBottom: false,
+            });
+          }
+        }
       }
     }
   }

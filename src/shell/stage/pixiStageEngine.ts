@@ -516,7 +516,7 @@ export async function createPixiStudioStage(
       overlay2dTexture.destroy(true);
       puppet3dTexture.destroy(true);
       app.destroy(
-        { removeView: true, releaseGlobalResources: true },
+        { removeView: true },
         { children: true }
       );
     },

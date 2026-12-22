@@ -6,7 +6,9 @@
  * character/puppet module.
  */
 
-export type StudioWorkbenchId = 'PUPPET' | 'ROOMS' | 'PROPS';
+export type StudioWorkbenchId = 'PUPPET' | 'ROOMS' | 'PROPS' | 'SWATCHES';
+
+export type StudioRouteId = 'HUB' | StudioWorkbenchId;
 
 export type Direction4 = 'NE' | 'NW' | 'SE' | 'SW';
 

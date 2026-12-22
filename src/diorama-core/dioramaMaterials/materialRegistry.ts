@@ -9,7 +9,7 @@
  *   hot-swapping without touching geometry builders.
  */
 
-import { BaseMaterial3D, FlatMaterial, Material3D } from '@pixi/3d';
+import { BaseMaterial3D, FlatMaterial, Material3D, PhongMaterial } from '@pixi/3d';
 import { ToonMaterial } from '@pixi/3d/extras';
 import { Texture } from 'pixi.js';
 import { ALL_MATERIAL_SLOTS, MaterialSlotId } from './slots';
@@ -36,6 +36,10 @@ import {
 } from './prng';
 import { paintStoneTilesSwatch } from './stoneTiles';
 import { bakeClosedSignTexture, paintTimberOakSwatch } from './timberOak';
+import {
+  paintSwatchDefinitionCanvas,
+  type SwatchDefinition,
+} from '../swatches';
 
 export type SpecialMaterialId =
   | 'ink_line'
@@ -60,6 +64,13 @@ export type DecalTextureId =
   | 'baseboard_ao'
   | 'sunbeam_mullion'
   | 'closed_sign';
+
+export interface MaterialVariantOptions {
+  brushGrain?: number;
+  seamContrast?: number;
+  roughness?: number;
+  highlighted?: boolean;
+}
 
 /**
  * Enforce `depthTest = true`, `depthMask = false` (`depthWrite = false`), and blending
@@ -136,6 +147,8 @@ export class MaterialRegistry {
   private archMaterials = new Map<MaterialSlotId, BaseMaterial3D>();
   private propMaterials = new Map<PropMaterialId, BaseMaterial3D>();
   private specialMaterials = new Map<SpecialMaterialId, BaseMaterial3D>();
+  private variantMaterials = new Map<string, BaseMaterial3D>();
+  private variantTextures: Texture[] = [];
   private initialized = false;
   private disposed = false;
 
@@ -155,6 +168,107 @@ export class MaterialRegistry {
     return this.config;
   }
 
+  private buildOpaqueSurfaceMaterial(params: {
+    baseColor: number;
+    texture?: Texture;
+    metallic: number;
+    roughness: number;
+    specularSize: number;
+    rimIntensity: number;
+    highlighted?: boolean;
+  }): BaseMaterial3D {
+    const mode = this.config.shaderMode;
+    const clampedRough = Math.max(0.08, Math.min(0.98, params.roughness * this.config.roughnessScale));
+    const scaledRim = Math.max(0, Math.min(0.45, params.rimIntensity * this.config.rimScale));
+    const hi = Boolean(params.highlighted);
+
+    if (mode === 'clay_matte') {
+      return new Material3D({
+        baseColor: hi ? 0xf2d8c0 : 0xd6cdc0,
+        roughness: Math.max(0.65, clampedRough),
+        metallic: 0,
+        alphaMode: 'opaque',
+        ...(hi ? { emissive: { color: 0xe07955, strength: 0.32 } } : {}),
+      });
+    }
+
+    if (mode === 'studio_pbr') {
+      return new Material3D({
+        baseColor: params.texture ? 0xffffff : params.baseColor,
+        ...(params.texture ? { baseColorTexture: params.texture } : {}),
+        metallic: params.metallic,
+        roughness: clampedRough,
+        alphaMode: 'opaque',
+        ...(hi ? { emissive: { color: 0xe8925c, strength: 0.14 } } : {}),
+      });
+    }
+
+    if (mode === 'gouache_phong') {
+      const shininess = Math.max(6, Math.round((1 - clampedRough) * 64 + 8));
+      const specStrength = params.metallic > 0.3 ? 0.55 : (1 - clampedRough) * 0.28;
+      return new PhongMaterial({
+        baseColor: params.texture ? 0xffffff : params.baseColor,
+        ...(params.texture ? { baseColorTexture: params.texture } : {}),
+        shininess,
+        specularColor: params.metallic > 0.3 ? 0xffe4b8 : 0xf4e8d8,
+        specularStrength: specStrength,
+        alphaMode: 'opaque',
+        ...(hi ? { emissive: { color: 0xe8925c, strength: 0.14 } } : {}),
+      });
+    }
+
+    // Default: calibrated Storybook Toon cel shading
+    return new ToonMaterial({
+      baseColor: hi
+        ? params.texture
+          ? 0xffdcc4
+          : this.mixHexColor(params.baseColor, 0xf29f6d, 0.35)
+        : params.texture
+          ? 0xffffff
+          : params.baseColor,
+      ...(params.texture ? { baseColorTexture: params.texture } : {}),
+      bands: this.config.toonBands,
+      specularSize: hi ? Math.max(0.08, params.specularSize) : params.specularSize,
+      rimIntensity: hi ? 0.44 : scaledRim,
+      rimPower: hi ? 1.8 : 3.4,
+      alphaMode: 'opaque',
+    });
+  }
+
+  private mixHexColor(a: number, b: number, t: number): number {
+    const ar = (a >> 16) & 0xff;
+    const ag = (a >> 8) & 0xff;
+    const ab = a & 0xff;
+    const br = (b >> 16) & 0xff;
+    const bg = (b >> 8) & 0xff;
+    const bb = b & 0xff;
+    const r = Math.round(ar + (br - ar) * t);
+    const g = Math.round(ag + (bg - ag) * t);
+    const bl = Math.round(ab + (bb - ab) * t);
+    return (r << 16) | (g << 8) | bl;
+  }
+
+  private clearVariants(): void {
+    for (const mat of this.variantMaterials.values()) {
+      try {
+        mat.destroy?.();
+      } catch {
+        // Non-fatal
+      }
+    }
+    this.variantMaterials.clear();
+    for (const tex of this.variantTextures) {
+      if (tex !== Texture.WHITE) {
+        try {
+          tex.destroy(true);
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+    this.variantTextures.length = 0;
+  }
+
   private buildAll(): void {
     this.slotTextures = bakeMaterialSlotTextures(this.config);
     this.propTextures = bakePropSwatchTextures(this.config);
@@ -164,28 +278,31 @@ export class MaterialRegistry {
       const tex = this.slotTextures.get(slotId);
       if (slotId === 'tinted_glass') {
         const glassMat = new Material3D({
-          baseColor: 0xffffff,
-          baseColorTexture: tex,
-          roughness: 0.12,
+          baseColor: this.config.shaderMode === 'clay_matte' ? 0xd0d8d4 : 0xffffff,
+          ...(this.config.shaderMode === 'clay_matte' ? {} : { baseColorTexture: tex }),
+          roughness: 0.14,
           metallic: 0,
           alphaMode: 'blend',
-          alpha: 0.27,
+          alpha: 0.28,
           doubleSided: true,
         });
         enforceTranslucentDepthState(glassMat, 'normal');
         this.archMaterials.set(slotId, glassMat);
       } else {
-        const isTimberOrMetal = slotId === 'umber_timber' || slotId === 'sage_metal';
-        const toon = new ToonMaterial({
-          baseColor: 0xffffff,
-          baseColorTexture: tex,
-          bands: this.config.toonBands,
-          specularSize: isTimberOrMetal ? 0.04 : 0,
-          rimIntensity: slotId === 'sage_metal' ? 0.08 : 0.04,
-          rimPower: 3.5,
-          alphaMode: 'opaque',
-        });
-        this.archMaterials.set(slotId, toon);
+        const isIron = slotId === 'sage_metal';
+        const isTimber = slotId === 'umber_timber' || slotId === 'oak_floorboards';
+        const isTile = slotId === 'cream_checker_tile';
+        this.archMaterials.set(
+          slotId,
+          this.buildOpaqueSurfaceMaterial({
+            baseColor: 0xffffff,
+            texture: tex,
+            metallic: isIron ? 0.30 : 0,
+            roughness: isIron ? 0.44 : isTile ? 0.42 : isTimber ? 0.62 : 0.88,
+            specularSize: isIron ? 0.06 : isTimber || isTile ? 0.03 : 0,
+            rimIntensity: isIron ? 0.09 : 0.04,
+          })
+        );
       }
     }
 
@@ -194,12 +311,10 @@ export class MaterialRegistry {
       const spec = PROP_MATERIAL_SPECS[matId];
       const tex = this.propTextures.get(matId);
       if (spec.alphaCard) {
-        // Lit feathered-alpha botanical card: receives scene directional/ambient lights (no unshaded sticker look)
-        // and enforces depthMask = false so overlapping foliage leaves never clip neighboring meshes.
         const foliageMat = new Material3D({
-          baseColor: 0xffffff,
+          baseColor: this.config.shaderMode === 'clay_matte' ? 0xc8c0b4 : 0xffffff,
           baseColorTexture: tex,
-          roughness: 0.92,
+          roughness: 0.9,
           metallic: 0,
           alphaMode: 'blend',
           alpha: spec.alpha ?? 1,
@@ -210,7 +325,7 @@ export class MaterialRegistry {
       } else if (spec.translucent) {
         const propGlass = new Material3D({
           baseColor: spec.color,
-          roughness: 0.15,
+          roughness: 0.12,
           metallic: 0,
           alphaMode: 'blend',
           alpha: spec.alpha ?? 0.3,
@@ -219,16 +334,22 @@ export class MaterialRegistry {
         enforceTranslucentDepthState(propGlass, 'normal');
         this.propMaterials.set(matId, propGlass);
       } else {
+        const isMetal = Boolean(spec.metallicAccent);
+        const isGlazed =
+          matId === 'prop_ceramic' ||
+          matId === 'ceramic_white' ||
+          matId === 'water_basin' ||
+          matId === 'coffee_liquid';
+        const isWood = matId === 'oak_top' || matId === 'oak_dark';
         this.propMaterials.set(
           matId,
-          new ToonMaterial({
-            baseColor: tex ? 0xffffff : spec.color,
-            ...(tex ? { baseColorTexture: tex } : {}),
-            bands: this.config.toonBands,
-            specularSize: spec.specularSize ?? (spec.metallicAccent ? 0.06 : 0),
-            rimIntensity: spec.rimIntensity ?? (spec.metallicAccent ? 0.08 : 0.04),
-            rimPower: 3.5,
-            alphaMode: 'opaque',
+          this.buildOpaqueSurfaceMaterial({
+            baseColor: spec.color,
+            texture: tex,
+            metallic: isMetal ? 0.44 : 0,
+            roughness: isMetal ? 0.34 : isGlazed ? 0.26 : isWood ? 0.58 : 0.86,
+            specularSize: spec.specularSize ?? (isMetal ? 0.06 : 0),
+            rimIntensity: spec.rimIntensity ?? (isMetal ? 0.09 : 0.04),
           })
         );
       }
@@ -272,13 +393,12 @@ export class MaterialRegistry {
 
     this.specialMaterials.set(
       'sconce_brass',
-      new ToonMaterial({
-        baseColor: 0x8b5e34,
-        bands: this.config.toonBands,
+      this.buildOpaqueSurfaceMaterial({
+        baseColor: 0xc2924c,
+        metallic: 0.48,
+        roughness: 0.32,
         specularSize: 0.08,
-        rimIntensity: 0.04,
-        rimPower: 3.5,
-        alphaMode: 'opaque',
+        rimIntensity: 0.06,
       })
     );
 
@@ -390,6 +510,272 @@ export class MaterialRegistry {
     return mat as T;
   }
 
+  /**
+   * Look up a material with optional per-slot procedural overrides (`brushGrain`,
+   * `seamContrast`, `roughness`) and/or blueprint hover/selection highlighting.
+   * Returns the shared base material when no variant options are active; otherwise
+   * builds and caches an isolated material instance disposed alongside the registry.
+   */
+  getVariantMaterial(
+    materialId: RegistryMaterialId,
+    options?: MaterialVariantOptions
+  ): BaseMaterial3D {
+    this.ensureBuilt();
+    const hasGrain = options?.brushGrain !== undefined;
+    const hasSeam = options?.seamContrast !== undefined;
+    const hasRough = options?.roughness !== undefined;
+    const hi = Boolean(options?.highlighted);
+    if (!hasGrain && !hasSeam && !hasRough && !hi) {
+      return this.getMaterial(materialId);
+    }
+
+    const qGrain = hasGrain ? Math.round(options!.brushGrain! * 100) : 'd';
+    const qSeam = hasSeam ? Math.round(options!.seamContrast! * 100) : 'd';
+    const qRough = hasRough ? Math.round(options!.roughness! * 100) : 'd';
+    const cacheKey = `${materialId}|${this.config.shaderMode}|g:${qGrain}|s:${qSeam}|r:${qRough}|h:${hi ? 1 : 0}`;
+    const cached = this.variantMaterials.get(cacheKey);
+    if (cached) return cached;
+
+    const customConfig: TexturePackConfig = {
+      ...this.config,
+      ...(hasGrain ? { grainIntensity: options!.brushGrain! } : {}),
+      ...(hasSeam ? { seamOpacityScale: options!.seamContrast! } : {}),
+    };
+
+    let mat: BaseMaterial3D;
+
+    if (this.archMaterials.has(materialId as MaterialSlotId)) {
+      const slotId = materialId as MaterialSlotId;
+      let tex = this.slotTextures.get(slotId);
+      if (hasGrain || hasSeam) {
+        const canvas = paintMaterialSlotCanvas(slotId, customConfig);
+        tex = createCanvasTexture(canvas, true);
+        this.variantTextures.push(tex);
+      }
+      if (slotId === 'tinted_glass') {
+        const glassMat = new Material3D({
+          baseColor: hi ? 0xf5d6bc : this.config.shaderMode === 'clay_matte' ? 0xd0d8d4 : 0xffffff,
+          ...(this.config.shaderMode === 'clay_matte' ? {} : { baseColorTexture: tex }),
+          roughness: hasRough ? options!.roughness! : 0.14,
+          metallic: 0,
+          alphaMode: 'blend',
+          alpha: hi ? 0.5 : 0.28,
+          doubleSided: true,
+          ...(hi ? { emissive: { color: 0xe8925c, strength: 0.42 } } : {}),
+        });
+        enforceTranslucentDepthState(glassMat, 'normal');
+        mat = glassMat;
+      } else {
+        const isIron = slotId === 'sage_metal';
+        const isTimber = slotId === 'umber_timber' || slotId === 'oak_floorboards';
+        const isTile = slotId === 'cream_checker_tile';
+        const defaultRough = isIron ? 0.44 : isTile ? 0.42 : isTimber ? 0.62 : 0.88;
+        mat = this.buildOpaqueSurfaceMaterial({
+          baseColor: 0xffffff,
+          texture: tex,
+          metallic: isIron ? 0.30 : 0,
+          roughness: hasRough ? options!.roughness! : defaultRough,
+          specularSize: isIron ? 0.06 : isTimber || isTile ? 0.03 : 0,
+          rimIntensity: isIron ? 0.09 : 0.04,
+          highlighted: hi,
+        });
+      }
+    } else if (this.propMaterials.has(materialId as PropMaterialId)) {
+      const propId = materialId as PropMaterialId;
+      const spec = PROP_MATERIAL_SPECS[propId];
+      let tex = this.propTextures.get(propId);
+      if ((hasGrain || hasSeam) && spec.proceduralTexture) {
+        const canvas = paintPropMaterialCanvas(propId, customConfig);
+        tex = createCanvasTexture(canvas, spec.repeatWrap ?? true);
+        this.variantTextures.push(tex);
+      }
+      if (spec.alphaCard) {
+        const foliageMat = new Material3D({
+          baseColor: hi ? 0xffdcc4 : this.config.shaderMode === 'clay_matte' ? 0xc8c0b4 : 0xffffff,
+          baseColorTexture: tex,
+          roughness: hasRough ? options!.roughness! : 0.9,
+          metallic: 0,
+          alphaMode: 'blend',
+          alpha: spec.alpha ?? 1,
+          doubleSided: true,
+          ...(hi ? { emissive: { color: 0xe8925c, strength: 0.28 } } : {}),
+        });
+        enforceTranslucentDepthState(foliageMat, 'normal');
+        mat = foliageMat;
+      } else if (spec.translucent) {
+        const propGlass = new Material3D({
+          baseColor: hi ? 0xf5d6bc : spec.color,
+          roughness: hasRough ? options!.roughness! : 0.12,
+          metallic: 0,
+          alphaMode: 'blend',
+          alpha: hi ? Math.min(0.62, (spec.alpha ?? 0.3) + 0.22) : (spec.alpha ?? 0.3),
+          doubleSided: spec.doubleSided ?? true,
+          ...(hi ? { emissive: { color: 0xe8925c, strength: 0.42 } } : {}),
+        });
+        enforceTranslucentDepthState(propGlass, 'normal');
+        mat = propGlass;
+      } else {
+        const isMetal = Boolean(spec.metallicAccent);
+        const isGlazed =
+          propId === 'prop_ceramic' ||
+          propId === 'ceramic_white' ||
+          propId === 'water_basin' ||
+          propId === 'coffee_liquid';
+        const isWood = propId === 'oak_top' || propId === 'oak_dark';
+        const defaultRough = isMetal ? 0.34 : isGlazed ? 0.26 : isWood ? 0.58 : 0.86;
+        mat = this.buildOpaqueSurfaceMaterial({
+          baseColor: spec.color,
+          texture: tex,
+          metallic: isMetal ? 0.44 : 0,
+          roughness: hasRough ? options!.roughness! : defaultRough,
+          specularSize: spec.specularSize ?? (isMetal ? 0.06 : 0),
+          rimIntensity: spec.rimIntensity ?? (isMetal ? 0.09 : 0.04),
+          highlighted: hi,
+        });
+      }
+    } else if (materialId === 'window_glass') {
+      const windowGlassMat = new Material3D({
+        baseColor: hi ? 0xf5d6bc : 0xbfe2df,
+        roughness: hasRough ? options!.roughness! : 0.2,
+        metallic: 0,
+        alphaMode: 'blend',
+        alpha: hi ? 0.52 : 0.28,
+        doubleSided: true,
+        emissive: hi ? { color: 0xe8925c, strength: 0.44 } : { color: 0xffcf70, strength: 0 },
+      });
+      enforceTranslucentDepthState(windowGlassMat, 'normal');
+      mat = windowGlassMat;
+    } else if (materialId === 'sconce_brass') {
+      mat = this.buildOpaqueSurfaceMaterial({
+        baseColor: 0xc2924c,
+        metallic: 0.48,
+        roughness: hasRough ? options!.roughness! : 0.32,
+        specularSize: 0.08,
+        rimIntensity: 0.06,
+        highlighted: hi,
+      });
+    } else {
+      return this.getMaterial(materialId);
+    }
+
+    this.variantMaterials.set(cacheKey, mat);
+    return mat;
+  }
+
+  /**
+   * Builds and caches a `@pixi/3d` material directly from a unified Registry
+   * `SwatchDefinition` (Packs 01–07), baking its live procedural Canvas2D texture
+   * with optional per-slot overrides and Blueprint highlight accent.
+   */
+  getSwatchMaterial(
+    swatch: SwatchDefinition,
+    options?: MaterialVariantOptions
+  ): BaseMaterial3D {
+    this.ensureBuilt();
+    const hi = Boolean(options?.highlighted);
+    const merged: SwatchDefinition = {
+      ...swatch,
+      roughness: options?.roughness ?? swatch.roughness,
+      proceduralParams: {
+        ...swatch.proceduralParams,
+        ...(options?.brushGrain !== undefined ? { brushGrain: options.brushGrain } : {}),
+        ...(options?.seamContrast !== undefined ? { seamContrast: options.seamContrast } : {}),
+      },
+    };
+    const p = merged.proceduralParams;
+    const flatness = p.flatness ?? (merged.shadingModel === 'flat_2d' ? 1.0 : 0);
+    const paperTex = p.paperTexture ?? 0;
+    const cacheKey = [
+      'sw',
+      merged.id,
+      merged.baseColor,
+      merged.shadingModel,
+      this.config.shaderMode,
+      Math.round(merged.roughness * 100),
+      Math.round(merged.metalness * 100),
+      Math.round(p.brushGrain * 100),
+      Math.round(p.seamContrast * 100),
+      Math.round(p.stippleDensity * 100),
+      Math.round(p.inkWeight * 100),
+      Math.round((p.patina ?? 0) * 100),
+      Math.round(flatness * 100),
+      Math.round(paperTex * 100),
+      hi ? 1 : 0,
+    ].join('|');
+
+    const cached = this.variantMaterials.get(cacheKey);
+    if (cached) return cached;
+
+    const painted = paintSwatchDefinitionCanvas(merged, 256);
+    const tex = painted ? createCanvasTexture(painted, true) : Texture.WHITE;
+    if (tex !== Texture.WHITE) {
+      this.variantTextures.push(tex);
+    }
+
+    const isGlass =
+      merged.category === 'ceramic_glass' &&
+      (merged.id.startsWith('glass.') || merged.tags.includes('glass'));
+
+    let mat: BaseMaterial3D;
+    if (merged.shadingModel === 'flat_2d' && this.config.shaderMode !== 'clay_matte') {
+      if (flatness >= 0.72) {
+        // Pure flat 2D illustrated storybook surface (unlit, zero PBR glare)
+        const flatMat = new FlatMaterial({
+          baseColor: hi ? 0xffdfc4 : 0xffffff,
+          baseColorTexture: tex,
+          ...(isGlass ? { alphaMode: 'blend', alpha: hi ? 0.85 : 0.72, doubleSided: true } : { alphaMode: 'opaque' }),
+        });
+        if (isGlass) {
+          enforceTranslucentDepthState(flatMat, 'normal');
+        }
+        mat = flatMat;
+      } else {
+        // Partial flatness: soft matte illustrated volume without PBR specular highlights
+        const matteMat = new Material3D({
+          baseColor: hi ? 0xffe2ca : 0xffffff,
+          baseColorTexture: tex,
+          metallic: 0,
+          roughness: 0.96,
+          ...(isGlass
+            ? { alphaMode: 'blend', alpha: hi ? 0.78 : 0.64, doubleSided: true }
+            : { alphaMode: 'opaque' }),
+          ...(hi ? { emissive: { color: 0xe8925c, strength: 0.14 } } : {}),
+        });
+        if (isGlass) {
+          enforceTranslucentDepthState(matteMat, 'normal');
+        }
+        mat = matteMat;
+      }
+    } else if (isGlass) {
+      const glassMat = new Material3D({
+        baseColor: hi ? 0xf5d6bc : this.config.shaderMode === 'clay_matte' ? 0xd0d8d4 : 0xffffff,
+        ...(this.config.shaderMode === 'clay_matte' ? {} : { baseColorTexture: tex }),
+        roughness: Math.max(0.08, Math.min(0.95, merged.roughness)),
+        metallic: merged.metalness,
+        alphaMode: 'blend',
+        alpha: hi ? 0.62 : 0.42,
+        doubleSided: true,
+        ...(hi ? { emissive: { color: 0xe8925c, strength: 0.18 } } : {}),
+      });
+      enforceTranslucentDepthState(glassMat, 'normal');
+      mat = glassMat;
+    } else {
+      const isMetal = merged.category === 'metals' || merged.metalness > 0.25;
+      mat = this.buildOpaqueSurfaceMaterial({
+        baseColor: 0xffffff,
+        texture: tex,
+        metallic: Math.max(0, Math.min(0.92, merged.metalness)),
+        roughness: Math.max(0.08, Math.min(0.98, merged.roughness)),
+        specularSize: isMetal ? 0.08 : merged.roughness < 0.35 ? 0.05 : 0.015,
+        rimIntensity: isMetal ? 0.09 : 0.04,
+        highlighted: hi,
+      });
+    }
+
+    this.variantMaterials.set(cacheKey, mat);
+    return mat;
+  }
+
   getSlotTexture(slotId: MaterialSlotId): Texture {
     this.ensureBuilt();
     return this.slotTextures.get(slotId) ?? Texture.WHITE;
@@ -429,6 +815,7 @@ export class MaterialRegistry {
   rebuildTexturePack(config?: TexturePackConfig): void {
     this.config = resolveTexturePackConfig(config);
     this.ensureBuilt();
+    this.clearVariants();
 
     const freshTextures = bakeMaterialSlotTextures(this.config);
     for (const slotId of ALL_MATERIAL_SLOTS) {
@@ -477,6 +864,8 @@ export class MaterialRegistry {
 
   /** Dispose all GPU materials and procedural textures owned by this registry */
   dispose(): void {
+    this.clearVariants();
+
     for (const mat of this.archMaterials.values()) {
       try {
         mat.destroy?.();

@@ -72,7 +72,11 @@ const DIRECTION_FRIENDLY: Record<Direction4, string> = {
   NW: 'Back L',
 };
 
-export function PuppetWorkbench() {
+export interface PuppetWorkbenchProps {
+  embeddedInShell?: boolean;
+}
+
+export function PuppetWorkbench({ embeddedInShell = false }: PuppetWorkbenchProps = {}) {
   const initialData = useMemo(() => loadStudioData(), []);
 
   // Workspace navigation & view state
@@ -349,13 +353,14 @@ export function PuppetWorkbench() {
   return (
     <div
       onPointerDownCapture={unlockStudioAudio}
-      className="h-screen w-full bg-[#0A1313] text-[#F7F1E5] flex flex-col overflow-hidden"
+      className={`${embeddedInShell ? 'flex-1 min-h-0' : 'h-screen'} w-full bg-[#0A1313] text-[#F7F1E5] flex flex-col overflow-hidden`}
+      data-testid="puppet-workbench"
     >
-      {/* TOP BAR — Calm 3-Zone Studio Header */}
-      <header className="shrink-0 h-[52px] px-4 bg-[#0C1415] border-b border-white/[0.07] flex items-center justify-between gap-6">
+      {/* TOP BAR — Calm 3-Zone Studio Header (or compact sub-bar when embedded in StudioTopBar) */}
+      <header className={`shrink-0 ${embeddedInShell ? 'h-[44px]' : 'h-[52px]'} px-4 bg-[#0C1415] border-b border-white/[0.07] flex items-center justify-between gap-6`}>
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className="text-sm lg:text-[15px] font-bold tracking-tight text-[#F7F1E5] whitespace-nowrap">
-            Hearth &amp; Roast
+          <span className={`${embeddedInShell ? 'text-xs uppercase tracking-[0.12em] text-[#D8B490]' : 'text-sm lg:text-[15px] text-[#F7F1E5]'} font-bold whitespace-nowrap`}>
+            {embeddedInShell ? 'Puppet Studio' : 'Hearth & Roast'}
           </span>
         </div>
 
@@ -384,16 +389,18 @@ export function PuppetWorkbench() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-label={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
-              aria-pressed={isAudioMuted}
-              onClick={handleToggleAudioMute}
-              className="p-2 rounded-lg text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.06] transition-colors"
-              title={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
-            >
-              {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+            {!embeddedInShell && (
+              <button
+                type="button"
+                aria-label={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
+                aria-pressed={isAudioMuted}
+                onClick={handleToggleAudioMute}
+                className="p-2 rounded-lg text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.06] transition-colors"
+                title={isAudioMuted ? 'Unmute sound' : 'Mute sound'}
+              >
+                {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            )}
             <button
               type="button"
               aria-label="Undo"

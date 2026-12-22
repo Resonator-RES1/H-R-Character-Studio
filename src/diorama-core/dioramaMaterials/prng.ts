@@ -11,6 +11,12 @@ export type TexturePackId =
   | 'iron_glass'
   | 'felted_props';
 
+export type DioramaShaderMode =
+  | 'storybook_toon'
+  | 'studio_pbr'
+  | 'gouache_phong'
+  | 'clay_matte';
+
 export interface TexturePackConfig {
   /** Base square resolution for tileable architectural swatches (default 256) */
   tileSize?: number;
@@ -22,6 +28,12 @@ export interface TexturePackConfig {
   grainIntensity?: number;
   /** Global ToonMaterial cel-shading band count (default 3) */
   toonBands?: number;
+  /** Unified shader pipeline mode for Rooms & Props look-dev testing */
+  shaderMode?: DioramaShaderMode;
+  /** Surface roughness multiplier for PBR & Phong modes (default 1.0) */
+  roughnessScale?: number;
+  /** Rim highlight intensity multiplier (default 1.0) */
+  rimScale?: number;
 }
 
 export interface ResolvedTexturePackConfig {
@@ -30,6 +42,9 @@ export interface ResolvedTexturePackConfig {
   seamOpacityScale: number;
   grainIntensity: number;
   toonBands: number;
+  shaderMode: DioramaShaderMode;
+  roughnessScale: number;
+  rimScale: number;
 }
 
 export const DEFAULT_TEXTURE_PACK_CONFIG: ResolvedTexturePackConfig = {
@@ -38,17 +53,33 @@ export const DEFAULT_TEXTURE_PACK_CONFIG: ResolvedTexturePackConfig = {
   seamOpacityScale: 1.0,
   grainIntensity: 1.0,
   toonBands: 3,
+  shaderMode: 'storybook_toon',
+  roughnessScale: 1.0,
+  rimScale: 1.0,
 };
 
 export function resolveTexturePackConfig(
   config?: TexturePackConfig
 ): ResolvedTexturePackConfig {
+  const validModes: readonly DioramaShaderMode[] = [
+    'storybook_toon',
+    'studio_pbr',
+    'gouache_phong',
+    'clay_matte',
+  ];
+  const shaderMode: DioramaShaderMode =
+    config?.shaderMode && validModes.includes(config.shaderMode)
+      ? config.shaderMode
+      : DEFAULT_TEXTURE_PACK_CONFIG.shaderMode;
   return {
     tileSize: Math.max(64, Math.min(512, Math.round(config?.tileSize ?? DEFAULT_TEXTURE_PACK_CONFIG.tileSize))),
     seedOffset: Math.round(config?.seedOffset ?? DEFAULT_TEXTURE_PACK_CONFIG.seedOffset),
     seamOpacityScale: Math.max(0.2, Math.min(1.6, config?.seamOpacityScale ?? DEFAULT_TEXTURE_PACK_CONFIG.seamOpacityScale)),
     grainIntensity: Math.max(0.2, Math.min(1.8, config?.grainIntensity ?? DEFAULT_TEXTURE_PACK_CONFIG.grainIntensity)),
     toonBands: Math.max(2, Math.min(5, Math.round(config?.toonBands ?? DEFAULT_TEXTURE_PACK_CONFIG.toonBands))),
+    shaderMode,
+    roughnessScale: Math.max(0.25, Math.min(1.8, config?.roughnessScale ?? DEFAULT_TEXTURE_PACK_CONFIG.roughnessScale)),
+    rimScale: Math.max(0.0, Math.min(2.5, config?.rimScale ?? DEFAULT_TEXTURE_PACK_CONFIG.rimScale)),
   };
 }
 

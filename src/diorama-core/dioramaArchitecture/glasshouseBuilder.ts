@@ -478,6 +478,40 @@ export function buildBarrelVault3D(
   addRail(archStart + archSpan * 0.75, vault.eaveZ + Math.sin(Math.PI * 0.75) * rise, false);
   addRail(archStart + 0.04, vault.eaveZ, false);
   addRail(archEnd - 0.04, vault.eaveZ, false);
+
+  // Ornamental Victorian conservatory ridge cresting finials
+  const crestSpan = Math.max(0.2, runEnd - runStart);
+  const crestCount = Math.max(2, Math.round(crestSpan / 0.85));
+  const crestBaseZ = vault.apexZ + 0.068;
+  for (let c = 0; c <= crestCount; c++) {
+    const pos = runStart + (crestSpan * c) / crestCount;
+    const isEnd = c === 0 || c === crestCount;
+    const fH = isEnd ? 0.24 : 0.14;
+    const fHalf = isEnd ? 0.036 : 0.024;
+    if (archAlongX) {
+      collector.addWorldBox(
+        vault.frameSlot,
+        ridgeS - fHalf,
+        pos - fHalf,
+        crestBaseZ,
+        ridgeS + fHalf,
+        pos + fHalf,
+        crestBaseZ + fH,
+        { inkTop: isEnd }
+      );
+    } else {
+      collector.addWorldBox(
+        vault.frameSlot,
+        pos - fHalf,
+        ridgeS - fHalf,
+        crestBaseZ,
+        pos + fHalf,
+        ridgeS + fHalf,
+        crestBaseZ + fH,
+        { inkTop: isEnd }
+      );
+    }
+  }
 }
 
 export function buildBarrelVaults3D(

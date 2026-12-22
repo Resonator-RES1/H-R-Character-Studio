@@ -474,7 +474,7 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
   const isOpenTimberFrame = post.id.startsWith('post-frame-');
   const halfSize = isOpenTimberFrame ? 0.145 : 0.178;
   const topZ = post.isCroppedCutaway ? post.height : Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
-  const shoeHalf = halfSize + 0.022;
+  const shoeHalf = halfSize + 0.028;
   collector.addWorldBox(
     post.plinthBaseSlot,
     post.vx - shoeHalf,
@@ -485,16 +485,41 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
     CONTINUOUS_BASEBOARD_H,
     { skipBottom: true }
   );
+  // Secondary chamfered plinth collar just above baseboard
+  collector.addWorldBox(
+    'cut_stone',
+    post.vx - halfSize - 0.015,
+    post.vy - halfSize - 0.015,
+    CONTINUOUS_BASEBOARD_H,
+    post.vx + halfSize + 0.015,
+    post.vy + halfSize + 0.015,
+    CONTINUOUS_BASEBOARD_H + 0.12,
+    { skipBottom: true, inkTop: true }
+  );
   collector.addWorldBox(
     post.slotId,
     post.vx - halfSize,
     post.vy - halfSize,
-    CONTINUOUS_BASEBOARD_H,
+    CONTINUOUS_BASEBOARD_H + 0.12,
     post.vx + halfSize,
     post.vy + halfSize,
     topZ,
     { skipBottom: true, inkTop: false }
   );
+  // Carved timber capital corbel collar just below top wall plate
+  if (topZ >= 3.2) {
+    const capH = halfSize + 0.032;
+    collector.addWorldBox(
+      post.slotId,
+      post.vx - capH,
+      post.vy - capH,
+      UNIFORM_WALL_PLATE_BOT_Z - 0.14,
+      post.vx + capH,
+      post.vy + capH,
+      UNIFORM_WALL_PLATE_BOT_Z,
+      { inkTop: false }
+    );
+  }
   collector.addInkSegment(post.vx - halfSize, post.vy - halfSize, 0, post.vx - halfSize, post.vy - halfSize, topZ);
   collector.addInkSegment(post.vx + halfSize, post.vy - halfSize, 0, post.vx + halfSize, post.vy - halfSize, topZ);
   collector.addInkSegment(post.vx + halfSize, post.vy + halfSize, 0, post.vx + halfSize, post.vy + halfSize, topZ);
