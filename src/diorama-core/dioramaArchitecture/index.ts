@@ -50,10 +50,19 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
   buildFloorsAndThresholds3D(collector, scene);
 
   const junctionKeys = new Set<string>();
+  const pierKeys = new Set<string>();
   for (let i = 0; i < scene.z2.capGraph.junctions.length; i++) {
     const j = scene.z2.capGraph.junctions[i];
     if (j.height > 0.05) {
-      junctionKeys.add(junctionVertexKey(j.vx, j.vy));
+      const k = junctionVertexKey(j.vx, j.vy);
+      junctionKeys.add(k);
+      const isMasonryPier =
+        !j.isLowRailingOnly &&
+        !(j.wallBodySlot === 'tinted_glass' && !j.isOpenFrame) &&
+        (j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X' || j.isOpenFrame);
+      if (isMasonryPier) {
+        pierKeys.add(k);
+      }
     }
   }
 
@@ -61,14 +70,18 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
   for (let i = 0; i < scene.z4.cornerPosts.length; i++) {
     const p = scene.z4.cornerPosts[i];
     if (p.height > 0.1) {
-      cornerPostKeys.add(junctionVertexKey(p.vx, p.vy));
+      const k = junctionVertexKey(p.vx, p.vy);
+      cornerPostKeys.add(k);
+      if (p.slotId !== 'sage_metal') {
+        pierKeys.add(k);
+      }
     }
   }
 
   const glassIndex = buildGlasshouseBoundaryIndex(scene.z4.barrelVaults);
   const { stubRailingWallIds, activeRailingVertexKeys } = analyzePatioRailings(scene.z2.walls);
 
-  // Z2 Walls, windows, brass sconces, baseboards, Z5 floor AO, railings & timber beams
+  // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, railings & eave headers
   for (let i = 0; i < scene.z2.walls.length; i++) {
     const w = scene.z2.walls[i];
     const glassSeam =
@@ -80,11 +93,12 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       junctionKeys,
       cornerPostKeys,
       glassSeam,
-      stubRailingWallIds
+      stubRailingWallIds,
+      pierKeys
     );
   }
 
-  // Z2 Mitered wall-plate cap junctions
+  // Z2 Unified 0.62T masonry Corner Piers (#9), T-/X-Junction Piers (#10) & straight seam caps
   for (let i = 0; i < scene.z2.capGraph.junctions.length; i++) {
     buildCapJunction3D(
       collector,
@@ -94,7 +108,7 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
     );
   }
 
-  // Z3 Walk-through archways & automatic 22:45 CLOSED door
+  // Z3 Portal Doorway Arches (#11) & automatic 22:45 CLOSED door
   for (let i = 0; i < scene.z3.archways.length; i++) {
     const a = scene.z3.archways[i];
     const glassSeam =
@@ -105,7 +119,8 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       a,
       junctionKeys,
       glassSeam,
-      activeRailingVertexKeys
+      activeRailingVertexKeys,
+      pierKeys
     );
   }
 

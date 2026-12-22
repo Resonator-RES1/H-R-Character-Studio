@@ -133,7 +133,7 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
 }) => {
   const stylePacks = useMemo(() => dioramaSwatches.getStylePacks(), []);
   const [presetId, setPresetId] = useState<RoomSpecimenPresetId>('brew_hall');
-  const [footprint, setFootprint] = useState<RoomFootprintPreset>('4x4');
+  const [footprint, setFootprint] = useState<RoomFootprintPreset>('8x8');
   const [cameraAngle, setCameraAngle] = useState<CameraAngle>('SE');
   const [zoom, setZoom] = useState<number>(1.0);
   const [orbit, setOrbit] = useState<{ yaw: number; pitch: number }>({ yaw: 0, pitch: 0 });

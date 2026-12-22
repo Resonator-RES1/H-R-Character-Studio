@@ -12,9 +12,10 @@
  */
 
 import {
+  CANONICAL_WALL_HALF_T,
+  CANONICAL_WALL_THICKNESS,
   COMPOSITE_METRICS,
   CompiledCompositeScene,
-  HALF_WALL_THICKNESS,
   Z2WallSegment,
   Z3ArchwayOpening,
   Z3WindowAperture,
@@ -30,9 +31,7 @@ import {
   junctionVertexKey,
 } from './meshCollector';
 import {
-  addChamferedCutawayEndPost3D,
   addMergedRailingNewelPost,
-  buildKneeBraces3D,
   buildLowRailingOrTimberBeam3D,
 } from './timberBuilder';
 
@@ -40,95 +39,86 @@ export function buildFoundationPlinthAndSteps3D(
   collector: MeshBatchCollector,
   scene: CompiledCompositeScene
 ): void {
-  const zGround = -COMPOSITE_METRICS.plinthHeight; // -0.50
-  const zTerraBot = -0.22;
-  const zWoodBot = -0.07;
+  const zGround = -COMPOSITE_METRICS.plinthHeight; // -0.55T
+  const zBevel = -0.09; // Crisp top bevel chamfer on unified stone plinth
   const zFloor = 0.0;
+  const zApronBot = zGround - 0.08; // Flush 0.08T stone apron curb thickness
 
   for (const loop of scene.z0.perimeterLoops) {
     for (const seg of loop.segments) {
       const nx = seg.outwardDir === 'E' ? 1 : seg.outwardDir === 'W' ? -1 : 0;
       const nz = seg.outwardDir === 'S' ? 1 : seg.outwardDir === 'N' ? -1 : 0;
       const outN: [number, number, number] = [nx, 0, nz];
-      const footRecess = 0.042;
-      const footTopAx = seg.topA.x - nx * footRecess;
-      const footTopAy = seg.topA.y - nz * footRecess;
-      const footTopBx = seg.topB.x - nx * footRecess;
-      const footTopBy = seg.topB.y - nz * footRecess;
-      const footBotAx = seg.botA.x - nx * footRecess;
-      const footBotAy = seg.botA.y - nz * footRecess;
-      const footBotBx = seg.botB.x - nx * footRecess;
-      const footBotBy = seg.botB.y - nz * footRecess;
 
-      // Tier 1: Recessed, chiseled #B6AEA0 stone footing (zGround .. zTerraBot)
+      // Component #1 — Unified Beveled Cut-Stone Foundation Plinth (-0.55T..0.00T, +0.08T overhang)
+      // Top rim bridging wall outer face (inA/inB) to plinth outer top lip (topA/topB)
       collector.addWorldQuad(
         'cut_stone',
-        [footBotAx, footBotAy, zGround],
-        [footBotBx, footBotBy, zGround],
-        [footTopBx, footTopBy, zTerraBot],
-        [footTopAx, footTopAy, zTerraBot],
-        outN
-      );
-      // Subtle overhanging plinth soffit lip between terracotta band and recessed stone footing
-      collector.addWorldQuad(
-        'terracotta_brick',
-        [seg.topA.x, seg.topA.y, zTerraBot],
-        [seg.topB.x, seg.topB.y, zTerraBot],
-        [footTopBx, footTopBy, zTerraBot],
-        [footTopAx, footTopAy, zTerraBot],
-        [0, -1, 0]
-      );
-
-      // Tier 2: Continuous terracotta brick plinth band (zTerraBot .. zWoodBot)
-      collector.addWorldQuad(
-        'terracotta_brick',
-        [seg.topA.x, seg.topA.y, zTerraBot],
-        [seg.topB.x, seg.topB.y, zTerraBot],
-        [seg.topB.x, seg.topB.y, zWoodBot],
-        [seg.topA.x, seg.topA.y, zWoodBot],
-        outN
-      );
-
-      // Tier 3: Exposed wood floor trim lip (zWoodBot .. zFloor)
-      collector.addWorldQuad(
-        'umber_timber',
-        [seg.topA.x, seg.topA.y, zWoodBot],
-        [seg.topB.x, seg.topB.y, zWoodBot],
-        [seg.topB.x, seg.topB.y, zFloor],
-        [seg.topA.x, seg.topA.y, zFloor],
-        outN
-      );
-
-      // Top rim bridging plinth outer rim to floor slab
-      collector.addWorldQuad(
-        seg.isCameraFront ? 'umber_timber' : 'cut_stone',
         [seg.inA.x, seg.inA.y, zFloor],
         [seg.inB.x, seg.inB.y, zFloor],
         [seg.topB.x, seg.topB.y, zFloor],
         [seg.topA.x, seg.topA.y, zFloor],
         [0, 1, 0]
       );
+      // Upper 45° beveled stone shoulder (topA/topB at zFloor -> botA/botB at zBevel)
+      collector.addWorldQuad(
+        'cut_stone',
+        [seg.botA.x, seg.botA.y, zBevel],
+        [seg.botB.x, seg.botB.y, zBevel],
+        [seg.topB.x, seg.topB.y, zFloor],
+        [seg.topA.x, seg.topA.y, zFloor],
+        [nx * 0.78, 0.62, nz * 0.78]
+      );
+      // Clean vertical cut-stone foundation skirt (zGround .. zBevel)
+      collector.addWorldQuad(
+        'cut_stone',
+        [seg.botA.x, seg.botA.y, zGround],
+        [seg.botB.x, seg.botB.y, zGround],
+        [seg.botB.x, seg.botB.y, zBevel],
+        [seg.botA.x, seg.botA.y, zBevel],
+        outN
+      );
 
-      // Crisp #2B1B17 espresso-ink exposed floor-slab rim, terracotta plinth drip line & stone footing base
+      // Component #2 — Narrow Flush Exterior Perimeter Apron (0.55T wide mitered walkway at zGround)
+      collector.addWorldQuad(
+        'cut_stone',
+        [seg.botA.x, seg.botA.y, zGround],
+        [seg.botB.x, seg.botB.y, zGround],
+        [seg.apronB.x, seg.apronB.y, zGround],
+        [seg.apronA.x, seg.apronA.y, zGround],
+        [0, 1, 0]
+      );
+      // Outer apron stone curb vertical face (zApronBot .. zGround)
+      collector.addWorldQuad(
+        'cut_stone',
+        [seg.apronA.x, seg.apronA.y, zApronBot],
+        [seg.apronB.x, seg.apronB.y, zApronBot],
+        [seg.apronB.x, seg.apronB.y, zGround],
+        [seg.apronA.x, seg.apronA.y, zGround],
+        outN
+      );
+
+      // Crisp espresso-ink plinth rim, footing base & exterior apron outer curb
       collector.addInkSegment(seg.topA.x, seg.topA.y, zFloor + 0.008, seg.topB.x, seg.topB.y, zFloor + 0.008);
-      collector.addInkSegment(seg.topA.x, seg.topA.y, zTerraBot, seg.topB.x, seg.topB.y, zTerraBot);
-      collector.addInkSegment(footBotAx, footBotAy, zGround + 0.01, footBotBx, footBotBy, zGround + 0.01);
+      collector.addInkSegment(seg.botA.x, seg.botA.y, zGround + 0.008, seg.botB.x, seg.botB.y, zGround + 0.008);
+      collector.addInkSegment(seg.apronA.x, seg.apronA.y, zGround + 0.008, seg.apronB.x, seg.apronB.y, zGround + 0.008);
       if (seg.convexA) {
-        collector.addInkSegment(footBotAx, footBotAy, zGround, footTopAx, footTopAy, zTerraBot);
-        collector.addInkSegment(seg.topA.x, seg.topA.y, zTerraBot, seg.topA.x, seg.topA.y, zFloor);
+        collector.addInkSegment(seg.botA.x, seg.botA.y, zGround, seg.botA.x, seg.botA.y, zBevel);
+        collector.addInkSegment(seg.botA.x, seg.botA.y, zBevel, seg.topA.x, seg.topA.y, zFloor);
+        collector.addInkSegment(seg.apronA.x, seg.apronA.y, zApronBot, seg.apronA.x, seg.apronA.y, zGround);
       }
     }
   }
 
-  // Z0 Stepped stone entrance stairs descending flush from entrance doorway to ground
+  // Component #3 — Clean Stepped Cut-Stone Entrance Stairs descending from 0.00T to -0.55T across the apron
   const steps = scene.z0.entranceSteps;
   if (steps) {
     const ux = steps.outwardDir === 'E' ? 1 : steps.outwardDir === 'W' ? -1 : 0;
     const uy = steps.outwardDir === 'S' ? 1 : steps.outwardDir === 'N' ? -1 : 0;
     const isH = steps.orientation === 'H';
-    const baseOut = HALF_WALL_THICKNESS + COMPOSITE_METRICS.plinthOverhangExtra;
+    const baseOut = CANONICAL_WALL_HALF_T + COMPOSITE_METRICS.plinthOverhangExtra + 0.055;
     const treadCount = 3;
-    const treadDepth = 0.28;
+    const treadDepth = COMPOSITE_METRICS.exteriorApronWidth / treadCount;
 
     for (let t = 0; t < treadCount; t++) {
       const zTop = zFloor - (t / treadCount) * COMPOSITE_METRICS.plinthHeight;
@@ -169,10 +159,13 @@ export function buildFloorsAndThresholds3D(
   collector: MeshBatchCollector,
   scene: CompiledCompositeScene
 ): void {
+  // Component #4 — Watertight Floor Slabs bound strictly inside outer 0.45T wall faces
+  const isDirectBoundary = Boolean(scene.geometry.isDirectBoundaryLayout);
+  const edgePad = isDirectBoundary
+    ? CANONICAL_WALL_HALF_T - 0.01
+    : CANONICAL_WALL_THICKNESS - 0.01;
+
   for (const skirt of scene.z1.floorSkirts) {
-    // Extend floor backing cleanly under the plinth inner edge (`HALF_WALL_THICKNESS * 2` = 0.50T)
-    // so open_slab cutaway edges meet the plinth rim watertight with zero perimeter void.
-    const edgePad = HALF_WALL_THICKNESS * 2 + 0.02;
     const x0 = skirt.x - edgePad;
     const y0 = skirt.y - edgePad;
     const x1 = skirt.x + skirt.width + edgePad;
@@ -203,6 +196,32 @@ export function buildFloorsAndThresholds3D(
     );
   }
 
+  // Component #6 — Open-Zone Floor Inlay Borders (z = 0.005T, below thresholds, above slab -> zero z-fighting)
+  for (const inlay of scene.z1.floorInlays) {
+    const halfW = inlay.width * 0.5;
+    const isH = inlay.orientation === 'H';
+    const x0 = isH ? Math.min(inlay.x1, inlay.x2) : inlay.x1 - halfW;
+    const x1 = isH ? Math.max(inlay.x1, inlay.x2) : inlay.x1 + halfW;
+    const y0 = isH ? inlay.y1 - halfW : Math.min(inlay.y1, inlay.y2);
+    const y1 = isH ? inlay.y1 + halfW : Math.max(inlay.y1, inlay.y2);
+    collector.addWorldQuad(
+      inlay.slotId,
+      [x0, y0, 0.005],
+      [x0, y1, 0.005],
+      [x1, y1, 0.005],
+      [x1, y0, 0.005],
+      [0, 1, 0]
+    );
+    if (isH) {
+      collector.addInkSegment(x0, y0, 0.009, x1, y0, 0.009);
+      collector.addInkSegment(x0, y1, 0.009, x1, y1, 0.009);
+    } else {
+      collector.addInkSegment(x0, y0, 0.009, x0, y1, 0.009);
+      collector.addInkSegment(x1, y0, 0.009, x1, y1, 0.009);
+    }
+  }
+
+  // Component #5 — Flush 0.45T Doorway Threshold Strips (z = 0.008T)
   for (const saddle of scene.z1.thresholdSaddles) {
     const halfT = saddle.thickness * 0.5;
     const isH = saddle.orientation === 'H';
@@ -396,13 +415,14 @@ export function buildWallSegment3D(
   junctionKeys: ReadonlySet<string>,
   cornerPostKeys: ReadonlySet<string>,
   isGlassSeam: boolean,
-  stubRailingWallIds: ReadonlySet<string>
+  stubRailingWallIds: ReadonlySet<string>,
+  pierKeys: ReadonlySet<string> = cornerPostKeys
 ): void {
   if (wall.dividerStyle === 'open_slab') return;
   if (wall.dividerStyle === 'low_railing' && stubRailingWallIds.has(wall.id)) return;
   if (wall.wallBodySlot === 'tinted_glass') return;
 
-  const halfT = VISUAL_WALL_HALF_T;
+  const halfT = VISUAL_WALL_HALF_T; // 0.225T (0.45T wall)
   const isH = wall.orientation === 'H';
   const centerConst = isH ? wall.y1 : wall.x1;
   const rawS0 = isH ? wall.x1 : wall.y1;
@@ -412,10 +432,14 @@ export function buildWallSegment3D(
   const segLen = Math.max(0.05, sMax - sMin);
   const forward = rawS1 >= rawS0;
 
-  const hasJuncA = junctionKeys.has(junctionVertexKey(wall.x1, wall.y1));
-  const hasJuncB = junctionKeys.has(junctionVertexKey(wall.x2, wall.y2));
-  const trimA = hasJuncA ? halfT : 0;
-  const trimB = hasJuncB ? halfT : 0;
+  const keyA = junctionVertexKey(wall.x1, wall.y1);
+  const keyB = junctionVertexKey(wall.x2, wall.y2);
+  const hasPierA = pierKeys.has(keyA);
+  const hasPierB = pierKeys.has(keyB);
+  const hasJuncA = hasPierA || junctionKeys.has(keyA);
+  const hasJuncB = hasPierB || junctionKeys.has(keyB);
+  const trimA = hasPierA ? COMPOSITE_METRICS.pierHalfSize : hasJuncA ? halfT : 0;
+  const trimB = hasPierB ? COMPOSITE_METRICS.pierHalfSize : hasJuncB ? halfT : 0;
   const effMin = sMin + (forward ? trimA : trimB);
   const effMax = sMax - (forward ? trimB : trimA);
   const fusedMin = forward ? hasJuncA || wall.abutsArchA : hasJuncB || wall.abutsArchB;
@@ -448,14 +472,17 @@ export function buildWallSegment3D(
       wall.rampAtA,
       wall.rampAtB,
       wall.baseHeight,
-      1
+      1,
+      trimA,
+      trimB
     );
   };
 
   const hasRamp = wall.rampAtA !== 'none' || wall.rampAtB !== 'none';
   const isFullHeightSolid = !wall.isCutaway && !hasRamp && wall.baseHeight >= 3.5;
   const hasContinuousWallPlate =
-    isFullHeightSolid && (wall.headerBeam !== null || wall.kind === 'outer');
+    isFullHeightSolid &&
+    (wall.headerBeam !== null || wall.kind === 'outer' || wall.kind === 'divider');
   const wallBodyCeilingZ = hasContinuousWallPlate ? UNIFORM_WALL_PLATE_BOT_Z : wall.baseHeight;
 
   const windows: Z3WindowAperture[] =
@@ -465,10 +492,24 @@ export function buildWallSegment3D(
 
   const breakSet = new Set<number>([effMin, effMax]);
   if (hasRamp) {
-    const steps = Math.max(8, Math.ceil((effMax - effMin) * 4));
-    for (let i = 1; i < steps; i++) {
-      breakSet.add(effMin + ((effMax - effMin) * i) / steps);
-    }
+    const netLen = Math.max(0.05, effMax - effMin);
+    const hasBothRamps = wall.rampAtA !== 'none' && wall.rampAtB !== 'none';
+    const rampLen = Math.min(
+      COMPOSITE_METRICS.cutawayRampLength,
+      hasBothRamps ? netLen * 0.45 : netLen
+    );
+    const rampSubdivisions = 12;
+    const addRampSamples = (atStartOfSorted: boolean) => {
+      for (let i = 1; i <= rampSubdivisions; i++) {
+        const d = (rampLen * i) / rampSubdivisions;
+        const coord = atStartOfSorted ? effMin + d : effMax - d;
+        if (coord > effMin + 1e-4 && coord < effMax - 1e-4) {
+          breakSet.add(coord);
+        }
+      }
+    };
+    if (wall.rampAtA !== 'none') addRampSamples(forward);
+    if (wall.rampAtB !== 'none') addRampSamples(!forward);
   }
   const winRanges: Array<{ s0: number; s1: number; win: Z3WindowAperture }> = [];
   for (const w of windows) {
@@ -482,7 +523,7 @@ export function buildWallSegment3D(
   }
 
   const breaks = Array.from(breakSet).sort((a, b) => a - b);
-  const dadoH = COMPOSITE_METRICS.exteriorDadoHeight;
+  const dadoH = COMPOSITE_METRICS.dadoBandHeight;
   const ptWall = (s: number, perp: number, z: number): [number, number, number] =>
     isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
 
@@ -719,6 +760,9 @@ export function buildWallSegment3D(
         (i === 0 && !fusedMin) || winRanges.some((wr) => Math.abs(wr.s1 - a) < 1e-3);
       const capEnd =
         (i === breaks.length - 2 && !fusedMax) || winRanges.some((wr) => Math.abs(wr.s0 - b) < 1e-3);
+      const isExposedStart = i === 0 && !fusedMin;
+      const isExposedEnd = i === breaks.length - 2 && !fusedMax;
+      // Component #8 — Solid enclosed cutaway cross-section caps (top & exposed vertical ends)
       collector.addWallPrismSlice(
         wall.wallBodySlot,
         wall.wallCapSlot,
@@ -734,30 +778,51 @@ export function buildWallSegment3D(
         capStart,
         capEnd,
         true,
-        !hasContinuousWallPlate
+        !hasContinuousWallPlate,
+        isExposedStart || isExposedEnd ? wall.wallCapSlot : wall.wallBodySlot,
+        isExposedStart || isExposedEnd
       );
     }
 
+    // Component #7 & #12 — Flat Lower Dado Band (0.00T–1.00T, +0.018T flush relief -> ±0.243T)
+    // Runs cleanly across rear walls, S-curve cutaway walls, and BOTH faces of shared partitions.
+    const dadoRelief = COMPOSITE_METRICS.dadoFaceRelief; // 0.018T
+    const dadoTop = Math.min(dadoH, Math.min(z0, z1) - 0.1);
     if (wall.kind === 'outer' && wall.outwardDir && wall.exteriorDadoSlot !== wall.wallBodySlot) {
-      const dadoTop = Math.min(dadoH, Math.min(z0, z1) - 0.12);
       if (dadoTop > 0.1) {
         const outSign = wall.outwardDir === 'S' || wall.outwardDir === 'E' ? 1 : -1;
-        const p0 = outSign > 0 ? halfT : -halfT - 0.025;
-        const p1 = outSign > 0 ? halfT + 0.025 : -halfT;
+        const p0 = outSign > 0 ? halfT : -halfT - dadoRelief;
+        const p1 = outSign > 0 ? halfT + dadoRelief : -halfT;
         if (isH) {
           collector.addWorldBox(wall.exteriorDadoSlot, a, centerConst + p0, 0, b, centerConst + p1, dadoTop, {
             skipBottom: true,
           });
+          collector.addInkSegment(
+            a,
+            centerConst + (outSign > 0 ? p1 : p0),
+            dadoTop,
+            b,
+            centerConst + (outSign > 0 ? p1 : p0),
+            dadoTop
+          );
         } else {
           collector.addWorldBox(wall.exteriorDadoSlot, centerConst + p0, a, 0, centerConst + p1, b, dadoTop, {
             skipBottom: true,
           });
+          collector.addInkSegment(
+            centerConst + (outSign > 0 ? p1 : p0),
+            a,
+            dadoTop,
+            centerConst + (outSign > 0 ? p1 : p0),
+            b,
+            dadoTop
+          );
         }
       }
     }
 
-    // Continuous interior terracotta baseboard (#C4512D, H=0.22T) + Z5 floor-contact AO strip
-    const trimTop = Math.min(CONTINUOUS_BASEBOARD_H, Math.min(z0, z1) - 0.12);
+    // Interior lower dado band (0.00T–1.00T, ±0.243T) + Z5 floor-contact AO strip (chair rails stripped)
+    const trimTop = Math.min(CONTINUOUS_BASEBOARD_H, Math.min(z0, z1) - 0.1);
     if (trimTop > 0.08) {
       const sides: Array<1 | -1> =
         wall.kind === 'divider'
@@ -765,10 +830,11 @@ export function buildWallSegment3D(
           : wall.outwardDir === 'S' || wall.outwardDir === 'E'
             ? [-1]
             : [1];
-      const baseboardSlot: MaterialSlotId = 'terracotta_brick';
+      const baseboardSlot: MaterialSlotId =
+        wall.interiorBaseboardSlot === wall.wallBodySlot ? 'terracotta_brick' : wall.interiorBaseboardSlot;
       for (const side of sides) {
-        const p0 = side > 0 ? halfT : -halfT - 0.022;
-        const p1 = side > 0 ? halfT + 0.022 : -halfT;
+        const p0 = side > 0 ? halfT : -halfT - dadoRelief;
+        const p1 = side > 0 ? halfT + dadoRelief : -halfT;
         if (isH) {
           collector.addWorldBox(baseboardSlot, a, centerConst + p0, 0, b, centerConst + p1, trimTop, {
             skipBottom: true,
@@ -794,122 +860,74 @@ export function buildWallSegment3D(
             trimTop
           );
         }
-        collector.addBaseboardAoStrip(wall.orientation, centerConst, halfT, a, b, side, 0.36);
-
-        // Interior wainscot chair-rail moulding (z = 0.96..1.04T) on solid plaster walls
-        const chairZ0 = 0.96;
-        const chairZ1 = 1.035;
-        const canAddChairRail =
-          wall.wallBodySlot === 'butter_cream_plaster' &&
-          Math.min(z0, z1) >= 2.2 &&
-          !hitWin;
-        if (canAddChairRail) {
-          const cp0 = side > 0 ? halfT : -halfT - 0.028;
-          const cp1 = side > 0 ? halfT + 0.028 : -halfT;
-          if (isH) {
-            collector.addWorldBox('umber_timber', a, centerConst + cp0, chairZ0, b, centerConst + cp1, chairZ1, {
-              skipBottom: false,
-            });
-          } else {
-            collector.addWorldBox('umber_timber', centerConst + cp0, a, chairZ0, centerConst + cp1, b, chairZ1, {
-              skipBottom: false,
-            });
-          }
-        }
+        collector.addBaseboardAoStrip(wall.orientation, centerConst, halfT + dadoRelief, a, b, side, 0.36);
       }
     }
   }
 
+  // Component #14 — Continuous Wall Coping & Eave Header Beam (0.54T wide ±0.270T × 0.45T tall 3.55T–4.00T)
   if (hasContinuousWallPlate) {
-    const pad = 0.022;
+    const eaveHalf = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (+0.045T proud of 0.45T wall)
     const beamSlot: MaterialSlotId = wall.headerBeam?.slotId ?? 'umber_timber';
     if (isH) {
       collector.addWorldBox(
         beamSlot,
         effMin,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipW: fusedMin, skipE: fusedMax, inkTop: false }
       );
       const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(effMin, centerConst - halfT - pad, iz, effMax, centerConst - halfT - pad, iz);
-      collector.addInkSegment(effMin, centerConst + halfT + pad, iz, effMax, centerConst + halfT + pad, iz);
+      collector.addInkSegment(effMin, centerConst - eaveHalf, iz, effMax, centerConst - eaveHalf, iz);
+      collector.addInkSegment(effMin, centerConst + eaveHalf, iz, effMax, centerConst + eaveHalf, iz);
       collector.addInkSegment(
         effMin,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z
       );
       collector.addInkSegment(
         effMin,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z
       );
     } else {
       collector.addWorldBox(
         beamSlot,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         effMin,
         UNIFORM_WALL_PLATE_BOT_Z,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         effMax,
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipN: fusedMin, skipS: fusedMax, inkTop: false }
       );
       const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(centerConst - halfT - pad, effMin, iz, centerConst - halfT - pad, effMax, iz);
-      collector.addInkSegment(centerConst + halfT + pad, effMin, iz, centerConst + halfT + pad, effMax, iz);
+      collector.addInkSegment(centerConst - eaveHalf, effMin, iz, centerConst - eaveHalf, effMax, iz);
+      collector.addInkSegment(centerConst + eaveHalf, effMin, iz, centerConst + eaveHalf, effMax, iz);
       collector.addInkSegment(
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         effMin,
         UNIFORM_WALL_PLATE_BOT_Z,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         effMax,
         UNIFORM_WALL_PLATE_BOT_Z
       );
       collector.addInkSegment(
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         effMin,
         UNIFORM_WALL_PLATE_BOT_Z,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         effMax,
         UNIFORM_WALL_PLATE_BOT_Z
-      );
-    }
-    if (wall.kneeBraces.length > 0) {
-      buildKneeBraces3D(collector, wall, centerConst, effMin, effMax, UNIFORM_WALL_PLATE_BOT_Z + 0.02);
-    }
-  }
-
-  if (isFullHeightSolid) {
-    if (
-      !fusedMin &&
-      !cornerPostKeys.has(junctionVertexKey(isH ? sMin : centerConst, isH ? centerConst : sMin))
-    ) {
-      addChamferedCutawayEndPost3D(
-        collector,
-        isH ? sMin : centerConst,
-        isH ? centerConst : sMin,
-        UNIFORM_WALL_PLATE_TOP_Z
-      );
-    }
-    if (
-      !fusedMax &&
-      !cornerPostKeys.has(junctionVertexKey(isH ? sMax : centerConst, isH ? centerConst : sMax))
-    ) {
-      addChamferedCutawayEndPost3D(
-        collector,
-        isH ? sMax : centerConst,
-        isH ? centerConst : sMax,
-        UNIFORM_WALL_PLATE_TOP_Z
       );
     }
   }
@@ -1046,29 +1064,35 @@ export function buildArchway3D(
   arch: Z3ArchwayOpening,
   junctionKeys: ReadonlySet<string>,
   isGlassSeam: boolean,
-  activeRailingVertexKeys: ReadonlySet<string>
+  activeRailingVertexKeys: ReadonlySet<string>,
+  pierKeys: ReadonlySet<string> = junctionKeys
 ): void {
   const isH = arch.orientation === 'H';
   const centerConst = isH ? arch.y1 : arch.x1;
-  const halfT = VISUAL_WALL_HALF_T;
+  const halfT = VISUAL_WALL_HALF_T; // 0.225T (0.45T wall)
   const rawS0 = isH ? arch.x1 : arch.y1;
   const rawS1 = isH ? arch.x2 : arch.y2;
   const forward = rawS1 >= rawS0;
   const sMin = Math.min(rawS0, rawS1);
   const sMax = Math.max(rawS0, rawS1);
 
-  const hasJuncA = junctionKeys.has(junctionVertexKey(arch.x1, arch.y1));
-  const hasJuncB = junctionKeys.has(junctionVertexKey(arch.x2, arch.y2));
-  const trimA = hasJuncA ? halfT : 0;
-  const trimB = hasJuncB ? halfT : 0;
+  const keyA = junctionVertexKey(arch.x1, arch.y1);
+  const keyB = junctionVertexKey(arch.x2, arch.y2);
+  const hasPierA = pierKeys.has(keyA);
+  const hasPierB = pierKeys.has(keyB);
+  const hasJuncA = hasPierA || junctionKeys.has(keyA);
+  const hasJuncB = hasPierB || junctionKeys.has(keyB);
+  const trimA = hasPierA ? COMPOSITE_METRICS.pierHalfSize : hasJuncA ? halfT : 0;
+  const trimB = hasPierB ? COMPOSITE_METRICS.pierHalfSize : hasJuncB ? halfT : 0;
   const effMin = sMin + (forward ? trimA : trimB);
   const effMax = sMax - (forward ? trimB : trimA);
   const span = Math.max(0.4, effMax - effMin);
-  const jambW = Math.min(0.16, span * 0.14);
+  const jambW = COMPOSITE_METRICS.portalJambWidth; // 0.22T
+  const frameHalfD = COMPOSITE_METRICS.portalFrameHalfDepth; // 0.260T (0.52T deep)
 
   if (arch.dividerStyle === 'open_slab') {
     if (arch.isEntranceDoor) {
-      buildClosingDoor3D(collector, arch, effMin + jambW, effMax - jambW, 1.48, 0.36, true);
+      buildClosingDoor3D(collector, arch, effMin, effMax, 1.48, 0.36, true);
     }
     return;
   }
@@ -1079,10 +1103,10 @@ export function buildArchway3D(
     const yA = isH ? centerConst : effMin;
     const xB = isH ? effMax : centerConst;
     const yB = isH ? centerConst : effMax;
-    if (activeRailingVertexKeys.has(junctionVertexKey(arch.x1, arch.y1))) {
+    if (activeRailingVertexKeys.has(keyA)) {
       addMergedRailingNewelPost(collector, xA, yA, h);
     }
-    if (activeRailingVertexKeys.has(junctionVertexKey(arch.x2, arch.y2))) {
+    if (activeRailingVertexKeys.has(keyB)) {
       addMergedRailingNewelPost(collector, xB, yB, h);
     }
     return;
@@ -1090,7 +1114,7 @@ export function buildArchway3D(
 
   if (arch.dividerStyle === 'timber_beam') {
     const beamSlot: MaterialSlotId = isGlassSeam ? 'sage_metal' : 'umber_timber';
-    const bHalf = isGlassSeam ? 0.068 : 0.105;
+    const bHalf = isGlassSeam ? 0.068 : COMPOSITE_METRICS.eaveHeaderHalfWidth;
     const beamBot = isGlassSeam ? UNIFORM_WALL_PLATE_TOP_Z - 0.16 : UNIFORM_WALL_PLATE_BOT_Z;
     collector.addWorldBox(
       beamSlot,
@@ -1105,20 +1129,23 @@ export function buildArchway3D(
     return;
   }
 
+  const dadoRelief = COMPOSITE_METRICS.dadoFaceRelief;
   const addJambBaseboard = (a: number, b: number, maxZ: number) => {
-    const trimTop = Math.min(CONTINUOUS_BASEBOARD_H, maxZ - 0.12);
-    if (trimTop <= 0.08 || arch.isGlassPortal) return;
+    const trimTop = Math.min(CONTINUOUS_BASEBOARD_H, maxZ - 0.1);
+    if (trimTop <= 0.08 || arch.isGlassPortal || b - a < 0.02) return;
     const sides: Array<1 | -1> = !arch.isEntranceDoor
       ? [-1, 1]
       : arch.outwardDir === 'S' || arch.outwardDir === 'E'
         ? [-1]
         : [1];
+    const dadoSlot: MaterialSlotId =
+      arch.interiorBaseboardSlot === arch.wallBodySlot ? 'terracotta_brick' : arch.interiorBaseboardSlot;
     for (const side of sides) {
-      const p0 = side > 0 ? halfT : -halfT - 0.022;
-      const p1 = side > 0 ? halfT + 0.022 : -halfT;
+      const p0 = side > 0 ? halfT : -halfT - dadoRelief;
+      const p1 = side > 0 ? halfT + dadoRelief : -halfT;
       if (isH) {
         collector.addWorldBox(
-          'terracotta_brick',
+          dadoSlot,
           a,
           centerConst + p0,
           0,
@@ -1129,7 +1156,7 @@ export function buildArchway3D(
         );
       } else {
         collector.addWorldBox(
-          'terracotta_brick',
+          dadoSlot,
           centerConst + p0,
           a,
           0,
@@ -1139,12 +1166,13 @@ export function buildArchway3D(
           { skipBottom: true }
         );
       }
-      collector.addBaseboardAoStrip(arch.orientation, centerConst, halfT, a, b, side, 0.36);
+      collector.addBaseboardAoStrip(arch.orientation, centerConst, halfT + dadoRelief, a, b, side, 0.36);
     }
   };
 
   if (arch.isCutaway || arch.wallHeight <= COMPOSITE_METRICS.wallHeightCutaway + 0.25) {
     const lowH = Math.min(arch.wallHeight, COMPOSITE_METRICS.wallHeightCutaway);
+    const stubW = Math.min(jambW, span * 0.2);
     collector.addWallPrismSlice(
       arch.wallBodySlot,
       arch.wallCapSlot,
@@ -1152,7 +1180,7 @@ export function buildArchway3D(
       centerConst,
       halfT,
       effMin,
-      effMin + jambW,
+      effMin + stubW,
       0,
       0,
       lowH,
@@ -1160,6 +1188,8 @@ export function buildArchway3D(
       false,
       true,
       true,
+      true,
+      arch.wallCapSlot,
       true
     );
     collector.addWallPrismSlice(
@@ -1168,7 +1198,7 @@ export function buildArchway3D(
       arch.orientation,
       centerConst,
       halfT,
-      effMax - jambW,
+      effMax - stubW,
       effMax,
       0,
       0,
@@ -1177,65 +1207,39 @@ export function buildArchway3D(
       true,
       false,
       true,
+      true,
+      arch.wallCapSlot,
       true
     );
-    addJambBaseboard(effMin, effMin + jambW, lowH);
-    addJambBaseboard(effMax - jambW, effMax, lowH);
+    addJambBaseboard(effMin, effMin + stubW, lowH);
+    addJambBaseboard(effMax - stubW, effMax, lowH);
     if (arch.isEntranceDoor) {
-      buildClosingDoor3D(collector, arch, effMin + jambW, effMax - jambW, lowH + 0.25, 0, false);
+      buildClosingDoor3D(collector, arch, effMin + stubW, effMax - stubW, lowH + 0.25, 0, false);
     }
     return;
   }
 
-  const hasUniformPlate =
-    !arch.isGlassPortal && arch.wallHeight >= 3.5 && (arch.headerBeam !== null || arch.isEntranceDoor);
+  // Component #11 — Clean Portal Doorway Arch Frame (0.52T deep, 0.22T jamb, clear 2.00T opening, 3.20T apex, zero keystones)
+  const hasUniformPlate = !arch.isGlassPortal && arch.wallHeight >= 3.5;
   const bodyTopZ = hasUniformPlate ? UNIFORM_WALL_PLATE_BOT_Z : arch.wallHeight;
-  const openS0 = effMin + jambW;
-  const openS1 = effMax - jambW;
+  const openS0 = effMin;
+  const openS1 = effMax;
   const openSpan = Math.max(0.4, openS1 - openS0);
-  const springZ = Math.min(arch.springZ, arch.archHeight - 0.15);
-  const crownZ = Math.min(arch.archHeight, bodyTopZ - 0.16);
+  const springZ = Math.min(arch.springZ, arch.archHeight - 0.15); // 2.25T
+  const crownZ = Math.min(arch.archHeight, bodyTopZ - 0.15); // 3.20T
   const archRise = Math.max(0.15, crownZ - springZ);
   const bodySlot = arch.isGlassPortal ? arch.structuralFrameSlot : arch.wallBodySlot;
+  const trimSlot: MaterialSlotId = arch.isGlassPortal
+    ? arch.structuralFrameSlot
+    : arch.isEntranceDoor
+      ? 'cut_stone'
+      : 'plaster_cap';
 
-  collector.addWallPrismSlice(
-    bodySlot,
-    arch.wallCapSlot,
-    arch.orientation,
-    centerConst,
-    halfT,
-    effMin,
-    openS0,
-    0,
-    0,
-    bodyTopZ,
-    bodyTopZ,
-    false,
-    true,
-    true,
-    !hasUniformPlate
-  );
-  collector.addWallPrismSlice(
-    bodySlot,
-    arch.wallCapSlot,
-    arch.orientation,
-    centerConst,
-    halfT,
-    openS1,
-    effMax,
-    0,
-    0,
-    bodyTopZ,
-    bodyTopZ,
-    true,
-    false,
-    true,
-    !hasUniformPlate
-  );
-  addJambBaseboard(effMin, openS0, bodyTopZ);
-  addJambBaseboard(openS1, effMax, bodyTopZ);
+  // Spandrel wall above the clear 2.00T arch opening (z = soffit .. bodyTopZ 3.55T)
+  const archSteps = 14;
+  const pt = (s: number, perp: number, z: number): [number, number, number] =>
+    isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
 
-  const archSteps = 12;
   for (let i = 0; i < archSteps; i++) {
     const t0 = i / archSteps;
     const t1 = (i + 1) / archSteps;
@@ -1262,107 +1266,157 @@ export function buildArchway3D(
       !hasUniformPlate
     );
 
-    const pt = (s: number, perp: number, z: number): [number, number, number] =>
-      isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
-    const f0 = pt(a0, halfT + 0.015, soffit0);
-    const f1 = pt(a1, halfT + 0.015, soffit1);
-    const b0 = pt(a0, -halfT - 0.015, soffit0);
-    const b1 = pt(a1, -halfT - 0.015, soffit1);
+    // Clean arched portal surround ring (0.52T deep ±0.260T, 0.14T arch band, zero keystones)
+    const bandTop0 = Math.min(bodyTopZ, soffit0 + 0.14);
+    const bandTop1 = Math.min(bodyTopZ, soffit1 + 0.14);
+    collector.addWallPrismSlice(
+      trimSlot,
+      trimSlot,
+      arch.orientation,
+      centerConst,
+      frameHalfD,
+      a0,
+      a1,
+      soffit0,
+      soffit1,
+      bandTop0,
+      bandTop1,
+      false,
+      false,
+      false,
+      false
+    );
+
+    const f0 = pt(a0, frameHalfD + 0.012, soffit0);
+    const f1 = pt(a1, frameHalfD + 0.012, soffit1);
+    const b0 = pt(a0, -frameHalfD - 0.012, soffit0);
+    const b1 = pt(a1, -frameHalfD - 0.012, soffit1);
     collector.addInkSegment(f0[0], f0[1], f0[2], f1[0], f1[1], f1[2]);
     collector.addInkSegment(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
   }
 
-  const trimT = 0.042;
-  const trimSlot: MaterialSlotId = arch.isGlassPortal
-    ? arch.structuralFrameSlot
-    : arch.isEntranceDoor
-      ? 'cut_stone'
-      : 'plaster_cap';
+  // Flanking 0.22T × 0.52T portal jamb casings seated cleanly outside the 2.00T clear opening
+  // (overlapping the abutting wall cheeks without reducing clear walk-through width)
+  const jambLeft0 = openS0 - jambW;
+  const jambLeft1 = openS0 + 0.01;
+  const jambRight0 = openS1 - 0.01;
+  const jambRight1 = openS1 + jambW;
   if (isH) {
     collector.addWorldBox(
       trimSlot,
-      openS0 - trimT,
-      centerConst - halfT - 0.018,
+      jambLeft0,
+      centerConst - frameHalfD,
       0,
-      openS0 + 0.018,
-      centerConst + halfT + 0.018,
-      springZ,
+      jambLeft1,
+      centerConst + frameHalfD,
+      springZ + 0.04,
       { skipBottom: true }
     );
     collector.addWorldBox(
       trimSlot,
-      openS1 - 0.018,
-      centerConst - halfT - 0.018,
+      jambRight0,
+      centerConst - frameHalfD,
       0,
-      openS1 + trimT,
-      centerConst + halfT + 0.018,
-      springZ,
+      jambRight1,
+      centerConst + frameHalfD,
+      springZ + 0.04,
       { skipBottom: true }
     );
   } else {
     collector.addWorldBox(
       trimSlot,
-      centerConst - halfT - 0.018,
-      openS0 - trimT,
+      centerConst - frameHalfD,
+      jambLeft0,
       0,
-      centerConst + halfT + 0.018,
-      openS0 + 0.018,
-      springZ,
+      centerConst + frameHalfD,
+      jambLeft1,
+      springZ + 0.04,
       { skipBottom: true }
     );
     collector.addWorldBox(
       trimSlot,
-      centerConst - halfT - 0.018,
-      openS1 - 0.018,
+      centerConst - frameHalfD,
+      jambRight0,
       0,
-      centerConst + halfT + 0.018,
-      openS1 + trimT,
-      springZ,
+      centerConst + frameHalfD,
+      jambRight1,
+      springZ + 0.04,
       { skipBottom: true }
     );
   }
 
-  const ptJamb = (s: number, perp: number, z: number): [number, number, number] =>
-    isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
   for (const s of [openS0, openS1]) {
-    for (const side of [halfT + 0.022, -halfT - 0.022]) {
-      const bot = ptJamb(s, side, 0.02);
-      const top = ptJamb(s, side, springZ);
+    for (const side of [frameHalfD + 0.012, -frameHalfD - 0.012]) {
+      const bot = pt(s, side, 0.02);
+      const top = pt(s, side, springZ);
       collector.addInkSegment(bot[0], bot[1], bot[2], top[0], top[1], top[2]);
     }
   }
 
+  // Component #14 — Continuous 0.54T × 0.45T Eave Header spanning seamlessly above the portal
   if (hasUniformPlate && span > 0.2) {
-    const pad = 0.022;
+    const eaveHalf = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T
     const plateSlot: MaterialSlotId = arch.headerBeam?.slotId ?? 'umber_timber';
     if (isH) {
       collector.addWorldBox(
         plateSlot,
         effMin,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipW: true, skipE: true, inkTop: false }
       );
       const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(effMin, centerConst - halfT - pad, iz, effMax, centerConst - halfT - pad, iz);
-      collector.addInkSegment(effMin, centerConst + halfT + pad, iz, effMax, centerConst + halfT + pad, iz);
+      collector.addInkSegment(effMin, centerConst - eaveHalf, iz, effMax, centerConst - eaveHalf, iz);
+      collector.addInkSegment(effMin, centerConst + eaveHalf, iz, effMax, centerConst + eaveHalf, iz);
+      collector.addInkSegment(
+        effMin,
+        centerConst - eaveHalf,
+        UNIFORM_WALL_PLATE_BOT_Z,
+        effMax,
+        centerConst - eaveHalf,
+        UNIFORM_WALL_PLATE_BOT_Z
+      );
+      collector.addInkSegment(
+        effMin,
+        centerConst + eaveHalf,
+        UNIFORM_WALL_PLATE_BOT_Z,
+        effMax,
+        centerConst + eaveHalf,
+        UNIFORM_WALL_PLATE_BOT_Z
+      );
     } else {
       collector.addWorldBox(
         plateSlot,
-        centerConst - halfT - pad,
+        centerConst - eaveHalf,
         effMin,
         UNIFORM_WALL_PLATE_BOT_Z,
-        centerConst + halfT + pad,
+        centerConst + eaveHalf,
         effMax,
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipN: true, skipS: true, inkTop: false }
       );
       const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(centerConst - halfT - pad, effMin, iz, centerConst - halfT - pad, effMax, iz);
-      collector.addInkSegment(centerConst + halfT + pad, effMin, iz, centerConst + halfT + pad, effMax, iz);
+      collector.addInkSegment(centerConst - eaveHalf, effMin, iz, centerConst - eaveHalf, effMax, iz);
+      collector.addInkSegment(centerConst + eaveHalf, effMin, iz, centerConst + eaveHalf, effMax, iz);
+      collector.addInkSegment(
+        centerConst - eaveHalf,
+        effMin,
+        UNIFORM_WALL_PLATE_BOT_Z,
+        centerConst - eaveHalf,
+        effMax,
+        UNIFORM_WALL_PLATE_BOT_Z
+      );
+      collector.addInkSegment(
+        centerConst + eaveHalf,
+        effMin,
+        UNIFORM_WALL_PLATE_BOT_Z,
+        centerConst + eaveHalf,
+        effMax,
+        UNIFORM_WALL_PLATE_BOT_Z
+      );
     }
   }
 

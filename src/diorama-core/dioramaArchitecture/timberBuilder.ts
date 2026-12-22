@@ -234,10 +234,10 @@ export function buildLowRailingOrTimberBeam3D(
     return;
   }
 
-  // Open timber_beam interior divider: when shared with a Glasshouse, replace bulky oak header
-  // with a sleek dark-sage conservatory frame member so it reads as ONE unified mullion system.
+  // Open timber_beam interior divider: continuous 0.54T × 0.45T eave header beam (#14)
+  // (or sleek dark-sage conservatory frame member along glass seams; knee braces stripped)
   const beamSlot: MaterialSlotId = isGlassSeam ? 'sage_metal' : 'umber_timber';
-  const bHalf = isGlassSeam ? 0.068 : 0.105;
+  const bHalf = isGlassSeam ? 0.068 : COMPOSITE_METRICS.eaveHeaderHalfWidth;
   const beamBot = isGlassSeam ? UNIFORM_WALL_PLATE_TOP_Z - 0.16 : UNIFORM_WALL_PLATE_BOT_Z;
   const bx0 = isH ? effMin : centerConst - bHalf;
   const bx1 = isH ? effMax : centerConst + bHalf;
@@ -281,49 +281,119 @@ export function buildLowRailingOrTimberBeam3D(
       beamBot
     );
   }
-
-  if (!isGlassSeam) {
-    buildKneeBraces3D(collector, wall, centerConst, effMin, effMax, UNIFORM_WALL_PLATE_BOT_Z + 0.02);
-  }
 }
 
 export function buildKneeBraces3D(
-  collector: MeshBatchCollector,
-  wall: Z2WallSegment,
-  centerConst: number,
-  effMin: number,
-  effMax: number,
-  topZ: number
+  _collector: MeshBatchCollector,
+  _wall: Z2WallSegment,
+  _centerConst: number,
+  _effMin: number,
+  _effMax: number,
+  _topZ: number
 ): void {
-  if (wall.kneeBraces.length === 0 || effMax - effMin < 1.0) return;
-  const isH = wall.orientation === 'H';
-  const braceHalf = 0.064;
-  const strutThick = 0.11;
+  // Ornate diagonal knee braces are stripped under the 2-tier Ligne Claire structural gauge rules.
+}
 
-  const pt = (s: number, perp: number, z: number): [number, number, number] =>
-    isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
+/**
+ * Emits a unified primary masonry pier (Components #9 Corner Pier & #10 T-/X-Junction Pier):
+ * - Stepped cut-stone footing base: 0.68T × 0.68T (±0.340T), z = 0.00T–0.28T
+ * - Wrap-around lower dado band: 0.62T × 0.62T (±0.310T + 0.018T relief on exposed faces), z = 0.28T–1.00T
+ * - Primary masonry shaft: 0.62T × 0.62T (±0.310T), stepping 0.085T proud of 0.45T walls
+ * - Full-height stepped eave capital: 0.68T × 0.68T (±0.340T), z = 3.55T–4.00T
+ * - Cropped cutaway piers (1.20T): solid enclosed plaster_cap cutaway top (#8)
+ */
+export function buildUnifiedMasonryPier3D(
+  collector: MeshBatchCollector,
+  vx: number,
+  vy: number,
+  height: number,
+  wallBodySlot: MaterialSlotId,
+  wallCapSlot: MaterialSlotId,
+  dadoSlot: MaterialSlotId,
+  eaveCapitalSlot: MaterialSlotId,
+  fused: { N: boolean; E: boolean; S: boolean; W: boolean }
+): void {
+  if (height <= 0.05) return;
+  const pKey = junctionVertexKey(vx, vy);
+  if (collector.emittedPierKeys.has(pKey)) return;
+  collector.emittedPierKeys.add(pKey);
 
-  for (const kb of wall.kneeBraces) {
-    const span = Math.min(kb.spanTiles, (effMax - effMin) * 0.35);
-    const drop = Math.min(kb.dropTiles, topZ - 1.2);
-    if (span < 0.2 || drop < 0.2) continue;
+  const pierHalf = COMPOSITE_METRICS.pierHalfSize; // 0.310T (0.62T total)
+  const stepHalf = COMPOSITE_METRICS.pierStepHalfSize; // 0.340T (0.68T total)
+  const baseH = Math.min(COMPOSITE_METRICS.pierBaseHeight, height * 0.5); // 0.28T
+  const dadoRelief = COMPOSITE_METRICS.dadoFaceRelief; // 0.018T
+  const isFullHeight = height >= 3.5;
+  const shaftTopZ = isFullHeight ? UNIFORM_WALL_PLATE_BOT_Z : height; // 3.55T or 1.20T
+  const dadoTopZ = Math.min(COMPOSITE_METRICS.dadoBandHeight, shaftTopZ - 0.08);
+  const bodySlot: MaterialSlotId = wallBodySlot === 'tinted_glass' ? 'cut_stone' : wallBodySlot;
 
-    const atStart = kb.end === 'A';
-    const sPost = atStart ? effMin + 0.02 : effMax - 0.02;
-    const sBeam = atStart ? effMin + span : effMax - span;
-    const zLow = topZ - drop;
-    const zHigh = topZ;
+  // 1. Stepped cut-stone pier footing base (0.68T × 0.68T, 0.00T–0.28T)
+  collector.addWorldBox(
+    'cut_stone',
+    vx - stepHalf,
+    vy - stepHalf,
+    0,
+    vx + stepHalf,
+    vy + stepHalf,
+    baseH,
+    { skipBottom: true, inkTop: true }
+  );
 
-    const pLow = pt(sPost, 0, zLow + strutThick * 0.45);
-    const pHigh = pt(sBeam, 0, zHigh - strutThick * 0.22);
-    collector.addOrientedBeam3D(kb.slotId, pLow, pHigh, braceHalf, strutThick * 0.48);
+  // 2. Wrap-around lower dado band (0.28T–1.00T) with +0.018T flush relief on exposed faces
+  if (dadoTopZ > baseH + 0.02) {
+    const dx0 = vx - pierHalf - (fused.W ? 0 : dadoRelief);
+    const dx1 = vx + pierHalf + (fused.E ? 0 : dadoRelief);
+    const dy0 = vy - pierHalf - (fused.N ? 0 : dadoRelief);
+    const dy1 = vy + pierHalf + (fused.S ? 0 : dadoRelief);
+    collector.addWorldBox(dadoSlot, dx0, dy0, baseH, dx1, dy1, dadoTopZ, {
+      skipBottom: true,
+      inkTop: true,
+    });
+  }
 
-    const a0 = pt(sPost, braceHalf, zLow);
-    const a1 = pt(sBeam, braceHalf, zHigh - strutThick * 0.4);
-    const b0 = pt(sPost, -braceHalf, zLow);
-    const b1 = pt(sBeam, -braceHalf, zHigh - strutThick * 0.4);
-    collector.addInkSegment(a0[0], a0[1], a0[2], a1[0], a1[1], a1[2]);
-    collector.addInkSegment(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
+  // 3. Primary masonry pier shaft (0.62T × 0.62T) from dadoTopZ to shaftTopZ
+  const upperStartZ = Math.max(baseH, dadoTopZ);
+  if (shaftTopZ > upperStartZ + 0.01) {
+    collector.addWorldBox(
+      bodySlot,
+      vx - pierHalf,
+      vy - pierHalf,
+      upperStartZ,
+      vx + pierHalf,
+      vy + pierHalf,
+      shaftTopZ,
+      {
+        topSlot: isFullHeight ? bodySlot : wallCapSlot,
+        skipBottom: true,
+        skipTop: isFullHeight,
+        inkTop: !isFullHeight,
+      }
+    );
+  }
+
+  // Crisp vertical corner ink edges along the 0.62T masonry shaft
+  collector.addInkSegment(vx - pierHalf, vy - pierHalf, baseH, vx - pierHalf, vy - pierHalf, shaftTopZ);
+  collector.addInkSegment(vx + pierHalf, vy - pierHalf, baseH, vx + pierHalf, vy - pierHalf, shaftTopZ);
+  collector.addInkSegment(vx + pierHalf, vy + pierHalf, baseH, vx + pierHalf, vy + pierHalf, shaftTopZ);
+  collector.addInkSegment(vx - pierHalf, vy + pierHalf, baseH, vx - pierHalf, vy + pierHalf, shaftTopZ);
+
+  // 4. Full-height stepped eave capital (0.68T × 0.68T, 3.55T–4.00T)
+  if (isFullHeight) {
+    collector.addWorldBox(
+      eaveCapitalSlot,
+      vx - stepHalf,
+      vy - stepHalf,
+      UNIFORM_WALL_PLATE_BOT_Z,
+      vx + stepHalf,
+      vy + stepHalf,
+      UNIFORM_WALL_PLATE_TOP_Z,
+      { inkTop: true }
+    );
+    const bz = UNIFORM_WALL_PLATE_BOT_Z;
+    collector.addInkSegment(vx - stepHalf, vy - stepHalf, bz, vx + stepHalf, vy - stepHalf, bz);
+    collector.addInkSegment(vx + stepHalf, vy - stepHalf, bz, vx + stepHalf, vy + stepHalf, bz);
+    collector.addInkSegment(vx + stepHalf, vy + stepHalf, bz, vx - stepHalf, vy + stepHalf, bz);
+    collector.addInkSegment(vx - stepHalf, vy + stepHalf, bz, vx - stepHalf, vy - stepHalf, bz);
   }
 }
 
@@ -336,6 +406,7 @@ export function buildCapJunction3D(
   if (j.height <= 0.05) return;
   if (j.wallBodySlot === 'tinted_glass' && !j.isOpenFrame) return;
   const vKeyStr = junctionVertexKey(j.vx, j.vy);
+
   if (j.isOpenFrame) {
     if (j.isLowRailingOnly) {
       if (activeRailingVertexKeys.has(vKeyStr)) {
@@ -346,27 +417,45 @@ export function buildCapJunction3D(
     if (glasshouseVertexKeys.has(vKeyStr)) {
       return;
     }
-    const pHalf = 0.125;
-    const h = Math.min(j.height, UNIFORM_WALL_PLATE_TOP_Z);
-    collector.addWorldBox(
+    buildUnifiedMasonryPier3D(
+      collector,
+      j.vx,
+      j.vy,
+      Math.min(j.height, UNIFORM_WALL_PLATE_TOP_Z),
+      'butter_cream_plaster',
+      'plaster_cap',
+      'terracotta_brick',
       'umber_timber',
-      j.vx - pHalf,
-      j.vy - pHalf,
-      0,
-      j.vx + pHalf,
-      j.vy + pHalf,
-      h,
-      { skipBottom: true, inkTop: true }
+      { N: j.fusedN, E: j.fusedE, S: j.fusedS, W: j.fusedW }
     );
     return;
   }
 
+  const isPierVertex = j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X';
+  if (isPierVertex) {
+    const eaveSlot: MaterialSlotId =
+      j.wallBodySlot === 'cut_stone' ? 'cut_stone' : 'umber_timber';
+    buildUnifiedMasonryPier3D(
+      collector,
+      j.vx,
+      j.vy,
+      j.height,
+      j.wallBodySlot,
+      j.wallCapSlot,
+      j.exteriorDadoSlot,
+      eaveSlot,
+      { N: j.fusedN, E: j.fusedE, S: j.fusedS, W: j.fusedW }
+    );
+    return;
+  }
+
+  // Straight co-planar seam junction (same 0.45T thickness as host wall)
   const jx0 = j.vx - VISUAL_WALL_HALF_T;
   const jx1 = j.vx + VISUAL_WALL_HALF_T;
   const jy0 = j.vy - VISUAL_WALL_HALF_T;
   const jy1 = j.vy + VISUAL_WALL_HALF_T;
 
-  const hasUniformPlate = j.isOuter && j.height >= 3.5 && j.wallBodySlot !== 'tinted_glass';
+  const hasUniformPlate = j.height >= 3.5 && j.wallBodySlot !== 'tinted_glass';
   const bodyTop = hasUniformPlate ? UNIFORM_WALL_PLATE_BOT_Z : j.height;
 
   collector.addWorldBox(j.wallBodySlot, jx0, jy0, 0, jx1, jy1, bodyTop, {
@@ -377,7 +466,7 @@ export function buildCapJunction3D(
   });
 
   if (hasUniformPlate) {
-    const pad = 0.022;
+    const pad = COMPOSITE_METRICS.eaveHeaderHalfWidth - VISUAL_WALL_HALF_T; // +0.045T
     const wx0 = jx0 - (j.fusedW ? 0 : pad);
     const wx1 = jx1 + (j.fusedE ? 0 : pad);
     const wy0 = jy0 - (j.fusedN ? 0 : pad);
@@ -404,7 +493,7 @@ export function buildCapJunction3D(
     if (!j.fusedW) collector.addInkSegment(wx0, wy0, iz, wx0, wy1, iz);
     if (!j.fusedE) collector.addInkSegment(wx1, wy0, iz, wx1, wy1, iz);
   } else {
-    const iz = j.height + 0.022;
+    const iz = j.height + 0.014;
     if (!j.fusedN) collector.addInkSegment(jx0, jy0, iz, jx1, jy0, iz);
     if (!j.fusedS) collector.addInkSegment(jx0, jy1, iz, jx1, jy1, iz);
     if (!j.fusedW) collector.addInkSegment(jx0, jy0, iz, jx0, jy1, iz);
@@ -412,29 +501,15 @@ export function buildCapJunction3D(
   }
 
   if (j.wallBodySlot !== 'tinted_glass' && j.height > 0.5) {
-    const bPad = 0.022;
-    collector.addWorldBox(
-      'terracotta_brick',
-      jx0 - (j.fusedW ? 0 : bPad),
-      jy0 - (j.fusedN ? 0 : bPad),
-      0,
-      jx1 + (j.fusedE ? 0 : bPad),
-      jy1 + (j.fusedS ? 0 : bPad),
-      CONTINUOUS_BASEBOARD_H,
-      { skipBottom: true }
-    );
-  }
-
-  if (j.isOuter && j.exteriorDadoSlot !== j.wallBodySlot && j.height > 0.7) {
-    const dadoTop = Math.min(COMPOSITE_METRICS.exteriorDadoHeight, j.height - 0.12);
-    const pad = 0.025;
+    const dadoTop = Math.min(COMPOSITE_METRICS.dadoBandHeight, j.height - 0.1);
+    const relief = COMPOSITE_METRICS.dadoFaceRelief;
     collector.addWorldBox(
       j.exteriorDadoSlot,
-      jx0 - (j.fusedW ? 0 : pad),
-      jy0 - (j.fusedN ? 0 : pad),
+      jx0 - (j.fusedW ? 0 : relief),
+      jy0 - (j.fusedN ? 0 : relief),
       0,
-      jx1 + (j.fusedE ? 0 : pad),
-      jy1 + (j.fusedS ? 0 : pad),
+      jx1 + (j.fusedE ? 0 : relief),
+      jy1 + (j.fusedS ? 0 : relief),
       dadoTop,
       { skipBottom: true }
     );
@@ -443,6 +518,9 @@ export function buildCapJunction3D(
 
 export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerPost): void {
   if (post.height <= 0.1) return;
+  const pKey = junctionVertexKey(post.vx, post.vy);
+  if (collector.emittedPierKeys.has(pKey)) return;
+
   if (post.slotId === 'sage_metal') {
     const sHalf = 0.088;
     const topZ = Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
@@ -471,57 +549,16 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
     return;
   }
 
-  const isOpenTimberFrame = post.id.startsWith('post-frame-');
-  const halfSize = isOpenTimberFrame ? 0.145 : 0.178;
   const topZ = post.isCroppedCutaway ? post.height : Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
-  const shoeHalf = halfSize + 0.028;
-  collector.addWorldBox(
-    post.plinthBaseSlot,
-    post.vx - shoeHalf,
-    post.vy - shoeHalf,
-    0,
-    post.vx + shoeHalf,
-    post.vy + shoeHalf,
-    CONTINUOUS_BASEBOARD_H,
-    { skipBottom: true }
-  );
-  // Secondary chamfered plinth collar just above baseboard
-  collector.addWorldBox(
-    'cut_stone',
-    post.vx - halfSize - 0.015,
-    post.vy - halfSize - 0.015,
-    CONTINUOUS_BASEBOARD_H,
-    post.vx + halfSize + 0.015,
-    post.vy + halfSize + 0.015,
-    CONTINUOUS_BASEBOARD_H + 0.12,
-    { skipBottom: true, inkTop: true }
-  );
-  collector.addWorldBox(
-    post.slotId,
-    post.vx - halfSize,
-    post.vy - halfSize,
-    CONTINUOUS_BASEBOARD_H + 0.12,
-    post.vx + halfSize,
-    post.vy + halfSize,
+  buildUnifiedMasonryPier3D(
+    collector,
+    post.vx,
+    post.vy,
     topZ,
-    { skipBottom: true, inkTop: false }
+    'butter_cream_plaster',
+    'plaster_cap',
+    'terracotta_brick',
+    post.slotId,
+    { N: false, E: false, S: false, W: false }
   );
-  // Carved timber capital corbel collar just below top wall plate
-  if (topZ >= 3.2) {
-    const capH = halfSize + 0.032;
-    collector.addWorldBox(
-      post.slotId,
-      post.vx - capH,
-      post.vy - capH,
-      UNIFORM_WALL_PLATE_BOT_Z - 0.14,
-      post.vx + capH,
-      post.vy + capH,
-      UNIFORM_WALL_PLATE_BOT_Z,
-      { inkTop: false }
-    );
-  }
-  collector.addInkSegment(post.vx - halfSize, post.vy - halfSize, 0, post.vx - halfSize, post.vy - halfSize, topZ);
-  collector.addInkSegment(post.vx + halfSize, post.vy - halfSize, 0, post.vx + halfSize, post.vy - halfSize, topZ);
-  collector.addInkSegment(post.vx + halfSize, post.vy + halfSize, 0, post.vx + halfSize, post.vy + halfSize, topZ);
-  collector.addInkSegment(post.vx - halfSize, post.vy + halfSize, 0, post.vx - halfSize, post.vy + halfSize, topZ);
 }

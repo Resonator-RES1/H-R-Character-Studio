@@ -15,6 +15,7 @@ import {
   Mesh3D,
 } from '@pixi/3d';
 import {
+  dioramaArchitecture,
   dioramaMaterials,
   dioramaPixi3DCamera,
   dioramaPlacement,
@@ -388,7 +389,7 @@ export function buildWallSubGridOverlay(
     arr.push(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
   };
 
-  const wallFaceOffset = 0.25 + 0.024;
+  const subGridClearance = 0.024;
 
   for (const seg of canonicalWalls) {
     const key = dioramaPlacement.canonicalEdgeKey(seg.edge);
@@ -400,9 +401,9 @@ export function buildWallSubGridOverlay(
 
     const toWallPt = (uTile: number, wz: number): [number, number, number] => {
       if (isN) {
-        return [seg.edge.x + uTile, seg.edge.y + ny * wallFaceOffset, wz];
+        return [seg.edge.x + uTile, face.planeCoord + ny * subGridClearance, wz];
       }
-      return [seg.edge.x + nx * wallFaceOffset, seg.edge.y + uTile, wz];
+      return [face.planeCoord + nx * subGridClearance, seg.edge.y + uTile, wz];
     };
 
     for (const u of [0, 0.5, 1.0]) {
@@ -624,18 +625,21 @@ export function buildAdaptivePropPedestal(
   };
 
   if (pedestalKind === 'wall_swatch') {
-    // Proportioned butter-cream plaster wall vignette spanning x in [-0.62, 1.62], y in [-0.25, +0.25], z in [0, 3.35]
-    collector.addBox('cream_panel', -0.62, -0.25, 0.0, 1.62, 0.25, 3.32, { inkVerts: true });
-    // Molded top timber cap & roasted-oak baseboard + chair rail trim
-    collector.addBox('oak_dark', -0.68, -0.29, 3.32, 1.68, 0.29, 3.48, { topMat: 'oak_top', inkTop: true });
-    collector.addBox('oak_dark', -0.66, -0.27, 0.0, 1.66, 0.28, 0.22);
-    collector.addBox('oak_dark', -0.64, 0.24, 0.94, 1.64, 0.275, 1.00);
-    // Flanking timber framing posts
-    collector.addBox('oak_dark', -0.70, -0.28, 0.0, -0.56, 0.28, 3.38, { inkVerts: true });
-    collector.addBox('oak_dark', 1.56, -0.28, 0.0, 1.70, 0.28, 3.38, { inkVerts: true });
+    const wallHalf = dioramaArchitecture.CANONICAL_WALL_HALF_T; // 0.225T (0.45T wall)
+    const dadoFace = wallHalf + 0.018; // 0.243T flush dado relief
+    const eaveHalf = 0.27; // 0.54T eave header
+    const pierHalf = 0.31; // 0.62T flanking piers
+    // Proportioned butter-cream plaster wall vignette spanning x in [-0.62, 1.62], y in [-0.225, +0.225], z in [0, 3.35]
+    collector.addBox('cream_panel', -0.62, -wallHalf, 0.0, 1.62, wallHalf, 3.32, { inkVerts: true });
+    // Continuous 0.54T top eave header & flat 1.00T lower dado band (zero chair rail)
+    collector.addBox('oak_dark', -0.68, -eaveHalf, 3.32, 1.68, eaveHalf, 3.52, { topMat: 'oak_top', inkTop: true });
+    collector.addBox('oak_dark', -0.62, -dadoFace, 0.0, 1.62, dadoFace, 1.0);
+    // Flanking 0.62T framing piers
+    collector.addBox('oak_dark', -0.78, -pierHalf, 0.0, -0.58, pierHalf, 3.52, { inkVerts: true });
+    collector.addBox('oak_dark', 1.58, -pierHalf, 0.0, 1.78, pierHalf, 3.52, { inkVerts: true });
 
-    // Subtle 0.5T x 0.5T wall sub-grid reference lines across x in [-0.5, 1.5], z in [0, 3.0]
-    const faceY = 0.262;
+    // Subtle 0.5T x 0.5T wall sub-grid reference lines flush at 0.225T + 0.024T
+    const faceY = wallHalf + 0.024;
     for (let x = -0.5; x <= 1.501; x += 0.5) {
       pushGrid(x, faceY, 0.02, x, faceY, 3.28);
     }

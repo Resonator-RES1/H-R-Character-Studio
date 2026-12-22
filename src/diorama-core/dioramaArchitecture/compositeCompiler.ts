@@ -1,4 +1,6 @@
 import {
+  CANONICAL_WALL_HALF_T,
+  CANONICAL_WALL_THICKNESS,
   classifyVertexCorner,
   classifyWallDividerStyle,
   isConservatoryArchetype,
@@ -31,23 +33,27 @@ import {
   TileCell,
 } from '../dioramaSpatial/types';
 
-/**
- * Single uniform wall thickness shared across BOTH outer perimeter walls
- * and internal dividing walls so every L-, T-, and X-junction aligns cleanly.
- */
-export const WALL_THICKNESS = 0.5;
-export const HALF_WALL_THICKNESS = WALL_THICKNESS * 0.5;
+export { CANONICAL_WALL_THICKNESS, CANONICAL_WALL_HALF_T };
 
 /**
- * Exact architectural measurements for the Z0–Z5 Room Composite Backbone (2.4H Chibi scale).
+ * Single uniform canonical wall thickness (0.45T / ±0.225T) shared across outer perimeter walls,
+ * shared interior partitions, WALL_CELL prop anchors, 0.5T wall sub-grid overlays, and station plinths.
+ */
+export const WALL_THICKNESS = CANONICAL_WALL_THICKNESS;
+export const HALF_WALL_THICKNESS = CANONICAL_WALL_HALF_T;
+
+/**
+ * Exact canonical structural metrics for the unified Z0–Z5 Room Composite Backbone (2-tier gauge system).
  */
 export const COMPOSITE_METRICS = {
-  plinthHeight: 0.5,
-  plinthOverhangExtra: 0.22,
-  /** Single uniform wall thickness (Inner === Outer = 0.5 tiles) */
-  wallThickness: WALL_THICKNESS,
-  /** Internal dividing walls match outer perimeter thickness strictly (0.5 tiles) */
-  dividerWallThickness: WALL_THICKNESS,
+  plinthHeight: 0.55,
+  plinthOverhangExtra: 0.08,
+  /** Flush exterior cut-stone perimeter walkway apron width (#2) */
+  exteriorApronWidth: 0.55,
+  /** Single canonical wall thickness (Inner === Outer = 0.45T) */
+  wallThickness: CANONICAL_WALL_THICKNESS,
+  /** Internal dividing walls match outer perimeter thickness strictly (0.45T) */
+  dividerWallThickness: CANONICAL_WALL_THICKNESS,
   wallHeightFull: 4.0,
   wallHeightCutaway: 1.2,
   /** Height of open timber balustrades / patio railings (keeps full floor sightlines open) */
@@ -55,33 +61,56 @@ export const COMPOSITE_METRICS = {
   /** Grounded 0.35T cut-stone base curb height for enclosed glasshouse curtain walls */
   glassCurbHeight: 0.35,
   cutawayRampLength: 1.5,
-  exteriorDadoHeight: 0.6,
-  interiorBaseboardHeight: 0.25,
+  /** Unified flat lower dado band datum (0.00T–1.00T) */
+  dadoBandHeight: 1.0,
+  exteriorDadoHeight: 1.0,
+  interiorBaseboardHeight: 1.0,
+  /** Flush dado face relief (+0.018T -> ±0.243T, seating flush against 0.25T counters/toe-kicks) */
+  dadoFaceRelief: 0.018,
+  /** Primary masonry corner & T-/X-junction pier width (0.62T -> ±0.310T) */
+  pierSize: 0.62,
+  pierHalfSize: 0.31,
+  /** Stepped pier footing base & eave capital width (0.68T -> ±0.340T) */
+  pierStepSize: 0.68,
+  pierStepHalfSize: 0.34,
+  /** Stepped pier footing reveal height (0.00T–0.28T) */
+  pierBaseHeight: 0.28,
+  /** Continuous wall coping & eave header beam width (0.54T -> ±0.270T) × height (0.45T: 3.55T–4.00T) */
+  eaveHeaderWidth: 0.54,
+  eaveHeaderHalfWidth: 0.27,
+  eaveHeaderHeight: 0.45,
+  eaveHeaderBottomZ: 3.55,
+  /** Portal doorway arch frame depth (0.52T -> ±0.260T) and jamb width (0.22T) */
+  portalFrameDepth: 0.52,
+  portalFrameHalfDepth: 0.26,
+  portalJambWidth: 0.22,
   archWidth: 2.0,
   archHeight: 3.2,
   archSpringZ: 2.25,
   windowWidth: 1.5,
   windowHeight: 1.8,
   windowSillZ: 1.0,
-  /** Minimum clearance from any perpendicular T-junction wall or corner post */
+  /** Minimum clearance from any perpendicular T-junction wall or corner pier */
   windowJunctionBuffer: 1.0,
   /** Minimum clear unobstructed wall span required to place a window */
   windowMinClearSpan: 2.5,
-  cornerPostSize: WALL_THICKNESS,
-  headerBeamThickness: 0.55,
+  cornerPostSize: 0.62,
+  headerBeamThickness: 0.45,
   vaultApexRise: 0.68,
 } as const;
 
 /**
- * Architectural boundary presentation mode for the Open Cross-Section Diorama:
- * - `solid`: Full-height plaster wall (back exterior or Public ↔ Pantry BOH) or airy back glasshouse wall
- * - `open_slab`: Front-facing perimeter edge dropped completely to the exposed floor slab
- * - `timber_beam`: Public ↔ Public open oak post-and-beam divider with knee braces & low railing
+ * Architectural boundary presentation mode for the Unified Cutaway Diorama:
+ * - `solid`: Full-height 4.00T plaster wall or masonry partition
+ * - `cutaway_half`: Camera-facing front wall dropped into a sculpted 1.20T S-curve half-wall
+ * - `open_slab`: Open doorway gap or dropped outdoor courtyard edge flush with the floor slab
+ * - `timber_beam`: Public ↔ Public open post-and-beam divider with open-zone floor inlay border
  * - `low_railing`: Indoor ↔ Outdoor Patio or rear patio low timber railing / planter curb
- * - `glass_curb`: Glasshouse ↔ Glasshouse slender iron mullions & low stone curb
+ * - `glass_curb`: Glasshouse ↔ Glasshouse iron mullions & low stone curb
  */
 export type WallDividerStyle =
   | 'solid'
+  | 'cutaway_half'
   | 'open_slab'
   | 'timber_beam'
   | 'low_railing'
@@ -183,6 +212,9 @@ export interface Z0PerimeterVertex {
   /** Miter point at bottom outer plinth base (slightly flared) */
   plinthBotX: number;
   plinthBotY: number;
+  /** Miter point at outer edge of the 0.55T flush exterior perimeter apron (#2) */
+  apronOuterX: number;
+  apronOuterY: number;
   isConvex: boolean;
   isConcave: boolean;
 }
@@ -197,12 +229,15 @@ export interface Z0PlinthSegment {
   /** Exact mitered inner top edge (outer wall face) */
   inA: { x: number; y: number };
   inB: { x: number; y: number };
-  /** Exact mitered outer top edge of the 0.5T stone plinth */
+  /** Exact mitered outer top edge of the 0.55T beveled cut-stone plinth */
   topA: { x: number; y: number };
   topB: { x: number; y: number };
-  /** Exact mitered outer bottom edge of the 0.5T stone plinth */
+  /** Exact mitered outer bottom edge of the 0.55T beveled cut-stone plinth */
   botA: { x: number; y: number };
   botB: { x: number; y: number };
+  /** Exact mitered outer edge of the 0.55T flush exterior perimeter walkway apron (#2) */
+  apronA: { x: number; y: number };
+  apronB: { x: number; y: number };
   outwardDir: CardinalDir;
   length: number;
   slotId: MaterialSlotId;
@@ -272,8 +307,8 @@ export interface Z1FloorTile {
 }
 
 /**
- * 0.25-tile flush floor continuation strips around each lot's interior edge so
- * floors seat right up to the inner face of slimmer 0.5T walls with zero void gap.
+ * Flush floor continuation strips around each lot's interior edge so
+ * floors seat right up to the inner face of 0.45T walls with zero void gap.
  */
 export interface Z1FloorSkirt {
   x: number;
@@ -299,11 +334,28 @@ export interface Z1ThresholdSaddle {
   depth: number;
 }
 
+/**
+ * Component #6 — Open-Zone Floor Inlay Border separating open-plan interior zones
+ * (e.g., Brew Hall ↔ Hearth Lounge or open patio/timber thresholds) cleanly flush on Z1.
+ */
+export interface Z1FloorInlayBorder {
+  id: string;
+  orientation: EdgeOrientation;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
+  slotId: MaterialSlotId;
+  depth: number;
+}
+
 export interface Z1FloorLayer {
   subfloorSlabs: Z1SubfloorSlab[];
   floorSkirts: Z1FloorSkirt[];
   floorTiles: Z1FloorTile[];
   thresholdSaddles: Z1ThresholdSaddle[];
+  floorInlays: Z1FloorInlayBorder[];
 }
 
 // ---------------------------------------------------------------------------
@@ -891,8 +943,9 @@ export function compileCompositeScene(
   const cy = geometry.bounds.centerY;
   const wallT = WALL_THICKNESS;
   const hw = HALF_WALL_THICKNESS;
-  const plinthOuterDist = hw + COMPOSITE_METRICS.plinthOverhangExtra;
-  const plinthBotDist = plinthOuterDist + 0.035;
+  const plinthOuterDist = hw + COMPOSITE_METRICS.plinthOverhangExtra; // 0.305T
+  const plinthBotDist = plinthOuterDist + 0.055; // 0.360T subtle beveled stone batter
+  const apronOuterDist = plinthBotDist + COMPOSITE_METRICS.exteriorApronWidth; // +0.55T walkway apron
 
   // =========================================================================
   // 0. Build Unified Lot Footprint Grid
@@ -1440,6 +1493,7 @@ export function compileCompositeScene(
       const wallOuter = miterOffset(vx, vy, prev.nx, prev.ny, next.nx, next.ny, hw);
       const plinthTop = miterOffset(vx, vy, prev.nx, prev.ny, next.nx, next.ny, plinthOuterDist);
       const plinthBot = miterOffset(vx, vy, prev.nx, prev.ny, next.nx, next.ny, plinthBotDist);
+      const apronOuter = miterOffset(vx, vy, prev.nx, prev.ny, next.nx, next.ny, apronOuterDist);
 
       loopVerts.push({
         x: vx,
@@ -1454,6 +1508,8 @@ export function compileCompositeScene(
         plinthTopY: plinthTop.y,
         plinthBotX: plinthBot.x,
         plinthBotY: plinthBot.y,
+        apronOuterX: apronOuter.x,
+        apronOuterY: apronOuter.y,
         isConvex,
         isConcave,
       });
@@ -1473,8 +1529,6 @@ export function compileCompositeScene(
     const loopSegments: Z0PlinthSegment[] = [];
     for (let i = 0; i < n; i++) {
       const sp = mergedSpans[i];
-      const prevSpan = mergedSpans[(i - 1 + n) % n];
-      const nextSpan = mergedSpans[(i + 1) % n];
       const vA = loopVerts[i];
       const vB = loopVerts[(i + 1) % n];
       const isCamFront = isFrontCutawayDir(sp.outwardDir, angle);
@@ -1495,6 +1549,8 @@ export function compileCompositeScene(
         topB: { x: vB.plinthTopX, y: vB.plinthTopY },
         botA: { x: vA.plinthBotX, y: vA.plinthBotY },
         botB: { x: vB.plinthBotX, y: vB.plinthBotY },
+        apronA: { x: vA.apronOuterX, y: vA.apronOuterY },
+        apronB: { x: vB.apronOuterX, y: vB.apronOuterY },
         outwardDir: sp.outwardDir,
         length: len,
         slotId: sp.slotId,
@@ -1637,6 +1693,7 @@ export function compileCompositeScene(
     .sort((a, b) => a.depth - b.depth);
 
   const thresholdSaddles: Z1ThresholdSaddle[] = [];
+  const floorInlays: Z1FloorInlayBorder[] = [];
 
   // =========================================================================
   // 4. Split Unit Wall Edges by Perpendicular Junctions, Archways, and Entrance Doorway
@@ -1974,14 +2031,16 @@ export function compileCompositeScene(
     const style = getEdgeDividerStyle(e);
     if (style === 'open_slab') return 0;
     if (style === 'low_railing') return COMPOSITE_METRICS.openRailingHeight;
+    if (style === 'cutaway_half') return COMPOSITE_METRICS.wallHeightCutaway;
     return COMPOSITE_METRICS.wallHeightFull;
   };
 
   // Pass 5a: Classify vertex kind (End, Straight, L, T, X) and compute vertex-first heights
-  // Open cross-section rules:
-  // - Front-facing outer edges drop completely to 0 (exposed slab edge, no ramps, no corner stubs)
-  // - Full rear walls & interior timber post-and-beam dividers terminate cleanly at 4.0T posts
+  // Unified cutaway rules:
+  // - Full rear walls & interior dividers anchor at 4.00T piers
+  // - Camera-facing cutaway half-walls transition via 1.5T S-curves down to 1.20T cutaway piers
   // - Low patio railings terminate cleanly at 0.85T railing posts
+  // - Open slab doorway gaps & dropped patio fronts sit flush at 0.00T
   for (const v of graphVertices.values()) {
     const hasN = Boolean(v.dirEdges.N);
     const hasE = Boolean(v.dirEdges.E);
@@ -2003,6 +2062,8 @@ export function compileCompositeScene(
     const maxH = activeHeights.length > 0 ? Math.max(...activeHeights) : 0;
     if (maxH >= COMPOSITE_METRICS.wallHeightFull - 0.01) {
       v.height = COMPOSITE_METRICS.wallHeightFull;
+    } else if (maxH >= COMPOSITE_METRICS.wallHeightCutaway - 0.01) {
+      v.height = COMPOSITE_METRICS.wallHeightCutaway;
     } else if (maxH >= COMPOSITE_METRICS.openRailingHeight - 0.01) {
       v.height = COMPOSITE_METRICS.openRailingHeight;
     } else {
@@ -2024,13 +2085,13 @@ export function compileCompositeScene(
   const fullH = COMPOSITE_METRICS.wallHeightFull;
   const cutH = COMPOSITE_METRICS.wallHeightCutaway;
 
-  // Track corner posts first so window placement knows exact corner post coordinates
+  // Track corner piers first so window placement knows exact pier coordinates
   const cornerPostVertices = new Set<string>();
   for (const v of graphVertices.values()) {
     const outerEdges = v.edges.filter((e) => e.kind === 'outer' || e.kind === 'entrance');
     if (outerEdges.length === 0) continue;
 
-    // Open cross-section rule: drop front-facing cutaway corners cleanly to the floor slab (zero stubs!)
+    // Open slab vertices drop flush to the floor slab
     if (v.height <= 0.05) continue;
 
     const cInfo = outerCornerInfo.get(v.key);
@@ -2045,9 +2106,11 @@ export function compileCompositeScene(
         getEdgeNaturalHeight(e) >= fullH - 0.01
     );
     const anyHalfOuter = outerPresets.some((p) => p.perimeterProfile === 'half');
-    const hasDroppedFront = outerEdges.some((e) => getEdgeDividerStyle(e) === 'open_slab');
+    const hasDroppedFront = outerEdges.some(
+      (e) => getEdgeDividerStyle(e) === 'open_slab' || getEdgeDividerStyle(e) === 'cutaway_half'
+    );
 
-    const postHalf = COMPOSITE_METRICS.cornerPostSize * 0.5;
+    const postHalf = COMPOSITE_METRICS.pierHalfSize;
     const uv = worldToCameraUV(v.x, v.y, cx, cy, angle);
 
     if (cInfo?.isConvex && !allLowStone && v.height >= fullH - 0.01) {
@@ -2064,6 +2127,26 @@ export function compileCompositeScene(
         y1: v.y + postHalf,
         height: fullH,
         isCroppedCutaway: false,
+        isConcave: false,
+        slotId: postSlot,
+        plinthBaseSlot: 'cut_stone',
+        depth: uv.u + uv.v,
+      });
+    } else if (cInfo?.isConvex && !allLowStone && v.height >= cutH - 0.01) {
+      // Cropped 1.20T masonry corner pier where two front S-curve cutaway half-walls meet
+      const postSlot: MaterialSlotId =
+        hasGlass && !hasPlaster ? 'sage_metal' : 'umber_timber';
+      cornerPostVertices.add(v.key);
+      cornerPosts.push({
+        id: `post-cut-${v.key}`,
+        vx: v.x,
+        vy: v.y,
+        x0: v.x - postHalf,
+        y0: v.y - postHalf,
+        x1: v.x + postHalf,
+        y1: v.y + postHalf,
+        height: cutH,
+        isCroppedCutaway: true,
         isConcave: false,
         slotId: postSlot,
         plinthBaseSlot: 'cut_stone',
@@ -2109,8 +2192,7 @@ export function compileCompositeScene(
         depth: uv.u + uv.v,
       });
     } else if (!cInfo && hasDroppedFront && anyFullDivider) {
-      // Structural upright oak post ONLY where an open overhead timber_beam terminates at the open slab edge
-      // (zero orphaned mid-span posts along solid plaster walls and zero overlapping oak posts on Glasshouse seams!)
+      // Structural upright pier where an open overhead timber_beam terminates at a front cutaway edge
       const hasTimberBeamDiv = v.edges.some(
         (e) =>
           (e.kind === 'divider' || e.kind === 'archway') &&
@@ -2138,7 +2220,7 @@ export function compileCompositeScene(
     }
   }
 
-  // Compile all Archways & Entrances + Threshold Saddles
+  // Compile all Archways & Entrances + Threshold Saddles (#5) + Open-Zone Floor Inlays (#6)
   for (const e of rawGraphEdges) {
     if (e.kind !== 'archway' && e.kind !== 'entrance') continue;
 
@@ -2154,7 +2236,7 @@ export function compileCompositeScene(
     const midY = (e.y1 + e.y2) * 0.5;
     const uv = worldToCameraUV(midX, midY, cx, cy, angle);
 
-    // Z1 Flush 0.5T Threshold Saddle
+    // Z1 Component #5 — Flush 0.45T Doorway Threshold Strip (or #6 Open-Zone Inlay for timber_beam)
     if (e.isEntranceDoor) {
       thresholdSaddles.push({
         id: `saddle-${e.id}`,
@@ -2172,7 +2254,20 @@ export function compileCompositeScene(
     } else if (e.archetypeA && e.archetypeB) {
       const presetA = getRoomPreset(e.archetypeA, e.connectorStyleA);
       const presetB = getRoomPreset(e.archetypeB, e.connectorStyleB);
-      if (presetA.slots.floorSurface !== presetB.slots.floorSurface) {
+      const saddleSlot = resolveThresholdSaddleSlot(presetA, presetB);
+      if (dividerStyle === 'timber_beam') {
+        floorInlays.push({
+          id: `inlay-${e.id}`,
+          orientation: e.orientation,
+          x1: e.x1,
+          y1: e.y1,
+          x2: e.x2,
+          y2: e.y2,
+          width: 0.26,
+          slotId: saddleSlot,
+          depth: uv.u + uv.v,
+        });
+      } else {
         thresholdSaddles.push({
           id: `saddle-${e.id}`,
           orientation: e.orientation,
@@ -2182,7 +2277,7 @@ export function compileCompositeScene(
           y2: e.y2,
           inwardOffset: 0,
           thickness: wallT,
-          slotId: resolveThresholdSaddleSlot(presetA, presetB),
+          slotId: saddleSlot,
           isEntranceDoor: false,
           depth: uv.u + uv.v,
         });
@@ -2199,7 +2294,9 @@ export function compileCompositeScene(
         ? COMPOSITE_METRICS.openRailingHeight
         : dividerStyle === 'open_slab'
           ? 0
-          : fullH;
+          : dividerStyle === 'cutaway_half'
+            ? cutH
+            : fullH;
 
     // Half-height perimeter gateways (e.g. Entry Courtyard low railing) stay open
     // between low gate bollards at all 4 camera angles — never emit an overhead archway prism.
@@ -2318,21 +2415,22 @@ export function compileCompositeScene(
     return { extOuter: 0, extInner: 0 };
   };
 
-  // Compile all Z2 Wall Segments with Vertex-First Ramps & T-Junction Cleared Windows
+  // Compile all Z2 Wall Segments with Vertex-First S-Curve Ramps & T-Junction Cleared Windows
   for (const e of rawGraphEdges) {
     if (e.kind !== 'outer' && e.kind !== 'divider') continue;
 
     const length = Math.max(Math.abs(e.x2 - e.x1), Math.abs(e.y2 - e.y1));
     const { archetypeId: archId, preset } = getEdgePreset(e);
-    const isCutaway = e.kind === 'outer' && isFrontCutawayDir(e.outwardDir, angle);
     const dividerStyle = getEdgeDividerStyle(e);
+    const isCutaway =
+      dividerStyle === 'cutaway_half' ||
+      (e.kind === 'outer' && isFrontCutawayDir(e.outwardDir, angle));
 
     const vA = graphVertices.get(vKey(e.x1, e.y1))!;
     const vB = graphVertices.get(vKey(e.x2, e.y2))!;
 
-    // Open cross-section rules: ZERO S-curve cutaway ramps!
-    const rampAtA: 'none' | 'rise_to_full' | 'drop_to_cutaway' = 'none';
-    const rampAtB: 'none' | 'rise_to_full' | 'drop_to_cutaway' = 'none';
+    let rampAtA: 'none' | 'rise_to_full' | 'drop_to_cutaway' = 'none';
+    let rampAtB: 'none' | 'rise_to_full' | 'drop_to_cutaway' = 'none';
 
     const railH = COMPOSITE_METRICS.openRailingHeight;
     let baseHeight: number = fullH;
@@ -2346,6 +2444,41 @@ export function compileCompositeScene(
       baseHeight = railH;
       heightA = railH;
       heightB = railH;
+    } else if (dividerStyle === 'cutaway_half') {
+      baseHeight = cutH;
+      heightA = Math.max(cutH, vA.height);
+      heightB = Math.max(cutH, vB.height);
+      if (heightA >= fullH - 0.01) {
+        rampAtA = 'rise_to_full';
+      }
+      if (heightB >= fullH - 0.01) {
+        rampAtB = 'rise_to_full';
+      }
+    }
+
+    // Component #6 — Open-Zone Floor Inlay Border along open interior dividers (timber_beam / low_railing)
+    if (
+      e.kind === 'divider' &&
+      (dividerStyle === 'timber_beam' || dividerStyle === 'low_railing') &&
+      e.archetypeA &&
+      e.archetypeB
+    ) {
+      const presetA = getRoomPreset(e.archetypeA, e.connectorStyleA);
+      const presetB = getRoomPreset(e.archetypeB, e.connectorStyleB);
+      const midXInlay = (e.x1 + e.x2) * 0.5;
+      const midYInlay = (e.y1 + e.y2) * 0.5;
+      const uvInlay = worldToCameraUV(midXInlay, midYInlay, cx, cy, angle);
+      floorInlays.push({
+        id: `inlay-${e.id}`,
+        orientation: e.orientation,
+        x1: e.x1,
+        y1: e.y1,
+        x2: e.x2,
+        y2: e.y2,
+        width: 0.26,
+        slotId: resolveThresholdSaddleSlot(presetA, presetB),
+        depth: uvInlay.u + uvInlay.v,
+      });
     }
 
     const { extOuter: extOuterA, extInner: extInnerA } = computeFaceMiterExt(e, 'A');
@@ -2361,7 +2494,7 @@ export function compileCompositeScene(
     const fusedCapA = vA.kind !== 'End';
     const fusedCapB = vB.kind !== 'End';
 
-    // Gather all perpendicular obstructions / corner posts along this wall for 1.0T window buffer
+    // Gather all perpendicular obstructions / corner piers along this wall for 1.0T window buffer
     const obsCoords: number[] = [];
     for (const v of graphVertices.values()) {
       const onLine =
@@ -2453,84 +2586,32 @@ export function compileCompositeScene(
         : [];
     allWindows.push(...windows);
 
-    // Z4 Header Beams: rear full outer perimeter walls AND open timber_beam interior dividers
+    // Z4 Header Beams (#14): rear full outer perimeter walls, full shared interior partitions,
+    // and open timber_beam dividers (0.54T wide × 0.45T tall continuous eave header)
     let headerBeam: Z4HeaderBeam | null = null;
     if (dividerStyle === 'timber_beam') {
       headerBeam = {
-        thickness: 0.36,
+        thickness: COMPOSITE_METRICS.eaveHeaderHeight,
         slotId: 'umber_timber',
         roofRibStyle: 'beam',
       };
       allHeaderBeams.push(headerBeam);
     } else if (
       dividerStyle === 'solid' &&
-      e.kind === 'outer' &&
       !isCutaway &&
       preset.perimeterProfile === 'full' &&
       preset.roofRibStyle !== 'none'
     ) {
       headerBeam = {
-        thickness: COMPOSITE_METRICS.headerBeamThickness,
+        thickness: COMPOSITE_METRICS.eaveHeaderHeight,
         slotId: preset.slots.structuralFrame,
         roofRibStyle: preset.roofRibStyle,
       };
       allHeaderBeams.push(headerBeam);
     }
 
-    // Z4 45-degree Knee Braces: emitted ONLY where a structural corner post meets a continuous header beam
+    // Ornate diagonal knee braces stripped under 2-tier Ligne Claire structural gauge unification
     const kneeBraces: Z4KneeBrace[] = [];
-    if (dividerStyle === 'timber_beam' && length >= 2.0) {
-      const spanTiles = Math.min(0.76, length * 0.22);
-      if (cornerPostVertices.has(vA.key)) {
-        const kbA: Z4KneeBrace = {
-          end: 'A',
-          spanTiles,
-          dropTiles: spanTiles,
-          slotId: 'umber_timber',
-        };
-        kneeBraces.push(kbA);
-        allKneeBraces.push(kbA);
-      }
-      if (cornerPostVertices.has(vB.key)) {
-        const kbB: Z4KneeBrace = {
-          end: 'B',
-          spanTiles,
-          dropTiles: spanTiles,
-          slotId: 'umber_timber',
-        };
-        kneeBraces.push(kbB);
-        allKneeBraces.push(kbB);
-      }
-    } else if (
-      dividerStyle === 'solid' &&
-      e.kind === 'outer' &&
-      !isCutaway &&
-      headerBeam !== null &&
-      preset.roofRibStyle === 'beam' &&
-      length >= 3.0
-    ) {
-      const spanTiles = Math.min(0.84, length * 0.2);
-      if (cornerPostVertices.has(vA.key)) {
-        const kb: Z4KneeBrace = {
-          end: 'A',
-          spanTiles,
-          dropTiles: spanTiles,
-          slotId: preset.slots.structuralFrame,
-        };
-        kneeBraces.push(kb);
-        allKneeBraces.push(kb);
-      }
-      if (cornerPostVertices.has(vB.key)) {
-        const kb: Z4KneeBrace = {
-          end: 'B',
-          spanTiles,
-          dropTiles: spanTiles,
-          slotId: preset.slots.structuralFrame,
-        };
-        kneeBraces.push(kb);
-        allKneeBraces.push(kb);
-      }
-    }
 
     const midX = (e.x1 + e.x2) * 0.5;
     const midY = (e.y1 + e.y2) * 0.5;
@@ -2677,9 +2758,11 @@ export function compileCompositeScene(
 
     // Only L, T, X junctions (or mixed-material Straight vertices) need a junction square
     const activeEdges = v.edges.filter((e) => getEdgeDividerStyle(e) !== 'open_slab');
+    const isSolidMasonryStyle = (style: WallDividerStyle) =>
+      style === 'solid' || style === 'cutaway_half';
     const slots = activeEdges.map((e) => getEdgeCapSlot(e));
     const uniqueSlots = new Set(slots);
-    const hasOpenFrameEdge = activeEdges.some((e) => getEdgeDividerStyle(e) !== 'solid');
+    const hasOpenFrameEdge = activeEdges.some((e) => !isSolidMasonryStyle(getEdgeDividerStyle(e)));
     const needsJunctionSquare =
       v.kind === 'L' ||
       v.kind === 'T' ||
@@ -2687,7 +2770,7 @@ export function compileCompositeScene(
       (v.kind === 'Straight' && (uniqueSlots.size > 1 || hasOpenFrameEdge));
     if (!needsJunctionSquare) continue;
 
-    const isOpenFrame = !activeEdges.some((e) => getEdgeDividerStyle(e) === 'solid');
+    const isOpenFrame = !activeEdges.some((e) => isSolidMasonryStyle(getEdgeDividerStyle(e)));
     const isLowRailingOnly = activeEdges.every(
       (e) => getEdgeDividerStyle(e) === 'low_railing'
     );
@@ -2721,7 +2804,12 @@ export function compileCompositeScene(
         ? outerSlots
         : slots;
     pool.sort((a, b) => capPriority(a) - capPriority(b));
-    const chosenCapSlot = isOpenFrame && !isLowRailingOnly ? 'umber_timber' : (pool[0] ?? 'plaster_cap');
+    const chosenCapSlot =
+      isOpenFrame && !isLowRailingOnly
+        ? 'umber_timber'
+        : v.height <= cutH + 0.01 && chosenBodySlot === 'butter_cream_plaster'
+          ? 'plaster_cap'
+          : (pool[0] ?? 'plaster_cap');
     junctionSlotByKey.set(v.key, chosenCapSlot);
 
     const cInfo = outerCornerInfo.get(v.key);
@@ -2815,8 +2903,8 @@ export function compileCompositeScene(
       getEdgePreset(oe).preset.perimeterProfile === 'half');
 
   for (const w of walls) {
-    // Only SOLID walls emit masonry cap ribbons — open_slab, timber_beam, low_railing, and glass_curb draw their own open caps
-    if (w.dividerStyle !== 'solid') continue;
+    // Emit masonry cap ribbons for both full SOLID walls and sculpted CUTAWAY_HALF walls
+    if (w.dividerStyle !== 'solid' && w.dividerStyle !== 'cutaway_half') continue;
 
     const kA = vKey(w.x1, w.y1);
     const kB = vKey(w.x2, w.y2);
@@ -2828,11 +2916,15 @@ export function compileCompositeScene(
     // Trim ribbon by +hw wherever it meets an L/T/X junction square so fills never double-draw
     const trimStart = jSlotA ? hw : 0;
     const trimEnd = jSlotB ? hw : 0;
+    const isMasonryEdge = (oe: RawGraphEdge) => {
+      const st = getEdgeDividerStyle(oe);
+      return st === 'solid' || st === 'cutaway_half';
+    };
     const fusedA = vA.edges.some(
-      (oe) => oe.id !== w.id && !isOpenEntranceEdge(oe) && getEdgeDividerStyle(oe) === 'solid'
+      (oe) => oe.id !== w.id && !isOpenEntranceEdge(oe) && isMasonryEdge(oe)
     );
     const fusedB = vB.edges.some(
-      (oe) => oe.id !== w.id && !isOpenEntranceEdge(oe) && getEdgeDividerStyle(oe) === 'solid'
+      (oe) => oe.id !== w.id && !isOpenEntranceEdge(oe) && isMasonryEdge(oe)
     );
     const sameMatA = jSlotA
       ? jSlotA === w.wallCapSlot
@@ -2840,7 +2932,7 @@ export function compileCompositeScene(
           (oe) =>
             oe.id !== w.id &&
             !isOpenEntranceEdge(oe) &&
-            getEdgeDividerStyle(oe) === 'solid' &&
+            isMasonryEdge(oe) &&
             getEdgeCapSlot(oe) === w.wallCapSlot
         );
     const sameMatB = jSlotB
@@ -2849,7 +2941,7 @@ export function compileCompositeScene(
           (oe) =>
             oe.id !== w.id &&
             !isOpenEntranceEdge(oe) &&
-            getEdgeDividerStyle(oe) === 'solid' &&
+            isMasonryEdge(oe) &&
             getEdgeCapSlot(oe) === w.wallCapSlot
         );
 
@@ -3219,11 +3311,15 @@ export function compileCompositeScene(
     }
   }
 
-  // Collect all vertices supported by at least one overhead header beam, timber beam, or solid 4.0T outer wall corner
+  // Collect all vertices supported by an overhead header beam, timber beam, solid wall, or cutaway_half wall
   const supportedPostKeys = new Set<string>(vaultCornerKeys);
   for (const w of walls) {
     if (w.dividerStyle === 'open_slab' || w.dividerStyle === 'low_railing') continue;
-    if (w.headerBeam !== null || w.dividerStyle === 'timber_beam' || (w.dividerStyle === 'solid' && w.kind === 'outer')) {
+    if (
+      w.headerBeam !== null ||
+      w.dividerStyle === 'timber_beam' ||
+      ((w.dividerStyle === 'solid' || w.dividerStyle === 'cutaway_half') && w.kind === 'outer')
+    ) {
       supportedPostKeys.add(vKey(w.x1, w.y1));
       supportedPostKeys.add(vKey(w.x2, w.y2));
     }
@@ -3585,6 +3681,7 @@ export function compileCompositeScene(
       floorSkirts,
       floorTiles,
       thresholdSaddles,
+      floorInlays,
     },
     z2: {
       walls,

@@ -137,12 +137,22 @@ export function extractCanonicalWallsFromScene(
     list.push(reserve);
   };
 
+  const toCanonicalFixedCoord = (
+    rawLineCoord: number,
+    outwardDir: 'N' | 'S' | 'E' | 'W' | null
+  ): number => {
+    if (geometry.isDirectBoundaryLayout) return Math.round(rawLineCoord);
+    if (outwardDir === 'S' || outwardDir === 'E') return Math.floor(rawLineCoord);
+    if (outwardDir === 'N' || outwardDir === 'W') return Math.ceil(rawLineCoord);
+    return Math.round(rawLineCoord);
+  };
+
   // 1. Collect archway openings along both sides of their physical wall edge
   for (const arch of scene.z3.archways) {
     const axis: 'N' | 'W' = arch.orientation === 'H' ? 'N' : 'W';
     const minCoord = Math.floor(axis === 'N' ? Math.min(arch.x1, arch.x2) : Math.min(arch.y1, arch.y2));
     const maxCoord = Math.ceil(axis === 'N' ? Math.max(arch.x1, arch.x2) : Math.max(arch.y1, arch.y2));
-    const fixedCoord = Math.round(axis === 'N' ? arch.y1 : arch.x1);
+    const fixedCoord = toCanonicalFixedCoord(axis === 'N' ? arch.y1 : arch.x1, arch.outwardDir);
     const vSpan = Math.min(7, Math.ceil(COMPOSITE_METRICS.archHeight * 2));
 
     for (let c = minCoord; c < maxCoord; c++) {
@@ -165,7 +175,7 @@ export function extractCanonicalWallsFromScene(
   // 2. Collect window apertures & inferred wall sconces from Z2 wall segments
   const registerWindowOpenings = (seg: Z2WallSegment) => {
     const axis: 'N' | 'W' = seg.orientation === 'H' ? 'N' : 'W';
-    const fixedCoord = Math.round(axis === 'N' ? seg.y1 : seg.x1);
+    const fixedCoord = toCanonicalFixedCoord(axis === 'N' ? seg.y1 : seg.x1, seg.outwardDir);
     for (const win of seg.windows) {
       const halfW = win.widthTiles * 0.5;
       const startTile = Math.floor(win.centerCoord - halfW);
@@ -203,13 +213,15 @@ export function extractCanonicalWallsFromScene(
     registerWindowOpenings(seg);
   }
 
-  // 3. Build physical wall visibility map from Z2 wall segments (respecting cutaway & open_slab)
+  // 3. Build physical wall visibility map from Z2 wall segments (respecting cutaway_half & open_slab)
   const visibleSolidByPhysical = new Map<string, boolean>();
   const allSolidByPhysical = new Set<string>();
+  const physicalCenterlineByKey = new Map<string, number>();
 
   for (const seg of scene.z2.walls) {
     const axis: 'N' | 'W' = seg.orientation === 'H' ? 'N' : 'W';
-    const fixedCoord = Math.round(axis === 'N' ? seg.y1 : seg.x1);
+    const rawLineCoord = axis === 'N' ? seg.y1 : seg.x1;
+    const fixedCoord = toCanonicalFixedCoord(rawLineCoord, seg.outwardDir);
     const minC = Math.floor(axis === 'N' ? Math.min(seg.x1, seg.x2) : Math.min(seg.y1, seg.y2));
     const maxC = Math.ceil(axis === 'N' ? Math.max(seg.x1, seg.x2) : Math.max(seg.y1, seg.y2));
 
@@ -220,12 +232,16 @@ export function extractCanonicalWallsFromScene(
       seg.baseHeight >= 3.5 &&
       isPlasterBody;
     const isPhysicalPlasterWall =
-      (seg.dividerStyle === 'solid' || seg.dividerStyle === 'open_slab') && isPlasterBody;
+      (seg.dividerStyle === 'solid' ||
+        seg.dividerStyle === 'cutaway_half' ||
+        seg.dividerStyle === 'open_slab') &&
+      isPlasterBody;
 
     for (let c = minC; c < maxC; c++) {
       const pKey = axis === 'N' ? `${c},${fixedCoord}:N` : `${fixedCoord},${c}:W`;
       if (isPhysicalPlasterWall) {
         allSolidByPhysical.add(pKey);
+        physicalCenterlineByKey.set(pKey, rawLineCoord);
       }
       if (isFullVisibleWall) {
         visibleSolidByPhysical.set(pKey, true);
@@ -264,10 +280,12 @@ export function extractCanonicalWallsFromScene(
       const facesCamera = nx * fx + ny * fy > 0.05;
       const visible = isStandingFullHeight && facesCamera;
 
+      const lineCoord =
+        physicalCenterlineByKey.get(pKey) ?? (edge.axis === 'N' ? edge.y : edge.x);
       const planeCoord =
         edge.axis === 'N'
-          ? edge.y + ny * HALF_WALL_THICKNESS
-          : edge.x + nx * HALF_WALL_THICKNESS;
+          ? lineCoord + ny * HALF_WALL_THICKNESS
+          : lineCoord + nx * HALF_WALL_THICKNESS;
 
       allSegments.push({
         edge,

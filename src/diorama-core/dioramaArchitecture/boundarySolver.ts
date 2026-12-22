@@ -26,8 +26,16 @@ import type {
   SolvedWorldGeometry,
 } from '../dioramaSpatial/types';
 
+/**
+ * Single canonical wall thickness locked across all architecture builders,
+ * wall-prop anchor solvers, 0.5T wall sub-grid overlays, and station plinths.
+ */
+export const CANONICAL_WALL_THICKNESS = 0.45;
+export const CANONICAL_WALL_HALF_T = CANONICAL_WALL_THICKNESS * 0.5; // 0.225T
+
 export type BoundaryWallDividerStyle =
   | 'solid'
+  | 'cutaway_half'
   | 'open_slab'
   | 'low_railing'
   | 'timber_beam'
@@ -145,10 +153,20 @@ export function classifyWallDividerStyle(
   isPrimaryPatioEntry?: boolean
 ): BoundaryWallDividerStyle {
   if (kind === 'outer' || kind === 'entrance') {
-    if (isCutaway) return 'open_slab';
     const outerArch = archA ?? archB;
     const outerStyle = archA ? styleA : styleB;
-    if (outerArch && getRoomPreset(outerArch, outerStyle).perimeterProfile === 'half') {
+    const isHalfPerimeter = Boolean(
+      outerArch && getRoomPreset(outerArch, outerStyle).perimeterProfile === 'half'
+    );
+    if (isCutaway) {
+      // Entrance doorways and open-air patio perimeters stay open_slab; enclosed walls
+      // transition into sculpted 1.20T S-curved cutaway half-walls across SE/SW/NW/NE.
+      if (kind === 'entrance' || isHalfPerimeter) {
+        return 'open_slab';
+      }
+      return 'cutaway_half';
+    }
+    if (isHalfPerimeter) {
       return 'low_railing';
     }
     return 'solid';
@@ -156,8 +174,8 @@ export function classifyWallDividerStyle(
 
   const seamRule = resolveBoundarySeam(archA, archB, styleA, styleB);
 
-  // Pantry <-> Brew Hall / Lounge: plastered partition on rear side with centered archway;
-  // drops cleanly to open_slab when camera-facing so counters, sinks, and seating stay visible.
+  // Pantry <-> Brew Hall / Lounge: plastered partition with double-faced dado & centered portal;
+  // drops cleanly to a 1.20T cutaway half-wall when camera-facing so counters & seating stay visible.
   if (seamRule === 'SOLID_ARCHWAY') {
     if (orientation && angle && archA !== archB) {
       const pantryOutwardDir: CardinalDir =
@@ -169,7 +187,7 @@ export function classifyWallDividerStyle(
             ? 'E'
             : 'W';
       if (isFrontCutawayDir(pantryOutwardDir, angle)) {
-        return 'open_slab';
+        return kind === 'archway' ? 'open_slab' : 'cutaway_half';
       }
       if (isDirectBoundaryLayout) {
         const publicOutwardDir: CardinalDir =
@@ -181,7 +199,7 @@ export function classifyWallDividerStyle(
                 ? 'W'
                 : 'E';
         if (isFrontCutawayDir(publicOutwardDir, angle)) {
-          return 'open_slab';
+          return kind === 'archway' ? 'open_slab' : 'cutaway_half';
         }
       }
     }
@@ -297,7 +315,6 @@ export function classifyVertexCorner(
   };
 }
 
-const DEFAULT_HALF_WALL_THICKNESS = 0.25;
 const roomFloorBoundsCache = new WeakMap<SolvedWorldGeometry, InteriorRoomFloorBounds[]>();
 
 /**
@@ -312,7 +329,7 @@ export function extractInteriorRoomFloorBounds(
   if (cached) return cached;
 
   const rects: InteriorRoomFloorBounds[] = [];
-  const wallInset = DEFAULT_HALF_WALL_THICKNESS + 0.06;
+  const wallInset = CANONICAL_WALL_HALF_T + 0.06;
 
   for (let i = 0; i < geometry.lots.length; i++) {
     const lot = geometry.lots[i];
@@ -321,7 +338,7 @@ export function extractInteriorRoomFloorBounds(
       lot.paintedTiles && lot.paintedTiles.length > 0
         ? decomposeTilesIntoRectangularBays(lot.paintedTiles)
         : [getLotRect(lot)];
-    const inset = geometry.isDirectBoundaryLayout ? DEFAULT_HALF_WALL_THICKNESS * 0.55 : wallInset;
+    const inset = geometry.isDirectBoundaryLayout ? CANONICAL_WALL_HALF_T * 0.55 : wallInset;
     for (let b = 0; b < bays.length; b++) {
       const r = bays[b];
       const x0 = r.x + inset;

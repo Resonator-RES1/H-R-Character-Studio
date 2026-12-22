@@ -9,6 +9,7 @@
 import {
   buildCafe3DMeshBatches,
   compileCompositeScene,
+  dioramaArchitecture,
   dioramaGrid,
   dioramaMaterials,
   dioramaPlacement,
@@ -413,7 +414,7 @@ export function compileRoomSpecimen(
   const geometry = dioramaGrid.solveWorldGeometry([lot]);
   const rawScene = compileCompositeScene(geometry, cameraAngle);
 
-  // If user requests Full Enclosure preview, elevate cutaway walls cleanly on a shallow clone
+  // If user requests Full Enclosure preview, elevate cutaway walls & cropped piers cleanly on a shallow clone
   let scene = rawScene;
   if (!cutawayEnabled && option.archetypeId !== 'stone_patio') {
     const elevatedWalls = rawScene.z2.walls.map((w) => {
@@ -432,16 +433,22 @@ export function compileRoomSpecimen(
       };
     });
     const elevatedJunctions = rawScene.z2.capGraph.junctions.map((j) =>
-      j.height < 3.5 ? { ...j, height: 4.0 } : j
+      j.height < 3.5 && !j.isLowRailingOnly ? { ...j, height: 4.0, isCutaway: false } : j
+    );
+    const elevatedCornerPosts = rawScene.z4.cornerPosts.map((p) =>
+      p.isCroppedCutaway || p.height < 3.5
+        ? { ...p, height: 4.0, isCroppedCutaway: false }
+        : p
     );
     const elevatedArchways = rawScene.z3.archways.map((a) =>
-      a.isCutaway ? { ...a, isCutaway: false, dividerStyle: 'solid' as const, height: 4.0 } : a
+      a.isCutaway ? { ...a, isCutaway: false, dividerStyle: 'solid' as const, wallHeight: 4.0 } : a
     );
     scene = {
       ...rawScene,
       z2: {
         ...rawScene.z2,
         walls: elevatedWalls,
+        capJunctions: elevatedJunctions,
         capGraph: {
           ...rawScene.z2.capGraph,
           junctions: elevatedJunctions,
@@ -450,6 +457,10 @@ export function compileRoomSpecimen(
       z3: {
         ...rawScene.z3,
         archways: elevatedArchways,
+      },
+      z4: {
+        ...rawScene.z4,
+        cornerPosts: elevatedCornerPosts,
       },
     };
   }
@@ -834,7 +845,7 @@ export function buildPropSpecimenInputs(
     const edgeKey = dioramaPlacement.canonicalEdgeKey(edge);
     visibleWallFaces.set(edgeKey, {
       edge,
-      planeCoord: 0.25,
+      planeCoord: dioramaArchitecture.CANONICAL_WALL_HALF_T,
       nx: 0,
       ny: 1,
       visible: true,

@@ -78,12 +78,13 @@ export interface Compiled3DWorldMeshes {
   totalVertices: number;
 }
 
-/** Uniform full-height back-wall timber wall-plate top & bottom elevations */
+/** Uniform full-height eave header top & bottom elevations (3.55T–4.00T) */
 export const UNIFORM_WALL_PLATE_TOP_Z = COMPOSITE_METRICS.wallHeightFull; // 4.00T
-export const UNIFORM_WALL_PLATE_BOT_Z = UNIFORM_WALL_PLATE_TOP_Z - 0.28; // 3.72T
-export const CONTINUOUS_BASEBOARD_H = 0.22; // Continuous interior terracotta baseboard (#C4512D)
-/** Refined solid masonry wall thickness (~0.32T) revealing grounded 3-tier plinth bevel */
-export const VISUAL_WALL_HALF_T = 0.16;
+export const UNIFORM_WALL_PLATE_BOT_Z = COMPOSITE_METRICS.eaveHeaderBottomZ; // 3.55T
+/** Unified flat lower dado band datum (0.00T–1.00T) */
+export const CONTINUOUS_BASEBOARD_H = COMPOSITE_METRICS.dadoBandHeight; // 1.00T
+/** Canonical solid masonry wall half-thickness (0.45T / 2 = 0.225T) */
+export const VISUAL_WALL_HALF_T = COMPOSITE_METRICS.wallThickness * 0.5; // 0.225T
 export const GLASS_CURB_H = COMPOSITE_METRICS.glassCurbHeight; // 0.35T
 
 export function junctionVertexKey(x: number, y: number): string {
@@ -108,6 +109,7 @@ export class MeshBatchCollector {
   readonly sconceAnchors: SconceGlowAnchor3D[] = [];
   readonly emittedNewelKeys = new Set<string>();
   readonly emittedCutawayPostKeys = new Set<string>();
+  readonly emittedPierKeys = new Set<string>();
 
   private getBuilder(slotId: MaterialSlotId): MutableBatchBuilder {
     let b = this.builders.get(slotId);
@@ -757,7 +759,9 @@ export class MeshBatchCollector {
     capStart: boolean,
     capEnd: boolean,
     includeTopCap: boolean,
-    includeInkTop: boolean
+    includeInkTop: boolean,
+    endCapSlot: MaterialSlotId = bodySlot,
+    includeInkEnds = false
   ): void {
     if (s1 - s0 < 1e-4) return;
     if (Math.max(zTop0 - zBot0, zTop1 - zBot1) < 1e-4) return;
@@ -796,10 +800,10 @@ export class MeshBatchCollector {
         [0, 1, 0]
       );
       if (includeInkTop) {
-        const pA0 = pt(s0, -halfT, zTop0 + 0.022);
-        const pA1 = pt(s1, -halfT, zTop1 + 0.022);
-        const pB0 = pt(s0, halfT, zTop0 + 0.022);
-        const pB1 = pt(s1, halfT, zTop1 + 0.022);
+        const pA0 = pt(s0, -halfT, zTop0 + 0.014);
+        const pA1 = pt(s1, -halfT, zTop1 + 0.014);
+        const pB0 = pt(s0, halfT, zTop0 + 0.014);
+        const pB1 = pt(s1, halfT, zTop1 + 0.014);
         this.addInkSegment(pA0[0], pA0[1], pA0[2], pA1[0], pA1[1], pA1[2]);
         this.addInkSegment(pB0[0], pB0[1], pB0[2], pB1[0], pB1[1], pB1[2]);
       }
@@ -816,23 +820,41 @@ export class MeshBatchCollector {
     }
     if (capStart) {
       this.addWorldQuad(
-        bodySlot,
+        endCapSlot,
         pt(s0, -halfT, zBot0),
         pt(s0, halfT, zBot0),
         pt(s0, halfT, zTop0),
         pt(s0, -halfT, zTop0),
         nStart
       );
+      if (includeInkEnds) {
+        const c0 = pt(s0, -halfT, zBot0);
+        const c1 = pt(s0, halfT, zBot0);
+        const c2 = pt(s0, halfT, zTop0);
+        const c3 = pt(s0, -halfT, zTop0);
+        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2]);
+        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]);
+        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2]);
+      }
     }
     if (capEnd) {
       this.addWorldQuad(
-        bodySlot,
+        endCapSlot,
         pt(s1, halfT, zBot1),
         pt(s1, -halfT, zBot1),
         pt(s1, -halfT, zTop1),
         pt(s1, halfT, zTop1),
         nEnd
       );
+      if (includeInkEnds) {
+        const c0 = pt(s1, -halfT, zBot1);
+        const c1 = pt(s1, halfT, zBot1);
+        const c2 = pt(s1, halfT, zTop1);
+        const c3 = pt(s1, -halfT, zTop1);
+        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2]);
+        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]);
+        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2]);
+      }
     }
   }
 

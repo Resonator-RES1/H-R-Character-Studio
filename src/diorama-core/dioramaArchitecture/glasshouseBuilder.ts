@@ -8,10 +8,15 @@
  * - Glasshouse boundary vertex & seam index helpers
  */
 
-import { CompiledCompositeScene, Z4BarrelVaultRib } from './compositeCompiler';
+import { COMPOSITE_METRICS, CompiledCompositeScene, Z4BarrelVaultRib } from './compositeCompiler';
 import type { MaterialSlotId } from '../dioramaMaterials/slots';
 import type { CardinalDir } from '../dioramaSpatial/types';
-import { GLASS_CURB_H, MeshBatchCollector, junctionVertexKey } from './meshCollector';
+import {
+  GLASS_CURB_H,
+  MeshBatchCollector,
+  VISUAL_WALL_HALF_T,
+  junctionVertexKey,
+} from './meshCollector';
 
 export interface GlasshouseBoundaryIndex {
   vertexKeys: Set<string>;
@@ -514,6 +519,127 @@ export function buildBarrelVault3D(
   }
 }
 
+/**
+ * Component #15 — Roof-to-Wall Vault Bulkheads.
+ * Emits solid 0.45T masonry arched gable bulkheads (capped with 0.54T curved coping)
+ * wherever a Glasshouse barrel vault meets a solid masonry room wall, plus flush eave
+ * flashing ledgers along eave-parallel masonry interfaces.
+ */
+export function buildVaultBulkheads3D(
+  collector: MeshBatchCollector,
+  vault: Z4BarrelVaultRib,
+  trimBox?: { minX: number; maxX: number; minY: number; maxY: number }
+): void {
+  const minX = trimBox ? trimBox.minX : vault.clipMinX;
+  const maxX = trimBox ? trimBox.maxX : vault.clipMaxX;
+  const minY = trimBox ? trimBox.minY : vault.clipMinY;
+  const maxY = trimBox ? trimBox.maxY : vault.clipMaxY;
+  if (maxX - minX < 0.4 || maxY - minY < 0.4) return;
+
+  const archAlongX = vault.archAxis === 'X';
+  const archStart = archAlongX ? minX : minY;
+  const archEnd = archAlongX ? maxX : maxY;
+  const runStart = archAlongX ? minY : minX;
+  const runEnd = archAlongX ? maxY : maxX;
+  const archSpan = archEnd - archStart;
+  const rise = Math.max(0.25, vault.apexZ - vault.eaveZ);
+  const halfT = VISUAL_WALL_HALF_T; // 0.225T (0.45T wall thickness)
+  const copingHalfT = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (0.54T coping)
+  const curveSteps = 14;
+
+  const emitGableBulkhead = (centerLineCoord: number) => {
+    const orient: 'H' | 'V' = archAlongX ? 'H' : 'V';
+    for (let i = 0; i < curveSteps; i++) {
+      const t0 = i / curveSteps;
+      const t1 = (i + 1) / curveSteps;
+      const a0 = archStart + archSpan * t0;
+      const a1 = archStart + archSpan * t1;
+      const z0 = vault.eaveZ + Math.sin(Math.PI * t0) * rise;
+      const z1 = vault.eaveZ + Math.sin(Math.PI * t1) * rise;
+
+      // Solid 0.45T masonry bulkhead core rising from eaveZ (4.00T) to vault soffit
+      collector.addWallPrismSlice(
+        'butter_cream_plaster',
+        'plaster_cap',
+        orient,
+        centerLineCoord,
+        halfT,
+        a0,
+        a1,
+        vault.eaveZ,
+        vault.eaveZ,
+        z0,
+        z1,
+        i === 0,
+        i === curveSteps - 1,
+        false,
+        false
+      );
+
+      // Stepped 0.54T curved coping cap crowning the arched bulkhead
+      collector.addWallPrismSlice(
+        'plaster_cap',
+        'plaster_cap',
+        orient,
+        centerLineCoord,
+        copingHalfT,
+        a0,
+        a1,
+        Math.max(vault.eaveZ, z0 - 0.08),
+        Math.max(vault.eaveZ, z1 - 0.08),
+        z0 + 0.06,
+        z1 + 0.06,
+        i === 0,
+        i === curveSteps - 1,
+        true,
+        true
+      );
+    }
+  };
+
+  const emitEaveLedger = (lineCoord: number) => {
+    const zBot = vault.eaveZ - 0.04;
+    const zTop = vault.eaveZ + 0.14;
+    if (archAlongX) {
+      // Eave runs along Y (vertical line at x = lineCoord)
+      collector.addWorldBox(
+        'plaster_cap',
+        lineCoord - copingHalfT,
+        runStart,
+        zBot,
+        lineCoord + copingHalfT,
+        runEnd,
+        zTop,
+        { inkTop: true }
+      );
+    } else {
+      // Eave runs along X (horizontal line at y = lineCoord)
+      collector.addWorldBox(
+        'plaster_cap',
+        runStart,
+        lineCoord - copingHalfT,
+        zBot,
+        runEnd,
+        lineCoord + copingHalfT,
+        zTop,
+        { inkTop: true }
+      );
+    }
+  };
+
+  if (archAlongX) {
+    if (vault.bulkheadSides.N) emitGableBulkhead(minY);
+    if (vault.bulkheadSides.S) emitGableBulkhead(maxY);
+    if (vault.bulkheadSides.W) emitEaveLedger(minX);
+    if (vault.bulkheadSides.E) emitEaveLedger(maxX);
+  } else {
+    if (vault.bulkheadSides.W) emitGableBulkhead(minX);
+    if (vault.bulkheadSides.E) emitGableBulkhead(maxX);
+    if (vault.bulkheadSides.N) emitEaveLedger(minY);
+    if (vault.bulkheadSides.S) emitEaveLedger(maxY);
+  }
+}
+
 export function buildBarrelVaults3D(
   collector: MeshBatchCollector,
   vaults: readonly Z4BarrelVaultRib[],
@@ -821,6 +947,7 @@ export function buildBarrelVaults3D(
       }
     }
     buildBarrelVault3D(collector, vaults[i], tb, skipGables);
+    buildVaultBulkheads3D(collector, vaults[i], tb);
   }
   for (const cap of miterCaps) {
     buildMiteredGlassCornerCap3D(

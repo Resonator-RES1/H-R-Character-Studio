@@ -28,7 +28,14 @@ import {
   serializeBlueprintSlotJson,
 } from '../dioramaBlueprint/materialSlot';
 import { computeBlueprintCalloutLayout } from '../dioramaBlueprint/blueprintLayout';
-import type { CameraAngle } from '../../diorama-core/dioramaSpatial/types';
+import {
+  buildCafe3DMeshBatches,
+  compileCompositeScene,
+  dioramaArchitecture,
+  dioramaGrid,
+  dioramaProps,
+} from '../../diorama-core';
+import type { CameraAngle, PlacedLot } from '../../diorama-core/dioramaSpatial/types';
 import {
   DEFAULT_STYLE_PACK_ID,
   SWATCH_CATEGORIES,
@@ -524,4 +531,140 @@ test('unified Swatch Registry provides Packs 01-15, valid hex/PBR/2D ranges, sea
   const jazzRefs = getSwatchUsageReferences('timber.dark_walnut_burl', 'pack_10_midnight_jazz');
   assert.ok(jazzRefs.length >= 1, 'Expected Used By references for Pack 10 walnut burl');
 });
+
+test('Pass 1 — Canonical 0.45T wall thickness, 4-quadrant S-curve cutaway continuity, and zero floating wall props on 8x8 rooms', () => {
+  // 1. Canonical wall thickness single source of truth
+  assert.equal(dioramaArchitecture.CANONICAL_WALL_THICKNESS, 0.45);
+  assert.equal(dioramaArchitecture.CANONICAL_WALL_HALF_T, 0.225);
+  assert.equal(dioramaArchitecture.VISUAL_WALL_HALF_T, 0.225);
+  assert.equal(dioramaArchitecture.UNIFORM_WALL_PLATE_TOP_Z, 4.0);
+  assert.equal(dioramaArchitecture.UNIFORM_WALL_PLATE_BOT_Z, 3.55);
+  assert.equal(dioramaArchitecture.CONTINUOUS_BASEBOARD_H, 1.0);
+
+  // Verify WALL_CELL prop anchor solver binds directly to CANONICAL_WALL_HALF_T (0.225T)
+  const wallPose = dioramaProps.resolveWallAnchorWorldPose(
+    { edge: { x: 2, y: 0, axis: 'N', side: 'A' }, u: 0, v: 3 },
+    2,
+    2,
+    0.05
+  );
+  assert.ok(
+    Math.abs(wallPose.wy - (0.225 + 0.05)) < 1e-6,
+    `Expected wall anchor wy = 0.275, got ${wallPose.wy}`
+  );
+
+  // Verify Props Workbench WALL_CELL specimen binds visible wall face to 0.225T
+  const wallPropItem = buildUnifiedPropCatalog().find((p) => p.mountDomain === 'WALL_CELL')!;
+  const wallSpecimen = buildPropSpecimenInputs(wallPropItem, 'indoor', 0);
+  const firstFace = Array.from(wallSpecimen.visibleWallFaces.values())[0];
+  assert.ok(firstFace);
+  assert.equal(firstFace.planeCoord, 0.225);
+
+  // 2. Verify standalone 8x8 Brew Hall across all 4 camera quadrants (SE / SW / NW / NE)
+  // Note: 8x8 master module = 7x7 (49) walkable interior tiles + 0.5T perimeter walls on all sides (stride 8)
+  const angles: CameraAngle[] = ['SE', 'SW', 'NW', 'NE'];
+  for (const angle of angles) {
+    const s = compileRoomSpecimen('brew_hall', '8x8', angle, true);
+    assert.equal(s.metrics.floorTiles, 49, `8x8 Brew Hall master module should have 49 walkable interior tiles (${angle})`);
+    assert.equal(s.scene.z4.kneeBraces.length, 0, 'Ornate diagonal knee braces must be stripped');
+
+    // Foundation Plinth (#1) + Exterior Perimeter Apron (#2) mitered loops
+    // (6 segments on entry-eligible Brew Hall because South entrance doorway splits the South run)
+    assert.equal(s.scene.z0.perimeterLoops.length, 1);
+    const loop = s.scene.z0.perimeterLoops[0];
+    assert.ok(loop.segments.length >= 4, `${angle} perimeter loop should have >= 4 segments`);
+    for (const seg of loop.segments) {
+      const apronOffset = Math.hypot(seg.apronA.x - seg.botA.x, seg.apronA.y - seg.botA.y);
+      assert.ok(
+        apronOffset >= 0.55 - 1e-4,
+        `Exterior perimeter apron must project >= 0.55T outward (got ${apronOffset})`
+      );
+    }
+
+    // Front walls MUST be 'cutaway_half' (1.20T with 4.00T->1.20T S-curve ramps), NEVER deleted 'open_slab'
+    const solidWalls = s.scene.z2.walls.filter((w) => w.dividerStyle === 'solid');
+    const cutawayWalls = s.scene.z2.walls.filter((w) => w.dividerStyle === 'cutaway_half');
+    const openSlabWalls = s.scene.z2.walls.filter((w) => w.dividerStyle === 'open_slab');
+    const isSouthFront = angle === 'SE' || angle === 'SW';
+    assert.equal(solidWalls.length, isSouthFront ? 2 : 3, `${angle} solid rear wall count mismatch`);
+    assert.equal(cutawayWalls.length, isSouthFront ? 3 : 2, `${angle} cutaway front wall count mismatch`);
+    assert.equal(openSlabWalls.length, 0, `${angle} must not delete solid front walls as open_slab`);
+
+    let totalSCurveRamps = 0;
+    for (const cw of cutawayWalls) {
+      assert.equal(cw.thickness, 0.45);
+      assert.equal(cw.baseHeight, 1.2);
+      if (cw.rampAtA === 'rise_to_full') totalSCurveRamps++;
+      if (cw.rampAtB === 'rise_to_full') totalSCurveRamps++;
+    }
+    assert.equal(
+      totalSCurveRamps,
+      2,
+      `${angle} standalone 8x8 Brew Hall must emit exactly 2 S-curve ramps bridging rear 4.00T piers to front 1.20T cutaway walls`
+    );
+
+    if (!isSouthFront) {
+      assert.equal(
+        s.scene.z3.archways.length,
+        1,
+        `${angle} rear South entrance must emit a full Portal Doorway Arch (#11)`
+      );
+    }
+
+    // Corner piers (#9): 3 full 4.00T piers + 1 cropped 1.20T cutaway front corner pier
+    const fullPiers = s.scene.z4.cornerPosts.filter((p) => !p.isCroppedCutaway && p.height === 4.0);
+    const croppedPiers = s.scene.z4.cornerPosts.filter((p) => p.isCroppedCutaway && p.height === 1.2);
+    assert.equal(fullPiers.length, 3, `${angle} should have 3 full 4.00T corner piers`);
+    assert.equal(croppedPiers.length, 1, `${angle} should have 1 cropped 1.20T cutaway corner pier`);
+
+    // Wall-mounted props MUST stay hidden on cutaway front walls (zero floating props)
+    let visibleFaceCount = 0;
+    let hiddenFaceCount = 0;
+    for (const face of s.visibleWallFaces.values()) {
+      if (face.visible) visibleFaceCount++;
+      else hiddenFaceCount++;
+    }
+    assert.ok(visibleFaceCount > 0, `${angle} should expose visible rear wall faces`);
+    assert.ok(hiddenFaceCount > 0, `${angle} must hide cutaway front wall faces`);
+
+    // Enclosed plaster_cap batch must be emitted for cutaway cross-section caps (#8)
+    const capBatch = s.meshes.batches.find((b) => b.slotId === 'plaster_cap');
+    assert.ok(capBatch && capBatch.triangleCount > 0, `${angle} must emit plaster_cap cutaway caps`);
+  }
+});
+
+test('Pass 1 — Multi-room structural skeleton emits T-junction piers (#10), double-faced partitions (#12), floor inlays (#6), thresholds (#5), and vault bulkheads (#15)', () => {
+  // Flush adjacency stride for 7x7 interior + 1-tile shared seam = 8
+  const lots: PlacedLot[] = [
+    { id: 'brew', archetypeId: 'brew_hall', x: 0, y: 0, rotation: 0 },
+    { id: 'pantry', archetypeId: 'pantry_boh', x: 8, y: 0, rotation: 0 },
+    { id: 'lounge', archetypeId: 'hearth_lounge', x: 0, y: 8, rotation: 0 },
+    { id: 'glass', archetypeId: 'glasshouse', x: 8, y: 8, rotation: 0 },
+  ];
+  const geometry = dioramaGrid.solveWorldGeometry(lots);
+  const scene = compileCompositeScene(geometry, 'SE');
+  const meshes = buildCafe3DMeshBatches(scene);
+
+  // T-/X-Junction Piers (#10)
+  const txJunctions = scene.z2.capGraph.junctions.filter(
+    (j) => j.vertexKind === 'T' || j.vertexKind === 'X'
+  );
+  assert.ok(txJunctions.length >= 2, 'Multi-room layout must emit T-/X-junction piers');
+
+  // Doorway Threshold Strips (#5) & Open-Zone Floor Inlay Borders (#6)
+  assert.ok(scene.z1.thresholdSaddles.length > 0, 'Multi-room layout must emit doorway threshold strips');
+  assert.ok(
+    scene.z1.floorInlays.length > 0,
+    'Brew Hall <-> Hearth Lounge open seam must emit open-zone floor inlay borders'
+  );
+
+  // Vault Bulkheads (#15) where Glasshouse abuts Pantry & Lounge
+  assert.ok(scene.z4.barrelVaults.length > 0, 'Glasshouse wing must compile barrel vault');
+  const hasBulkheadSide = scene.z4.barrelVaults.some(
+    (v) => v.bulkheadSides.N || v.bulkheadSides.S || v.bulkheadSides.E || v.bulkheadSides.W
+  );
+  assert.ok(hasBulkheadSide, 'Adjacent Glasshouse must detect masonry Roof-to-Wall Vault Bulkhead sides');
+  assert.ok(meshes.totalTriangles > 1000, 'Compiled multi-room composite must emit rich 3D geometry');
+});
+
 
