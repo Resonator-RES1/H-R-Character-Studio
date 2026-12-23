@@ -1,19 +1,25 @@
 /**
- * Hearth & Roast — Glasshouse & Conservatory Sub-Builder (`src/world/architecture/glasshouseBuilder.ts`)
+ * Hearth & Roast — Glasshouse & Conservatory Sub-Builder
  *
  * Emits:
- * - Full-height dark-sage (`#3C5042`) vertical curtain walls anchored to `0.35T` stone curbs
- * - Curved barrel vault glazing shells, structural ribs, ridge purlins, and exterior gable lunettes
- * - Smooth 45° hipped mitered corner skylight caps (`addWorldTri` + `addOrientedBeam3D`) at L/T junctions
- * - Glasshouse boundary vertex & seam index helpers
+ * - Component #18: Vaulted Canopy & Wall Glass Bays anchored inside unified 0.62T masonry
+ *   corner piers and 0.54T × 0.45T continuous eave headers (zero Victorian finials, excess
+ *   purlins, decorative sub-tracery, or gable lunette bars)
+ * - Component #19: Camera-quadrant-aware Dynamic Glasshouse Cutaway Collar (0.22T × 0.16T)
+ *   clipping front glass walls and obstructing front barrel-vault sections cleanly across
+ *   SE / SW / NW / NE while preserving rear vault bays
+ * - Component #15: Cutaway-synchronized Roof-to-Wall Vault Bulkheads
  */
 
 import { COMPOSITE_METRICS, CompiledCompositeScene, Z4BarrelVaultRib } from './compositeCompiler';
 import type { MaterialSlotId } from '../dioramaMaterials/slots';
-import type { CardinalDir } from '../dioramaSpatial/types';
+import { isFrontCutawayDir } from '../dioramaSpatial/dioramaCamera/isoProjection';
+import type { CameraAngle, CardinalDir } from '../dioramaSpatial/types';
 import {
   GLASS_CURB_H,
   MeshBatchCollector,
+  UNIFORM_WALL_PLATE_BOT_Z,
+  UNIFORM_WALL_PLATE_TOP_Z,
   VISUAL_WALL_HALF_T,
   junctionVertexKey,
 } from './meshCollector';
@@ -29,7 +35,101 @@ export interface GlasshouseBoundaryIndex {
   ) => boolean;
 }
 
-/** Tracks glasshouse perimeter vertices and seams so abutting oak frames yield cleanly to dark-sage mullions */
+export interface VaultCutawayClip {
+  cutawayActive: boolean;
+  archAlongX: boolean;
+  thetaStart: number;
+  thetaEnd: number;
+  isHalfClipped: boolean;
+  effRunStart: number;
+  effRunEnd: number;
+  clippedRunStart: boolean;
+  clippedRunEnd: boolean;
+}
+
+/**
+ * Deterministic 4-quadrant (`SE / SW / NW / NE`) cutaway clip solver shared by
+ * `#18` Barrel Vaults, `#19` Dynamic Glasshouse Cutaway Collars, and `#15` Vault Bulkheads.
+ */
+export function resolveVaultCutawayClip(
+  vault: Z4BarrelVaultRib,
+  angle: CameraAngle,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number
+): VaultCutawayClip {
+  const cutawayActive = vault.cutawayEnabled !== false;
+  const archAlongX = vault.archAxis === 'X';
+  const runStart = archAlongX ? minY : minX;
+  const runEnd = archAlongX ? maxY : maxX;
+  const runLen = Math.max(0.1, runEnd - runStart);
+
+  if (!cutawayActive) {
+    return {
+      cutawayActive: false,
+      archAlongX,
+      thetaStart: 0,
+      thetaEnd: Math.PI,
+      isHalfClipped: false,
+      effRunStart: runStart,
+      effRunEnd: runEnd,
+      clippedRunStart: false,
+      clippedRunEnd: false,
+    };
+  }
+
+  // Across archAxis: retain rear half-vault away from camera, clip obstructing front half at ridge (π/2)
+  const frontArchStart = archAlongX
+    ? isFrontCutawayDir('W', angle)
+    : isFrontCutawayDir('N', angle);
+  const frontArchEnd = archAlongX
+    ? isFrontCutawayDir('E', angle)
+    : isFrontCutawayDir('S', angle);
+
+  let thetaStart = 0;
+  let thetaEnd = Math.PI;
+  if (frontArchEnd && !frontArchStart) {
+    thetaStart = 0;
+    thetaEnd = Math.PI * 0.5;
+  } else if (frontArchStart && !frontArchEnd) {
+    thetaStart = Math.PI * 0.5;
+    thetaEnd = Math.PI;
+  }
+  const isHalfClipped = thetaStart > 0.01 || thetaEnd < Math.PI - 0.01;
+
+  // Along run axis: clip open exterior front gable overhang cleanly behind a curved Cutaway Collar
+  const startSideDir: CardinalDir = archAlongX ? 'N' : 'W';
+  const endSideDir: CardinalDir = archAlongX ? 'S' : 'E';
+  const canClipStart =
+    isFrontCutawayDir(startSideDir, angle) &&
+    !vault.bulkheadSides[startSideDir] &&
+    !vault.mergedSides[startSideDir] &&
+    !vault.glassPortalSides[startSideDir];
+  const canClipEnd =
+    isFrontCutawayDir(endSideDir, angle) &&
+    !vault.bulkheadSides[endSideDir] &&
+    !vault.mergedSides[endSideDir] &&
+    !vault.glassPortalSides[endSideDir];
+
+  const runCutInset = runLen >= 2.2 ? Math.min(1.5, runLen * 0.24) : 0;
+  const effRunStart = canClipStart ? runStart + runCutInset : runStart;
+  const effRunEnd = canClipEnd ? runEnd - runCutInset : runEnd;
+
+  return {
+    cutawayActive: true,
+    archAlongX,
+    thetaStart,
+    thetaEnd,
+    isHalfClipped,
+    effRunStart,
+    effRunEnd,
+    clippedRunStart: canClipStart && runCutInset > 0.05,
+    clippedRunEnd: canClipEnd && runCutInset > 0.05,
+  };
+}
+
+/** Tracks glasshouse perimeter vertices and seams */
 export function buildGlasshouseBoundaryIndex(
   barrelVaults: readonly Z4BarrelVaultRib[]
 ): GlasshouseBoundaryIndex {
@@ -78,6 +178,15 @@ export function buildGlasshouseBoundaryIndex(
   return { vertexKeys, isEdgeOnGlassSeam };
 }
 
+/**
+ * Component #18 (Wall Glass Bays) & #19 (Front Glasshouse Cutaway Collar):
+ * - Rear / full walls: 0.45T cut-stone base curb (0.00T–0.35T), thickened 0.09T sage vertical
+ *   mullions + single horizontal transom (zero decorative sub-tracery), translucent glazing,
+ *   crowned by the unified 0.54T × 0.45T continuous eave header (3.55T–4.00T) anchored cleanly
+ *   between 0.62T masonry corner piers.
+ * - Camera-facing cutaway front walls: dropped cleanly to 1.20T glazed knee-wall capped by the
+ *   0.22T wide × 0.16T thick Dynamic Glasshouse Cutaway Collar (#19).
+ */
 export function buildGlasshouseCurtainWall3D(
   collector: MeshBatchCollector,
   orientation: 'H' | 'V',
@@ -87,18 +196,37 @@ export function buildGlasshouseCurtainWall3D(
   eaveZ: number,
   glassSlot: MaterialSlotId,
   frameSlot: MaterialSlotId,
-  doorGap?: { s0: number; s1: number } | null
+  doorGap?: { s0: number; s1: number } | null,
+  isCutawayFront = false,
+  pierKeys?: ReadonlySet<string>
 ): void {
-  const minS = Math.min(s0, s1);
-  const maxS = Math.max(s0, s1);
-  const totalSpan = maxS - minS;
-  if (totalSpan < 0.4) return;
-
+  const rawMin = Math.min(s0, s1);
+  const rawMax = Math.max(s0, s1);
   const isH = orientation === 'H';
-  const curbHalf = 0.145;
-  const sillTopZ = GLASS_CURB_H + 0.065;
-  const mulHalf = 0.042;
-  const transomZ = Math.min(eaveZ - 0.72, 2.75);
+  const pierHalf = COMPOSITE_METRICS.pierHalfSize; // 0.310T
+
+  const hasPierStart = Boolean(
+    pierKeys &&
+      pierKeys.has(isH ? junctionVertexKey(rawMin, lineCoord) : junctionVertexKey(lineCoord, rawMin))
+  );
+  const hasPierEnd = Boolean(
+    pierKeys &&
+      pierKeys.has(isH ? junctionVertexKey(rawMax, lineCoord) : junctionVertexKey(lineCoord, rawMax))
+  );
+  const minS = rawMin + (hasPierStart ? pierHalf : 0);
+  const maxS = rawMax - (hasPierEnd ? pierHalf : 0);
+  if (maxS - minS < 0.25) return;
+
+  const curbHalf = VISUAL_WALL_HALF_T; // Canonical 0.45T wall gauge (±0.225T)
+  const sillTopZ = GLASS_CURB_H + 0.09; // 0.44T
+  const mulHalf = COMPOSITE_METRICS.windowMullionWidth * 0.5; // 0.045T (0.09T wide)
+  const eaveHalf = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (0.54T wide)
+  const collarHalf = COMPOSITE_METRICS.glasshouseCollarWidth * 0.5; // 0.110T (0.22T wide)
+  const collarH = COMPOSITE_METRICS.glasshouseCollarThickness; // 0.16T thick
+  const cutTopZ = COMPOSITE_METRICS.wallHeightCutaway; // 1.20T
+  const headerBotZ = Math.min(UNIFORM_WALL_PLATE_BOT_Z, eaveZ - COMPOSITE_METRICS.eaveHeaderHeight);
+  const headerTopZ = Math.min(UNIFORM_WALL_PLATE_TOP_Z, eaveZ);
+  const transomZ = 2.55;
 
   const addRunBox = (
     slot: MaterialSlotId,
@@ -109,7 +237,7 @@ export function buildGlasshouseCurtainWall3D(
     zB: number,
     inkTop = false
   ) => {
-    if (b - a < 0.02) return;
+    if (b - a < 0.02 || zB - zA < 0.01) return;
     if (isH) {
       collector.addWorldBox(slot, a, lineCoord - pHalf, zA, b, lineCoord + pHalf, zB, {
         skipBottom: zA <= 0.01,
@@ -131,67 +259,102 @@ export function buildGlasshouseCurtainWall3D(
         ]
       : [[minS, maxS]];
 
+  const nOut: [number, number, number] = isH ? [0, 0, 1] : [1, 0, 0];
+
   for (const [a, b] of spans) {
     const span = b - a;
-    if (span < 0.2) continue;
+    if (span < 0.18) continue;
 
+    // Grounded canonical 0.45T stone base curb (0.00T–0.35T) + 0.09T sage sill bar
     addRunBox('cut_stone', a, b, curbHalf, 0, GLASS_CURB_H, true);
-    addRunBox(frameSlot, a, b, mulHalf * 1.4, GLASS_CURB_H, sillTopZ, false);
-    addRunBox(frameSlot, a, b, mulHalf * 1.35, eaveZ - 0.08, eaveZ + 0.04, true);
-    addRunBox(frameSlot, a, b, mulHalf * 0.95, transomZ - 0.032, transomZ + 0.032, false);
+    addRunBox(frameSlot, a, b, mulHalf * 1.45, GLASS_CURB_H, sillTopZ, false);
 
-    const bayCount = Math.max(1, Math.round(span / 1.45));
+    const bayCount = Math.max(1, Math.round(span / 2.2));
     const bayW = span / bayCount;
+
+    if (isCutawayFront) {
+      // Component #19 — Dynamic Glasshouse Cutaway Collar capping front cutaway wall at 1.20T
+      const collarBotZ = cutTopZ - collarH; // 1.04T
+      addRunBox(frameSlot, a, b, collarHalf, collarBotZ, cutTopZ, true);
+      if (isH) {
+        collector.addInkSegment(a, lineCoord - collarHalf, collarBotZ, b, lineCoord - collarHalf, collarBotZ);
+        collector.addInkSegment(a, lineCoord + collarHalf, collarBotZ, b, lineCoord + collarHalf, collarBotZ);
+      } else {
+        collector.addInkSegment(lineCoord - collarHalf, a, collarBotZ, lineCoord - collarHalf, b, collarBotZ);
+        collector.addInkSegment(lineCoord + collarHalf, a, collarBotZ, lineCoord + collarHalf, b, collarBotZ);
+      }
+      collector.fixtureMetrics.cutawayCollars += 1;
+
+      for (let k = 0; k <= bayCount; k++) {
+        const ms = a + k * bayW;
+        const mHalf = k === 0 || k === bayCount ? mulHalf * 1.25 : mulHalf;
+        addRunBox(frameSlot, Math.max(a, ms - mHalf), Math.min(b, ms + mHalf), mHalf, sillTopZ, collarBotZ, false);
+      }
+
+      if (isH) {
+        collector.addWorldQuad(
+          glassSlot,
+          [a + 0.02, lineCoord, sillTopZ],
+          [b - 0.02, lineCoord, sillTopZ],
+          [b - 0.02, lineCoord, collarBotZ],
+          [a + 0.02, lineCoord, collarBotZ],
+          nOut
+        );
+      } else {
+        collector.addWorldQuad(
+          glassSlot,
+          [lineCoord, a + 0.02, sillTopZ],
+          [lineCoord, b - 0.02, sillTopZ],
+          [lineCoord, b - 0.02, collarBotZ],
+          [lineCoord, a + 0.02, collarBotZ],
+          nOut
+        );
+      }
+      continue;
+    }
+
+    // Rear / full-height wall glass bay anchored cleanly under the 0.54T × 0.45T continuous eave header
+    addRunBox('umber_timber', a, b, eaveHalf, headerBotZ, headerTopZ, true);
+    if (isH) {
+      collector.addInkSegment(a, lineCoord - eaveHalf, headerBotZ, b, lineCoord - eaveHalf, headerBotZ);
+      collector.addInkSegment(a, lineCoord + eaveHalf, headerBotZ, b, lineCoord + eaveHalf, headerBotZ);
+    } else {
+      collector.addInkSegment(lineCoord - eaveHalf, a, headerBotZ, lineCoord - eaveHalf, b, headerBotZ);
+      collector.addInkSegment(lineCoord + eaveHalf, a, headerBotZ, lineCoord + eaveHalf, b, headerBotZ);
+    }
+
+    // Single crisp horizontal transom bar (0.09T) — zero decorative arched sub-tracery
+    addRunBox(frameSlot, a, b, mulHalf, transomZ - mulHalf, transomZ + mulHalf, false);
+
+    // Primary 0.09T vertical mullions
     for (let k = 0; k <= bayCount; k++) {
       const ms = a + k * bayW;
-      const mHalf = k === 0 || k === bayCount ? mulHalf * 1.45 : mulHalf;
-      addRunBox(frameSlot, ms - mHalf, ms + mHalf, mHalf, GLASS_CURB_H, eaveZ, false);
+      const mHalf = k === 0 || k === bayCount ? mulHalf * 1.25 : mulHalf;
+      addRunBox(
+        frameSlot,
+        Math.max(a, ms - mHalf),
+        Math.min(b, ms + mHalf),
+        mHalf,
+        sillTopZ,
+        headerBotZ,
+        false
+      );
       if (isH) {
-        collector.addInkSegment(ms, lineCoord + mHalf + 0.01, GLASS_CURB_H, ms, lineCoord + mHalf + 0.01, eaveZ);
-        collector.addInkSegment(ms, lineCoord - mHalf - 0.01, GLASS_CURB_H, ms, lineCoord - mHalf - 0.01, eaveZ);
+        collector.addInkSegment(ms, lineCoord + mHalf + 0.01, sillTopZ, ms, lineCoord + mHalf + 0.01, headerBotZ);
+        collector.addInkSegment(ms, lineCoord - mHalf - 0.01, sillTopZ, ms, lineCoord - mHalf - 0.01, headerBotZ);
       } else {
-        collector.addInkSegment(lineCoord + mHalf + 0.01, ms, GLASS_CURB_H, lineCoord + mHalf + 0.01, ms, eaveZ);
-        collector.addInkSegment(lineCoord - mHalf - 0.01, ms, GLASS_CURB_H, lineCoord - mHalf - 0.01, ms, eaveZ);
+        collector.addInkSegment(lineCoord + mHalf + 0.01, ms, sillTopZ, lineCoord + mHalf + 0.01, ms, headerBotZ);
+        collector.addInkSegment(lineCoord - mHalf - 0.01, ms, sillTopZ, lineCoord - mHalf - 0.01, ms, headerBotZ);
       }
     }
 
-    const archH = Math.min(0.46, bayW * 0.34);
-    const archBaseZ = eaveZ - 0.08 - archH;
-    for (let k = 0; k < bayCount; k++) {
-      const b0 = a + k * bayW + mulHalf;
-      const b1 = a + (k + 1) * bayW - mulHalf;
-      const bMid = (b0 + b1) * 0.5;
-      const steps = 4;
-      for (let s = 0; s < steps; s++) {
-        const t0 = s / steps;
-        const t1 = (s + 1) / steps;
-        const sA = b0 + (b1 - b0) * t0;
-        const sB = b0 + (b1 - b0) * t1;
-        const zA = archBaseZ + Math.sin(Math.PI * t0) * archH;
-        const zB = archBaseZ + Math.sin(Math.PI * t1) * archH;
-        if (isH) {
-          collector.addInkSegment(sA, lineCoord + 0.03, zA, sB, lineCoord + 0.03, zB);
-          collector.addInkSegment(sA, lineCoord - 0.03, zA, sB, lineCoord - 0.03, zB);
-        } else {
-          collector.addInkSegment(lineCoord + 0.03, sA, zA, lineCoord + 0.03, sB, zB);
-          collector.addInkSegment(lineCoord - 0.03, sA, zA, lineCoord - 0.03, sB, zB);
-        }
-      }
-      if (isH) {
-        collector.addInkSegment(bMid, lineCoord + 0.025, transomZ, bMid, lineCoord + 0.025, eaveZ - 0.08);
-      } else {
-        collector.addInkSegment(lineCoord + 0.025, bMid, transomZ, lineCoord + 0.025, bMid, eaveZ - 0.08);
-      }
-    }
-
-    const nOut: [number, number, number] = isH ? [0, 0, 1] : [1, 0, 0];
     if (isH) {
       collector.addWorldQuad(
         glassSlot,
         [a + 0.02, lineCoord, sillTopZ],
         [b - 0.02, lineCoord, sillTopZ],
-        [b - 0.02, lineCoord, eaveZ - 0.06],
-        [a + 0.02, lineCoord, eaveZ - 0.06],
+        [b - 0.02, lineCoord, headerBotZ],
+        [a + 0.02, lineCoord, headerBotZ],
         nOut
       );
     } else {
@@ -199,35 +362,39 @@ export function buildGlasshouseCurtainWall3D(
         glassSlot,
         [lineCoord, a + 0.02, sillTopZ],
         [lineCoord, b - 0.02, sillTopZ],
-        [lineCoord, b - 0.02, eaveZ - 0.06],
-        [lineCoord, a + 0.02, eaveZ - 0.06],
+        [lineCoord, b - 0.02, headerBotZ],
+        [lineCoord, a + 0.02, headerBotZ],
         nOut
       );
     }
   }
 
-  if (doorGap && doorGap.s1 > minS + 0.2 && doorGap.s0 < maxS - 0.2) {
+  // Rear doorway framing (cutaway front doorway stays completely open for foreground sightlines)
+  if (!isCutawayFront && doorGap && doorGap.s1 > minS + 0.2 && doorGap.s0 < maxS - 0.2) {
     const dA = Math.max(minS, doorGap.s0);
     const dB = Math.min(maxS, doorGap.s1);
-    addRunBox(frameSlot, dA, dB, mulHalf * 1.35, eaveZ - 0.08, eaveZ + 0.04, true);
-    addRunBox(frameSlot, dA, dB, mulHalf * 1.15, transomZ - 0.04, transomZ + 0.04, false);
-    const nOut: [number, number, number] = isH ? [0, 0, 1] : [1, 0, 0];
+    const jambW = COMPOSITE_METRICS.portalJambWidth; // 0.22T
+    const jambHalfD = COMPOSITE_METRICS.portalFrameHalfDepth; // 0.260T (0.52T deep)
+    addRunBox('umber_timber', dA, dB, eaveHalf, headerBotZ, headerTopZ, true);
+    addRunBox('cut_stone', dA - jambW * 0.5, dA + jambW * 0.5, jambHalfD, 0, headerBotZ, false);
+    addRunBox('cut_stone', dB - jambW * 0.5, dB + jambW * 0.5, jambHalfD, 0, headerBotZ, false);
+    addRunBox(frameSlot, dA, dB, mulHalf * 1.15, transomZ - mulHalf, transomZ + mulHalf, false);
     if (isH) {
       collector.addWorldQuad(
         glassSlot,
-        [dA, lineCoord, transomZ + 0.04],
-        [dB, lineCoord, transomZ + 0.04],
-        [dB, lineCoord, eaveZ - 0.08],
-        [dA, lineCoord, eaveZ - 0.08],
+        [dA, lineCoord, transomZ + mulHalf],
+        [dB, lineCoord, transomZ + mulHalf],
+        [dB, lineCoord, headerBotZ],
+        [dA, lineCoord, headerBotZ],
         nOut
       );
     } else {
       collector.addWorldQuad(
         glassSlot,
-        [lineCoord, dA, transomZ + 0.04],
-        [lineCoord, dB, transomZ + 0.04],
-        [lineCoord, dB, eaveZ - 0.08],
-        [lineCoord, dA, eaveZ - 0.08],
+        [lineCoord, dA, transomZ + mulHalf],
+        [lineCoord, dB, transomZ + mulHalf],
+        [lineCoord, dB, headerBotZ],
+        [lineCoord, dA, headerBotZ],
         nOut
       );
     }
@@ -235,8 +402,9 @@ export function buildGlasshouseCurtainWall3D(
 }
 
 /**
- * Emits a smooth 45° hipped/mitered skylight corner cap over `[minX..maxX] x [minY..maxY]`
- * where perpendicular glasshouse barrel vaults meet at an L-corner or T-junction.
+ * Emits a simplified 45° hipped/mitered skylight corner cap over `[minX..maxX] x [minY..maxY]`
+ * where perpendicular glasshouse barrel vaults meet at an L-corner or T-junction
+ * (Victorian apex finial and excess sub-bars stripped; camera-front hip faces clipped in cutaway).
  */
 export function buildMiteredGlassCornerCap3D(
   collector: MeshBatchCollector,
@@ -247,7 +415,9 @@ export function buildMiteredGlassCornerCap3D(
   eaveZ: number,
   apexZ: number,
   glassSlot: MaterialSlotId,
-  frameSlot: MaterialSlotId
+  frameSlot: MaterialSlotId,
+  angle: CameraAngle,
+  cutawayActive: boolean
 ): void {
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
@@ -258,16 +428,17 @@ export function buildMiteredGlassCornerCap3D(
     [maxX, maxY],
     [minX, maxY],
   ];
+  const sideDirs: readonly CardinalDir[] = ['N', 'E', 'S', 'W'];
 
   for (let i = 0; i < 4; i++) {
+    const sideDir = sideDirs[i];
+    if (cutawayActive && isFrontCutawayDir(sideDir, angle)) continue;
+
     const a = corners[i];
     const b = corners[(i + 1) % 4];
-    const ex = b[0] - a[0];
-    const ey = b[1] - a[1];
     const edgeMidX = (a[0] + b[0]) * 0.5 - cx;
     const edgeMidY = (a[1] + b[1]) * 0.5 - cy;
     const nLen = Math.hypot(edgeMidX, edgeMidY) || 1;
-    const rise = Math.max(0.2, apexZ - eaveZ);
     const outNormal3D: [number, number, number] = [
       (edgeMidX / nLen) * 0.55,
       0.83,
@@ -281,45 +452,46 @@ export function buildMiteredGlassCornerCap3D(
       apex,
       [outNormal3D[0] / dLen, outNormal3D[1] / dLen, outNormal3D[2] / dLen]
     );
-
     collector.addOrientedBeam3D(
       frameSlot,
-      [a[0], a[1], eaveZ + 0.01],
-      [b[0], b[1], eaveZ + 0.01],
-      0.042,
-      0.04
+      [a[0], a[1], eaveZ + 0.02],
+      [b[0], b[1], eaveZ + 0.02],
+      0.08,
+      0.08
     );
-
-    const midZ = eaveZ + rise * 0.5;
-    const ma: [number, number, number] = [a[0] + (cx - a[0]) * 0.5, a[1] + (cy - a[1]) * 0.5, midZ];
-    const mb: [number, number, number] = [b[0] + (cx - b[0]) * 0.5, b[1] + (cy - b[1]) * 0.5, midZ];
-    collector.addOrientedBeam3D(frameSlot, ma, mb, 0.028, 0.026);
-    collector.addInkSegment(ma[0], ma[1], midZ + 0.028, mb[0], mb[1], midZ + 0.028);
-
-    const baseMid: [number, number, number] = [a[0] + ex * 0.5, a[1] + ey * 0.5, eaveZ + 0.01];
-    collector.addOrientedBeam3D(frameSlot, baseMid, apex, 0.024, 0.024);
   }
 
-  for (const [kx, ky] of corners) {
-    collector.addOrientedBeam3D(frameSlot, [kx, ky, eaveZ + 0.01], apex, 0.044, 0.048);
-    collector.addInkSegment(kx, ky, eaveZ + 0.06, cx, cy, apexZ + 0.056);
+  for (let i = 0; i < 4; i++) {
+    const [kx, ky] = corners[i];
+    const adjA = sideDirs[i];
+    const adjB = sideDirs[(i + 3) % 4];
+    if (cutawayActive && isFrontCutawayDir(adjA, angle) && isFrontCutawayDir(adjB, angle)) {
+      continue;
+    }
+    const isCollarHip =
+      cutawayActive && (isFrontCutawayDir(adjA, angle) || isFrontCutawayDir(adjB, angle));
+    const ribW = isCollarHip
+      ? COMPOSITE_METRICS.glasshouseCollarWidth * 0.5
+      : COMPOSITE_METRICS.vaultRibWidth * 0.5;
+    const ribH = isCollarHip
+      ? COMPOSITE_METRICS.glasshouseCollarThickness * 0.5
+      : COMPOSITE_METRICS.vaultRibDepth * 0.5;
+    collector.addOrientedBeam3D(frameSlot, [kx, ky, eaveZ + 0.02], apex, ribW, ribH);
+    collector.addInkSegment(kx, ky, eaveZ + ribH + 0.02, cx, cy, apexZ + ribH + 0.02);
   }
-
-  collector.addWorldBox(
-    frameSlot,
-    cx - 0.065,
-    cy - 0.065,
-    apexZ - 0.02,
-    cx + 0.065,
-    cy + 0.065,
-    apexZ + 0.085,
-    { inkTop: true }
-  );
 }
 
+/**
+ * Component #18 (Vaulted Canopy) & #19 (Dynamic Glasshouse Cutaway Collar):
+ * - 14 uniform angular curve segments (`θ ∈ [0, π]` full; `[0, π/2]` or `[π/2, π]` when cutaway)
+ * - Thickened `0.16T` wide × `0.18T` deep structural vault ribs
+ * - Zero Victorian ridge finials, zero excess intermediate purlins, zero gable lunette bars
+ * - Sealed along clipped ridge & open front arch edges with `0.22T` × `0.16T` Cutaway Collars
+ */
 export function buildBarrelVault3D(
   collector: MeshBatchCollector,
   vault: Z4BarrelVaultRib,
+  angle: CameraAngle,
   trimBox?: { minX: number; maxX: number; minY: number; maxY: number },
   skipGables?: Partial<Record<CardinalDir, boolean>>
 ): void {
@@ -331,41 +503,62 @@ export function buildBarrelVault3D(
   const spanY = maxY - minY;
   if (spanX < 0.5 || spanY < 0.5) return;
 
-  const archAlongX = vault.archAxis === 'X';
-  const runStart = archAlongX ? minY : minX;
-  const runEnd = archAlongX ? maxY : maxX;
+  const clip = resolveVaultCutawayClip(vault, angle, minX, maxX, minY, maxY);
+  const {
+    cutawayActive,
+    archAlongX,
+    thetaStart,
+    thetaEnd,
+    isHalfClipped,
+    effRunStart,
+    effRunEnd,
+    clippedRunStart,
+    clippedRunEnd,
+  } = clip;
+
   const archStart = archAlongX ? minX : minY;
   const archEnd = archAlongX ? maxX : maxY;
-  const runLen = runEnd - runStart;
+  const runLen = effRunEnd - effRunStart;
   const archSpan = archEnd - archStart;
-  const rise = Math.max(0.25, vault.apexZ - vault.eaveZ);
+  if (runLen < 0.35 || archSpan < 0.4) return;
 
-  const curveSteps = 8;
+  const rise = Math.max(0.25, vault.apexZ - vault.eaveZ);
+  const curveSteps = 14;
+  const thetaSpan = thetaEnd - thetaStart;
+
   const pt = (archCoord: number, runCoord: number, z: number): [number, number, number] =>
     archAlongX ? [archCoord, runCoord, z] : [runCoord, archCoord, z];
 
+  const sampleArch = (k: number): { a: number; z: number } => {
+    const theta = thetaStart + (thetaSpan * k) / curveSteps;
+    const u = theta / Math.PI;
+    return {
+      a: archStart + archSpan * u,
+      z: vault.eaveZ + Math.sin(theta) * rise,
+    };
+  };
+
+  collector.fixtureMetrics.vaultBays += 1;
+
+  // 1. Curved barrel-vault glazing shell (14 angular segments across [thetaStart, thetaEnd])
   const glassUvScale = 0.48;
   let arcAcc = 0;
   for (let i = 0; i < curveSteps; i++) {
-    const t0 = i / curveSteps;
-    const t1 = (i + 1) / curveSteps;
-    const a0 = archStart + archSpan * t0;
-    const a1 = archStart + archSpan * t1;
-    const z0 = vault.eaveZ + Math.sin(Math.PI * t0) * rise;
-    const z1 = vault.eaveZ + Math.sin(Math.PI * t1) * rise;
-    const segArc = Math.hypot(a1 - a0, z1 - z0);
+    const p0 = sampleArch(i);
+    const p1 = sampleArch(i + 1);
+    const segArc = Math.hypot(p1.a - p0.a, p1.z - p0.z);
     const v0 = arcAcc * glassUvScale;
     const v1 = (arcAcc + segArc) * glassUvScale;
     arcAcc += segArc;
-    const u0 = runStart * glassUvScale;
-    const u1 = runEnd * glassUvScale;
+    const u0 = effRunStart * glassUvScale;
+    const u1 = effRunEnd * glassUvScale;
 
     collector.addWorldQuad(
       vault.glassSlot,
-      pt(a0, runStart, z0),
-      pt(a0, runEnd, z0),
-      pt(a1, runEnd, z1),
-      pt(a1, runStart, z1),
+      pt(p0.a, effRunStart, p0.z),
+      pt(p0.a, effRunEnd, p0.z),
+      pt(p1.a, effRunEnd, p1.z),
+      pt(p1.a, effRunStart, p1.z),
       [0, 1, 0],
       [
         [u0, v0],
@@ -376,13 +569,15 @@ export function buildBarrelVault3D(
     );
   }
 
-  const closeGableEnd = (runCoord: number, isStartSide: boolean) => {
+  // 2. Clean exterior rear gable glass (never on front-cutaway sides; zero decorative lunette bars)
+  const closeRearGableEnd = (runCoord: number, isStartSide: boolean) => {
     const sideDir: CardinalDir = archAlongX ? (isStartSide ? 'N' : 'S') : isStartSide ? 'W' : 'E';
     if (
       vault.bulkheadSides[sideDir] ||
       vault.mergedSides[sideDir] ||
       vault.glassPortalSides[sideDir] ||
-      skipGables?.[sideDir]
+      skipGables?.[sideDir] ||
+      (cutawayActive && isFrontCutawayDir(sideDir, angle))
     ) {
       return;
     }
@@ -390,132 +585,128 @@ export function buildBarrelVault3D(
       ? [0, 0, isStartSide ? -1 : 1]
       : [isStartSide ? -1 : 1, 0, 0];
     for (let i = 0; i < curveSteps; i++) {
-      const t0 = i / curveSteps;
-      const t1 = (i + 1) / curveSteps;
-      const a0 = archStart + archSpan * t0;
-      const a1 = archStart + archSpan * t1;
-      const z0 = vault.eaveZ + Math.sin(Math.PI * t0) * rise;
-      const z1 = vault.eaveZ + Math.sin(Math.PI * t1) * rise;
+      const p0 = sampleArch(i);
+      const p1 = sampleArch(i + 1);
       collector.addWorldQuad(
         vault.glassSlot,
-        pt(a0, runCoord, vault.eaveZ),
-        pt(a1, runCoord, vault.eaveZ),
-        pt(a1, runCoord, z1),
-        pt(a0, runCoord, z0),
+        pt(p0.a, runCoord, vault.eaveZ),
+        pt(p1.a, runCoord, vault.eaveZ),
+        pt(p1.a, runCoord, p1.z),
+        pt(p0.a, runCoord, p0.z),
         nOut
       );
-      if (i > 0 && i % 2 === 0) {
-        const pBot = pt(a0, runCoord, vault.eaveZ);
-        const pTop = pt(a0, runCoord, z0);
-        collector.addInkSegment(pBot[0], pBot[1], pBot[2], pTop[0], pTop[1], pTop[2]);
-      }
     }
   };
-  closeGableEnd(runStart, true);
-  closeGableEnd(runEnd, false);
+  closeRearGableEnd(effRunStart, true);
+  closeRearGableEnd(effRunEnd, false);
 
-  const ribCount = Math.max(2, Math.round(runLen / 2.2) + 1);
-  const ribHalfW = 0.048;
-  const ribThicknessZ = 0.085;
+  // 3. Thickened structural barrel-vault ribs (0.16T wide × 0.18T deep, 14 angular segments)
+  const ribHalfW = COMPOSITE_METRICS.vaultRibWidth * 0.5; // 0.08T (0.16T wide)
+  const ribThicknessZ = COMPOSITE_METRICS.vaultRibDepth; // 0.18T deep
+  const collarHalfW = COMPOSITE_METRICS.glasshouseCollarWidth * 0.5; // 0.11T (0.22T wide)
+  const collarThicknessZ = COMPOSITE_METRICS.glasshouseCollarThickness; // 0.16T thick
+
+  const ribCount = Math.max(2, Math.round(runLen / 2.4) + 1);
   for (let r = 0; r < ribCount; r++) {
     const rf = ribCount === 1 ? 0.5 : r / (ribCount - 1);
-    const runPos = runStart + rf * runLen;
-    const r0 = Math.max(runStart, runPos - ribHalfW);
-    const r1 = Math.min(runEnd, runPos + ribHalfW);
+    const runPos = effRunStart + rf * runLen;
+    const isStartCollar = r === 0 && clippedRunStart;
+    const isEndCollar = r === ribCount - 1 && clippedRunEnd;
+    const isCollarArch = isStartCollar || isEndCollar;
+
+    const halfW = isCollarArch ? collarHalfW : ribHalfW;
+    const thickZ = isCollarArch ? collarThicknessZ : ribThicknessZ;
+    const r0 = Math.max(effRunStart - (isStartCollar ? 0.02 : 0), runPos - halfW);
+    const r1 = Math.min(effRunEnd + (isEndCollar ? 0.02 : 0), runPos + halfW);
 
     for (let i = 0; i < curveSteps; i++) {
-      const t0 = i / curveSteps;
-      const t1 = (i + 1) / curveSteps;
-      const a0 = archStart + archSpan * t0;
-      const a1 = archStart + archSpan * t1;
-      const z0 = vault.eaveZ + Math.sin(Math.PI * t0) * rise;
-      const z1 = vault.eaveZ + Math.sin(Math.PI * t1) * rise;
-
+      const p0 = sampleArch(i);
+      const p1 = sampleArch(i + 1);
       collector.addWallPrismSlice(
         vault.frameSlot,
         vault.frameSlot,
         archAlongX ? 'H' : 'V',
         (r0 + r1) * 0.5,
-        Math.max(0.028, (r1 - r0) * 0.5),
-        a0,
-        a1,
-        z0 - ribThicknessZ * 0.4,
-        z1 - ribThicknessZ * 0.4,
-        z0 + ribThicknessZ * 0.6,
-        z1 + ribThicknessZ * 0.6,
+        Math.max(0.05, (r1 - r0) * 0.5),
+        p0.a,
+        p1.a,
+        p0.z - thickZ * 0.42,
+        p1.z - thickZ * 0.42,
+        p0.z + thickZ * 0.58,
+        p1.z + thickZ * 0.58,
         i === 0,
         i === curveSteps - 1,
         true,
         true
       );
     }
+    if (isCollarArch) {
+      collector.fixtureMetrics.cutawayCollars += 1;
+    }
   }
 
+  // 4. Longitudinal Ridge Beam / Dynamic Glasshouse Cutaway Collar (#19) + Rear Eave Rail(s)
+  //    (Excess quarter-span purlins and Victorian ridge cresting finials are stripped.)
   const ridgeS = (archStart + archEnd) * 0.5;
-  const purlinHalf = 0.046;
-  const addRail = (archPos: number, zCenter: number, inkTop = false) => {
+  const addLongitudinalBeam = (
+    archPos: number,
+    halfW: number,
+    zBot: number,
+    zTop: number,
+    inkTop = true
+  ) => {
     if (archAlongX) {
       collector.addWorldBox(
         vault.frameSlot,
-        archPos - purlinHalf,
-        runStart,
-        zCenter - 0.042,
-        archPos + purlinHalf,
-        runEnd,
-        zCenter + 0.052,
+        archPos - halfW,
+        effRunStart,
+        zBot,
+        archPos + halfW,
+        effRunEnd,
+        zTop,
         { inkTop }
       );
     } else {
       collector.addWorldBox(
         vault.frameSlot,
-        runStart,
-        archPos - purlinHalf,
-        zCenter - 0.042,
-        runEnd,
-        archPos + purlinHalf,
-        zCenter + 0.052,
+        effRunStart,
+        archPos - halfW,
+        zBot,
+        effRunEnd,
+        archPos + halfW,
+        zTop,
         { inkTop }
       );
     }
   };
-  addRail(ridgeS, vault.apexZ + 0.02, true);
-  addRail(archStart + archSpan * 0.25, vault.eaveZ + Math.sin(Math.PI * 0.25) * rise, false);
-  addRail(archStart + archSpan * 0.75, vault.eaveZ + Math.sin(Math.PI * 0.75) * rise, false);
-  addRail(archStart + 0.04, vault.eaveZ, false);
-  addRail(archEnd - 0.04, vault.eaveZ, false);
 
-  // Ornamental Victorian conservatory ridge cresting finials
-  const crestSpan = Math.max(0.2, runEnd - runStart);
-  const crestCount = Math.max(2, Math.round(crestSpan / 0.85));
-  const crestBaseZ = vault.apexZ + 0.068;
-  for (let c = 0; c <= crestCount; c++) {
-    const pos = runStart + (crestSpan * c) / crestCount;
-    const isEnd = c === 0 || c === crestCount;
-    const fH = isEnd ? 0.24 : 0.14;
-    const fHalf = isEnd ? 0.036 : 0.024;
-    if (archAlongX) {
-      collector.addWorldBox(
-        vault.frameSlot,
-        ridgeS - fHalf,
-        pos - fHalf,
-        crestBaseZ,
-        ridgeS + fHalf,
-        pos + fHalf,
-        crestBaseZ + fH,
-        { inkTop: isEnd }
-      );
-    } else {
-      collector.addWorldBox(
-        vault.frameSlot,
-        pos - fHalf,
-        ridgeS - fHalf,
-        crestBaseZ,
-        pos + fHalf,
-        ridgeS + fHalf,
-        crestBaseZ + fH,
-        { inkTop: isEnd }
-      );
-    }
+  if (isHalfClipped) {
+    // Component #19 — Longitudinal 0.22T × 0.16T Cutaway Collar sealing clipped barrel-vault crown
+    addLongitudinalBeam(
+      ridgeS,
+      collarHalfW,
+      vault.apexZ - collarThicknessZ * 0.38,
+      vault.apexZ + collarThicknessZ * 0.62,
+      true
+    );
+    collector.fixtureMetrics.cutawayCollars += 1;
+  } else {
+    // Clean unornamented structural ridge beam (zero Victorian finials)
+    addLongitudinalBeam(
+      ridgeS,
+      ribHalfW,
+      vault.apexZ - ribThicknessZ * 0.4,
+      vault.apexZ + ribThicknessZ * 0.55,
+      true
+    );
+  }
+
+  // Retained rear eave sill rails seating the curved ribs cleanly onto the 0.54T eave headers
+  if (thetaStart <= 0.01) {
+    addLongitudinalBeam(archStart + 0.08, 0.075, vault.eaveZ - 0.04, vault.eaveZ + 0.09, false);
+  }
+  if (thetaEnd >= Math.PI - 0.01) {
+    addLongitudinalBeam(archEnd - 0.08, 0.075, vault.eaveZ - 0.04, vault.eaveZ + 0.09, false);
   }
 }
 
@@ -523,11 +714,13 @@ export function buildBarrelVault3D(
  * Component #15 — Roof-to-Wall Vault Bulkheads.
  * Emits solid 0.45T masonry arched gable bulkheads (capped with 0.54T curved coping)
  * wherever a Glasshouse barrel vault meets a solid masonry room wall, plus flush eave
- * flashing ledgers along eave-parallel masonry interfaces.
+ * flashing ledgers along eave-parallel masonry interfaces. Synchronizes strictly with
+ * the Dynamic Glasshouse Cutaway Collar clip range so zero floating masonry overhangs cutaway air.
  */
 export function buildVaultBulkheads3D(
   collector: MeshBatchCollector,
   vault: Z4BarrelVaultRib,
+  angle: CameraAngle,
   trimBox?: { minX: number; maxX: number; minY: number; maxY: number }
 ): void {
   const minX = trimBox ? trimBox.minX : vault.clipMinX;
@@ -536,26 +729,27 @@ export function buildVaultBulkheads3D(
   const maxY = trimBox ? trimBox.maxY : vault.clipMaxY;
   if (maxX - minX < 0.4 || maxY - minY < 0.4) return;
 
-  const archAlongX = vault.archAxis === 'X';
+  const clip = resolveVaultCutawayClip(vault, angle, minX, maxX, minY, maxY);
+  const { archAlongX, thetaStart, thetaEnd, effRunStart, effRunEnd } = clip;
+
   const archStart = archAlongX ? minX : minY;
   const archEnd = archAlongX ? maxX : maxY;
-  const runStart = archAlongX ? minY : minX;
-  const runEnd = archAlongX ? maxY : maxX;
   const archSpan = archEnd - archStart;
   const rise = Math.max(0.25, vault.apexZ - vault.eaveZ);
   const halfT = VISUAL_WALL_HALF_T; // 0.225T (0.45T wall thickness)
   const copingHalfT = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (0.54T coping)
   const curveSteps = 14;
+  const thetaSpan = thetaEnd - thetaStart;
 
   const emitGableBulkhead = (centerLineCoord: number) => {
     const orient: 'H' | 'V' = archAlongX ? 'H' : 'V';
     for (let i = 0; i < curveSteps; i++) {
-      const t0 = i / curveSteps;
-      const t1 = (i + 1) / curveSteps;
-      const a0 = archStart + archSpan * t0;
-      const a1 = archStart + archSpan * t1;
-      const z0 = vault.eaveZ + Math.sin(Math.PI * t0) * rise;
-      const z1 = vault.eaveZ + Math.sin(Math.PI * t1) * rise;
+      const th0 = thetaStart + (thetaSpan * i) / curveSteps;
+      const th1 = thetaStart + (thetaSpan * (i + 1)) / curveSteps;
+      const a0 = archStart + archSpan * (th0 / Math.PI);
+      const a1 = archStart + archSpan * (th1 / Math.PI);
+      const z0 = vault.eaveZ + Math.sin(th0) * rise;
+      const z1 = vault.eaveZ + Math.sin(th1) * rise;
 
       // Solid 0.45T masonry bulkhead core rising from eaveZ (4.00T) to vault soffit
       collector.addWallPrismSlice(
@@ -598,28 +792,27 @@ export function buildVaultBulkheads3D(
   };
 
   const emitEaveLedger = (lineCoord: number) => {
+    if (effRunEnd - effRunStart < 0.2) return;
     const zBot = vault.eaveZ - 0.04;
     const zTop = vault.eaveZ + 0.14;
     if (archAlongX) {
-      // Eave runs along Y (vertical line at x = lineCoord)
       collector.addWorldBox(
         'plaster_cap',
         lineCoord - copingHalfT,
-        runStart,
+        effRunStart,
         zBot,
         lineCoord + copingHalfT,
-        runEnd,
+        effRunEnd,
         zTop,
         { inkTop: true }
       );
     } else {
-      // Eave runs along X (horizontal line at y = lineCoord)
       collector.addWorldBox(
         'plaster_cap',
-        runStart,
+        effRunStart,
         lineCoord - copingHalfT,
         zBot,
-        runEnd,
+        effRunEnd,
         lineCoord + copingHalfT,
         zTop,
         { inkTop: true }
@@ -630,23 +823,25 @@ export function buildVaultBulkheads3D(
   if (archAlongX) {
     if (vault.bulkheadSides.N) emitGableBulkhead(minY);
     if (vault.bulkheadSides.S) emitGableBulkhead(maxY);
-    if (vault.bulkheadSides.W) emitEaveLedger(minX);
-    if (vault.bulkheadSides.E) emitEaveLedger(maxX);
+    if (vault.bulkheadSides.W && thetaStart <= 0.01) emitEaveLedger(minX);
+    if (vault.bulkheadSides.E && thetaEnd >= Math.PI - 0.01) emitEaveLedger(maxX);
   } else {
     if (vault.bulkheadSides.W) emitGableBulkhead(minX);
     if (vault.bulkheadSides.E) emitGableBulkhead(maxX);
-    if (vault.bulkheadSides.N) emitEaveLedger(minY);
-    if (vault.bulkheadSides.S) emitEaveLedger(maxY);
+    if (vault.bulkheadSides.N && thetaStart <= 0.01) emitEaveLedger(minY);
+    if (vault.bulkheadSides.S && thetaEnd >= Math.PI - 0.01) emitEaveLedger(maxY);
   }
 }
 
 export function buildBarrelVaults3D(
   collector: MeshBatchCollector,
   vaults: readonly Z4BarrelVaultRib[],
-  scene: CompiledCompositeScene
+  scene: CompiledCompositeScene,
+  pierKeys?: ReadonlySet<string>
 ): void {
   if (vaults.length === 0) return;
 
+  const angle = scene.angle;
   const trimmedBoxes = vaults.map((v) => ({
     minX: v.clipMinX,
     maxX: v.clipMaxX,
@@ -663,6 +858,7 @@ export function buildBarrelVaults3D(
     apexZ: number;
     glassSlot: MaterialSlotId;
     frameSlot: MaterialSlotId;
+    cutawayActive: boolean;
   }> = [];
 
   for (let i = 0; i < vaults.length; i++) {
@@ -683,6 +879,7 @@ export function buildBarrelVaults3D(
         apexZ: a.apexZ,
         glassSlot: a.glassSlot,
         frameSlot: a.frameSlot,
+        cutawayActive: a.cutawayEnabled !== false,
       });
       continue;
     }
@@ -721,6 +918,7 @@ export function buildBarrelVaults3D(
           apexZ: Math.max(a.apexZ, b.apexZ),
           glassSlot: a.glassSlot,
           frameSlot: a.frameSlot,
+          cutawayActive: a.cutawayEnabled !== false || b.cutawayEnabled !== false,
         });
       } else if (a.lotId === b.lotId) {
         const nsBay = a.archAxis === 'X' ? boxA : boxB;
@@ -745,6 +943,7 @@ export function buildBarrelVaults3D(
               apexZ: Math.max(a.apexZ, b.apexZ),
               glassSlot: a.glassSlot,
               frameSlot: a.frameSlot,
+              cutawayActive: a.cutawayEnabled !== false || b.cutawayEnabled !== false,
             });
           } else if (Math.abs(capX0 - ewBay.minX) < 0.25 && ewBay.maxX - capX1 > 0.5) {
             ewBay.minX = capX1;
@@ -757,6 +956,7 @@ export function buildBarrelVaults3D(
               apexZ: Math.max(a.apexZ, b.apexZ),
               glassSlot: a.glassSlot,
               frameSlot: a.frameSlot,
+              cutawayActive: a.cutawayEnabled !== false || b.cutawayEnabled !== false,
             });
           }
         } else {
@@ -780,6 +980,7 @@ export function buildBarrelVaults3D(
                 apexZ: Math.max(a.apexZ, b.apexZ),
                 glassSlot: a.glassSlot,
                 frameSlot: a.frameSlot,
+                cutawayActive: a.cutawayEnabled !== false || b.cutawayEnabled !== false,
               });
             } else if (Math.abs(capY0 - nsBay.minY) < 0.25 && nsBay.maxY - capY1 > 0.5) {
               nsBay.minY = capY1;
@@ -792,6 +993,7 @@ export function buildBarrelVaults3D(
                 apexZ: Math.max(a.apexZ, b.apexZ),
                 glassSlot: a.glassSlot,
                 frameSlot: a.frameSlot,
+                cutawayActive: a.cutawayEnabled !== false || b.cutawayEnabled !== false,
               });
             }
           }
@@ -866,7 +1068,9 @@ export function buildBarrelVaults3D(
 
   for (let i = 0; i < vaults.length; i++) {
     const v = vaults[i];
+    const cutawayActive = v.cutawayEnabled !== false;
     if (!v.bulkheadSides.N && !v.mergedSides.N && !v.glassPortalSides.N) {
+      const isCutN = cutawayActive && isFrontCutawayDir('N', angle);
       for (const [s0, s1] of subtractGlassIntervals('H', v.clipMinY, v.clipMinX, v.clipMaxX, i)) {
         buildGlasshouseCurtainWall3D(
           collector,
@@ -877,11 +1081,14 @@ export function buildBarrelVaults3D(
           v.eaveZ,
           v.glassSlot,
           v.frameSlot,
-          findDoorGap('H', v.clipMinY)
+          findDoorGap('H', v.clipMinY),
+          isCutN,
+          pierKeys
         );
       }
     }
     if (!v.bulkheadSides.S && !v.mergedSides.S && !v.glassPortalSides.S) {
+      const isCutS = cutawayActive && isFrontCutawayDir('S', angle);
       for (const [s0, s1] of subtractGlassIntervals('H', v.clipMaxY, v.clipMinX, v.clipMaxX, i)) {
         buildGlasshouseCurtainWall3D(
           collector,
@@ -892,11 +1099,14 @@ export function buildBarrelVaults3D(
           v.eaveZ,
           v.glassSlot,
           v.frameSlot,
-          findDoorGap('H', v.clipMaxY)
+          findDoorGap('H', v.clipMaxY),
+          isCutS,
+          pierKeys
         );
       }
     }
     if (!v.bulkheadSides.W && !v.mergedSides.W && !v.glassPortalSides.W) {
+      const isCutW = cutawayActive && isFrontCutawayDir('W', angle);
       for (const [s0, s1] of subtractGlassIntervals('V', v.clipMinX, v.clipMinY, v.clipMaxY, i)) {
         buildGlasshouseCurtainWall3D(
           collector,
@@ -907,11 +1117,14 @@ export function buildBarrelVaults3D(
           v.eaveZ,
           v.glassSlot,
           v.frameSlot,
-          findDoorGap('V', v.clipMinX)
+          findDoorGap('V', v.clipMinX),
+          isCutW,
+          pierKeys
         );
       }
     }
     if (!v.bulkheadSides.E && !v.mergedSides.E && !v.glassPortalSides.E) {
+      const isCutE = cutawayActive && isFrontCutawayDir('E', angle);
       for (const [s0, s1] of subtractGlassIntervals('V', v.clipMaxX, v.clipMinY, v.clipMaxY, i)) {
         buildGlasshouseCurtainWall3D(
           collector,
@@ -922,7 +1135,9 @@ export function buildBarrelVaults3D(
           v.eaveZ,
           v.glassSlot,
           v.frameSlot,
-          findDoorGap('V', v.clipMaxX)
+          findDoorGap('V', v.clipMaxX),
+          isCutE,
+          pierKeys
         );
       }
     }
@@ -946,8 +1161,8 @@ export function buildBarrelVaults3D(
         skipGables.W = true;
       }
     }
-    buildBarrelVault3D(collector, vaults[i], tb, skipGables);
-    buildVaultBulkheads3D(collector, vaults[i], tb);
+    buildBarrelVault3D(collector, vaults[i], angle, tb, skipGables);
+    buildVaultBulkheads3D(collector, vaults[i], angle, tb);
   }
   for (const cap of miterCaps) {
     buildMiteredGlassCornerCap3D(
@@ -959,7 +1174,9 @@ export function buildBarrelVaults3D(
       cap.eaveZ,
       cap.apexZ,
       cap.glassSlot,
-      cap.frameSlot
+      cap.frameSlot,
+      angle,
+      cap.cutawayActive
     );
   }
 }

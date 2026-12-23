@@ -667,4 +667,127 @@ test('Pass 1 — Multi-room structural skeleton emits T-junction piers (#10), do
   assert.ok(meshes.totalTriangles > 1000, 'Compiled multi-room composite must emit rich 3D geometry');
 });
 
+test('Pass 2 — Tier 3 (#16–#19) & Tier 4 (#20–#22): arched windows, unified masonry-anchored Glasshouse cutaway collar across SE/SW/NW/NE, geometric sconces + glow pools, station rails, and blanking plugs', () => {
+  const angles: CameraAngle[] = ['SE', 'SW', 'NW', 'NE'];
+
+  // 1. Standalone 8x8 Glasshouse across all 4 quadrants (Cutaway ON vs Full Enclosure)
+  for (const angle of angles) {
+    const cut = compileRoomSpecimen('glasshouse', '8x8', angle, true);
+    const full = compileRoomSpecimen('glasshouse', '8x8', angle, false);
+
+    assert.equal(cut.metrics.barrelVaults, 1, `Glasshouse must compile 1 barrel vault (${angle})`);
+    assert.ok(
+      cut.metrics.cutawayCollars >= 3,
+      `Glasshouse cutaway (${angle}) must emit front glass & vault cutaway collars (#19), got ${cut.metrics.cutawayCollars}`
+    );
+    assert.equal(
+      full.metrics.cutawayCollars,
+      0,
+      `Glasshouse full enclosure (${angle}) must emit 0 cutaway collars`
+    );
+
+    // Unified 0.62T masonry corner piers & 0.54T eave headers must be present on Glasshouse
+    const plasterBatch = cut.meshes.batches.find((b) => b.slotId === 'butter_cream_plaster');
+    const timberBatch = cut.meshes.batches.find((b) => b.slotId === 'umber_timber');
+    const glassBatch = cut.meshes.batches.find((b) => b.slotId === 'tinted_glass');
+    assert.ok(plasterBatch && plasterBatch.triangleCount > 0, `Glasshouse (${angle}) must anchor in 0.62T masonry corner piers`);
+    assert.ok(timberBatch && timberBatch.triangleCount > 0, `Glasshouse (${angle}) must emit 0.54T continuous eave headers & pier capitals`);
+    assert.ok(glassBatch && glassBatch.triangleCount > 0, `Glasshouse (${angle}) must emit translucent glazing`);
+    // Cutaway vault must clip obstructing front half cleanly (fewer triangles than full enclosure)
+    assert.ok(
+      cut.meshes.totalTriangles < full.meshes.totalTriangles,
+      `Glasshouse cutaway (${angle}) must have fewer triangles than full enclosure`
+    );
+
+    // Verify resolveVaultCutawayClip clips to exact half-arc [0, π/2] or [π/2, π]
+    const v = cut.scene.z4.barrelVaults[0];
+    const clip = dioramaArchitecture.resolveVaultCutawayClip(
+      v,
+      angle,
+      v.clipMinX,
+      v.clipMaxX,
+      v.clipMinY,
+      v.clipMaxY
+    );
+    assert.equal(clip.isHalfClipped, true, `Glasshouse vault (${angle}) must half-clip along arch axis`);
+    assert.ok(
+      Math.abs((clip.thetaEnd - clip.thetaStart) - Math.PI * 0.5) < 1e-6,
+      `Glasshouse vault (${angle}) retained arc must span exactly π/2`
+    );
+  }
+
+  // 2. Brew Hall 8x8: Arched Windows (#16/#17), Geometric Sconces + Glow Pools (#20), Station Toe-Kicks & Rails (#21)
+  const brew = compileRoomSpecimen('brew_hall', '8x8', 'SE', true);
+  assert.ok(brew.meshes.fixtureMetrics.archedWindows >= 2, 'Brew Hall must emit simplified arched windows (#16/#17)');
+  assert.ok(brew.meshes.fixtureMetrics.sconces > 0, 'Brew Hall must emit simplified geometric sconces (#20)');
+  assert.ok(
+    brew.meshes.sconceGlowBatch && brew.meshes.sconceGlowBatch.triangleCount > 0,
+    'Geometric wall sconces must emit warm additive radial wall glow pools'
+  );
+  assert.ok(
+    brew.meshes.fixtureMetrics.stationToeKicks > 0 && brew.meshes.fixtureMetrics.stationRails > 0,
+    'Brew Hall must emit station toe-kick plinths & interior wall rails (#21)'
+  );
+  // Every sconce must live strictly on full rear walls (never on clipped cutaway walls)
+  for (const anchor of brew.meshes.sconceAnchors) {
+    assert.ok(anchor.worldZ >= 2.0, `Sconce ${anchor.id} must sit on a full rear wall (z=${anchor.worldZ})`);
+  }
+
+  // 3. Pantry & Prep 8x8: rear outer walls emit Module Blanking Plugs (#22) + Station Rails (#21)
+  const pantry = compileRoomSpecimen('pantry_boh', '8x8', 'SE', true);
+  assert.ok(
+    pantry.meshes.fixtureMetrics.blankingPlugs >= 2,
+    `Pantry rear outer walls must seal unused 2.00T portal sockets with blanking plugs (#22), got ${pantry.meshes.fixtureMetrics.blankingPlugs}`
+  );
+  assert.ok(
+    pantry.meshes.fixtureMetrics.stationRails >= 2,
+    'Pantry full rear walls must emit interior utility wall rails (#21)'
+  );
+});
+
+test('Pass 2 — All 3 Multi-Room Composite Presets compile cleanly across SE/SW/NW/NE with expected structural features', () => {
+  const angles: CameraAngle[] = ['SE', 'SW', 'NW', 'NE'];
+
+  // 1. Full Café Composite (5 rooms: Entry Courtyard + Brew Hall + Pantry + Hearth Lounge + Glasshouse L-Wing)
+  for (const angle of angles) {
+    const fullCafe = compileRoomSpecimen('composite_full_cafe', '8x8', angle, true);
+    assert.equal(fullCafe.lots.length, 5, 'Full Café Composite must contain 5 lots');
+    assert.ok(fullCafe.metrics.barrelVaults >= 1, `Full Café (${angle}) must compile Glasshouse L-Wing vault`);
+    assert.ok(fullCafe.metrics.cutawayCollars >= 2, `Full Café (${angle}) must emit Glasshouse cutaway collars (#19)`);
+    assert.ok(fullCafe.metrics.archways >= 1, `Full Café (${angle}) must emit shared Portal Doorway Arches (#11)`);
+    assert.ok(fullCafe.metrics.thresholdSaddles >= 2, `Full Café (${angle}) must emit doorway threshold strips (#5)`);
+    assert.ok(fullCafe.metrics.floorInlays >= 1, `Full Café (${angle}) must emit open-zone floor inlay borders (#6)`);
+    assert.ok(fullCafe.metrics.blankingPlugs >= 1, `Full Café (${angle}) must emit Pantry module blanking plugs (#22)`);
+    assert.ok(fullCafe.meshes.totalTriangles > 1500, `Full Café (${angle}) must emit complete 3D geometry`);
+  }
+
+  // 2. Brew Hall + Glasshouse Conservatory (vault bulkheads, cutaway collar, shared portal arch, threshold strip)
+  for (const angle of angles) {
+    const bg = compileRoomSpecimen('composite_brew_glasshouse', '8x8', angle, true);
+    assert.equal(bg.lots.length, 2, 'Brew Hall + Glasshouse preset must contain 2 lots');
+    assert.equal(bg.metrics.barrelVaults, 1, `Brew + Glasshouse (${angle}) must have 1 barrel vault`);
+    assert.equal(bg.scene.z4.barrelVaults[0].bulkheadSides.W, true, 'Glasshouse West seam must emit Roof-to-Wall Vault Bulkhead (#15)');
+    assert.ok(bg.metrics.cutawayCollars >= 2, `Brew + Glasshouse (${angle}) must emit Glasshouse cutaway collars (#19)`);
+    assert.ok(bg.metrics.archways >= 1, `Brew + Glasshouse (${angle}) must emit shared Portal Doorway Arch (#11)`);
+    assert.ok(bg.metrics.thresholdSaddles >= 1, `Brew + Glasshouse (${angle}) must emit shared Threshold Strip (#5)`);
+  }
+
+  // 3. Pantry & Hearth Shared-Partition Suite (T-junction piers, double-faced dado partitions, floor inlay border, blanking plugs)
+  for (const angle of angles) {
+    const ph = compileRoomSpecimen('composite_pantry_hearth', '8x8', angle, true);
+    assert.equal(ph.lots.length, 3, 'Pantry & Hearth Suite must contain 3 lots');
+    const tJunctions = ph.scene.z2.capGraph.junctions.filter(
+      (j) => j.vertexKind === 'T' || j.vertexKind === 'X'
+    );
+    assert.ok(tJunctions.length >= 2, `Pantry & Hearth (${angle}) must emit T-junction piers (#10)`);
+    const sharedPartitions = ph.scene.z2.walls.filter(
+      (w) => w.kind === 'divider' && (w.dividerStyle === 'solid' || w.dividerStyle === 'cutaway_half')
+    );
+    assert.ok(sharedPartitions.length >= 1, `Pantry & Hearth (${angle}) must emit shared dado partitions (#12)`);
+    assert.ok(ph.metrics.floorInlays >= 1, `Pantry & Hearth (${angle}) must emit open-zone floor inlay border (#6)`);
+    assert.ok(ph.metrics.blankingPlugs >= 1, `Pantry & Hearth (${angle}) must emit Pantry module blanking plugs (#22)`);
+  }
+});
+
+
 

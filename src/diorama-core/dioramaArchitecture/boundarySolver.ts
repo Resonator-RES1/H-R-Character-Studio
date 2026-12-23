@@ -224,10 +224,15 @@ export function classifyWallDividerStyle(
     return 'low_railing';
   }
 
-  // Any Interior <-> Glasshouse: dark-sage #3C5042 wrought-iron conservatory frame on 0.35T curb
-  // (suppresses redundant overlapping oak posts).
+  // Any Interior <-> Glasshouse:
+  // - Conservatory <-> Conservatory (e.g. Glasshouse <-> Glass Connector): open sage frame & curb
+  // - Solid Masonry Room <-> Glasshouse (e.g. Brew Hall <-> Glasshouse): solid 0.45T masonry partition
+  //   with centered Portal Doorway Arch (#11), Threshold Strip (#5), and grounded Vault Bulkhead (#15).
   if (seamRule === 'CONSERVATORY_FRAME') {
-    return 'glass_curb';
+    if (isConservatoryArchetype(archA, styleA) && isConservatoryArchetype(archB, styleB)) {
+      return 'glass_curb';
+    }
+    return 'solid';
   }
 
   // Brew Hall <-> Lounge (OPEN_TIMBER): open oak post-and-beam header with corner-only Z4 posts

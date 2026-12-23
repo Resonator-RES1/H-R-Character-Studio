@@ -18,7 +18,6 @@ import {
 import type { MaterialSlotId } from '../dioramaMaterials/slots';
 import {
   CONTINUOUS_BASEBOARD_H,
-  GLASS_CURB_H,
   MeshBatchCollector,
   UNIFORM_WALL_PLATE_BOT_Z,
   UNIFORM_WALL_PLATE_TOP_Z,
@@ -404,7 +403,6 @@ export function buildCapJunction3D(
   activeRailingVertexKeys: ReadonlySet<string>
 ): void {
   if (j.height <= 0.05) return;
-  if (j.wallBodySlot === 'tinted_glass' && !j.isOpenFrame) return;
   const vKeyStr = junctionVertexKey(j.vx, j.vy);
 
   if (j.isOpenFrame) {
@@ -412,9 +410,6 @@ export function buildCapJunction3D(
       if (activeRailingVertexKeys.has(vKeyStr)) {
         addMergedRailingNewelPost(collector, j.vx, j.vy, COMPOSITE_METRICS.openRailingHeight + 0.08);
       }
-      return;
-    }
-    if (glasshouseVertexKeys.has(vKeyStr)) {
       return;
     }
     buildUnifiedMasonryPier3D(
@@ -433,6 +428,14 @@ export function buildCapJunction3D(
 
   const isPierVertex = j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X';
   if (isPierVertex) {
+    const bodySlot: MaterialSlotId =
+      j.wallBodySlot === 'tinted_glass' ? 'butter_cream_plaster' : j.wallBodySlot;
+    const capSlot: MaterialSlotId =
+      j.wallCapSlot === 'sage_metal' ? 'plaster_cap' : j.wallCapSlot;
+    const dadoSlot: MaterialSlotId =
+      j.wallBodySlot === 'tinted_glass' || j.exteriorDadoSlot === 'tinted_glass'
+        ? 'cut_stone'
+        : j.exteriorDadoSlot;
     const eaveSlot: MaterialSlotId =
       j.wallBodySlot === 'cut_stone' ? 'cut_stone' : 'umber_timber';
     buildUnifiedMasonryPier3D(
@@ -440,14 +443,16 @@ export function buildCapJunction3D(
       j.vx,
       j.vy,
       j.height,
-      j.wallBodySlot,
-      j.wallCapSlot,
-      j.exteriorDadoSlot,
+      bodySlot,
+      capSlot,
+      dadoSlot,
       eaveSlot,
       { N: j.fusedN, E: j.fusedE, S: j.fusedS, W: j.fusedW }
     );
     return;
   }
+
+  if (j.wallBodySlot === 'tinted_glass' || glasshouseVertexKeys.has(vKeyStr)) return;
 
   // Straight co-planar seam junction (same 0.45T thickness as host wall)
   const jx0 = j.vx - VISUAL_WALL_HALF_T;
@@ -455,7 +460,7 @@ export function buildCapJunction3D(
   const jy0 = j.vy - VISUAL_WALL_HALF_T;
   const jy1 = j.vy + VISUAL_WALL_HALF_T;
 
-  const hasUniformPlate = j.height >= 3.5 && j.wallBodySlot !== 'tinted_glass';
+  const hasUniformPlate = j.height >= 3.5;
   const bodyTop = hasUniformPlate ? UNIFORM_WALL_PLATE_BOT_Z : j.height;
 
   collector.addWorldBox(j.wallBodySlot, jx0, jy0, 0, jx1, jy1, bodyTop, {
@@ -500,7 +505,7 @@ export function buildCapJunction3D(
     if (!j.fusedE) collector.addInkSegment(jx1, jy0, iz, jx1, jy1, iz);
   }
 
-  if (j.wallBodySlot !== 'tinted_glass' && j.height > 0.5) {
+  if (j.height > 0.5) {
     const dadoTop = Math.min(COMPOSITE_METRICS.dadoBandHeight, j.height - 0.1);
     const relief = COMPOSITE_METRICS.dadoFaceRelief;
     collector.addWorldBox(
@@ -521,35 +526,9 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
   const pKey = junctionVertexKey(post.vx, post.vy);
   if (collector.emittedPierKeys.has(pKey)) return;
 
-  if (post.slotId === 'sage_metal') {
-    const sHalf = 0.088;
-    const topZ = Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
-    collector.addWorldBox(
-      'cut_stone',
-      post.vx - sHalf - 0.03,
-      post.vy - sHalf - 0.03,
-      0,
-      post.vx + sHalf + 0.03,
-      post.vy + sHalf + 0.03,
-      GLASS_CURB_H,
-      { skipBottom: true, inkTop: true }
-    );
-    collector.addWorldBox(
-      post.slotId,
-      post.vx - sHalf,
-      post.vy - sHalf,
-      GLASS_CURB_H,
-      post.vx + sHalf,
-      post.vy + sHalf,
-      topZ,
-      { skipBottom: true, inkTop: true }
-    );
-    collector.addInkSegment(post.vx - sHalf, post.vy - sHalf, 0, post.vx - sHalf, post.vy - sHalf, topZ);
-    collector.addInkSegment(post.vx + sHalf, post.vy + sHalf, 0, post.vx + sHalf, post.vy + sHalf, topZ);
-    return;
-  }
-
   const topZ = post.isCroppedCutaway ? post.height : Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
+  const capitalSlot: MaterialSlotId =
+    post.slotId === 'sage_metal' ? 'umber_timber' : post.slotId;
   buildUnifiedMasonryPier3D(
     collector,
     post.vx,
@@ -557,8 +536,8 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
     topZ,
     'butter_cream_plaster',
     'plaster_cap',
-    'terracotta_brick',
-    post.slotId,
+    post.slotId === 'sage_metal' ? 'cut_stone' : 'terracotta_brick',
+    capitalSlot,
     { N: false, E: false, S: false, W: false }
   );
 }

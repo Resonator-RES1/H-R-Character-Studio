@@ -221,7 +221,10 @@ export type RoomSpecimenPresetId =
   | 'hearth_lounge'
   | 'entry_courtyard'
   | 'connector_timber'
-  | 'connector_glass';
+  | 'connector_glass'
+  | 'composite_full_cafe'
+  | 'composite_brew_glasshouse'
+  | 'composite_pantry_hearth';
 
 export type RoomFootprintPreset = '4x4' | '6x6' | '8x8';
 
@@ -234,6 +237,8 @@ export interface RoomSpecimenOption {
   description: string;
   wallStructureLabel: string;
   supportsCustomFootprint: boolean;
+  isComposite?: boolean;
+  roomCount?: number;
 }
 
 export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
@@ -242,17 +247,17 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     archetypeId: 'brew_hall',
     label: 'Brew Hall',
     subtitle: 'Plaster & Honey Oak',
-    description: 'Primary espresso & service room with timber-framed butter-cream plaster walls, arched windows, and brass sconces.',
-    wallStructureLabel: 'Timber-Framed Plaster (4.0T)',
+    description: 'Primary espresso & service room with timber-framed butter-cream plaster walls, arched windows, and geometric sconces.',
+    wallStructureLabel: 'Masonry Plaster (0.45T · 4.0T)',
     supportsCustomFootprint: true,
   },
   {
     id: 'glasshouse',
     archetypeId: 'glasshouse',
     label: 'Glasshouse',
-    subtitle: 'Wrought Iron & Barrel Vault',
-    description: 'Sunlit conservatory room with sage wrought-iron mullions, translucent glazing, and curved barrel-vault skylight ribs.',
-    wallStructureLabel: 'Iron & Glass Conservatory',
+    subtitle: 'Masonry Piers & Barrel Vault',
+    description: 'Sunlit conservatory anchored in 0.62T masonry corner piers & 0.54T eave headers with a dynamic 4-quadrant cutaway collar.',
+    wallStructureLabel: 'Glazed Conservatory Vault',
     supportsCustomFootprint: true,
   },
   {
@@ -260,7 +265,7 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     archetypeId: 'pantry_boh',
     label: 'Pantry & Prep',
     subtitle: 'Cream Checker & Brick',
-    description: 'Back-of-house supply and wash room featuring cream checker floor tiles, brick dado base, and utilitarian shelving bays.',
+    description: 'Back-of-house supply and wash room featuring cream checker floor tiles, brick dado base, wall rails, and module blanking plugs.',
     wallStructureLabel: 'Plaster & Brick Dado (4.0T)',
     supportsCustomFootprint: true,
   },
@@ -269,8 +274,8 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     archetypeId: 'hearth_lounge',
     label: 'Hearth Lounge',
     subtitle: 'Terracotta & Warm Timber',
-    description: 'Cozy fireside guest seating room with terracotta pavers, deep roasted-oak beams, and warm acoustic plaster.',
-    wallStructureLabel: 'Timber-Framed Plaster (4.0T)',
+    description: 'Cozy fireside guest seating room with terracotta pavers, deep roasted-oak headers, and warm acoustic plaster.',
+    wallStructureLabel: 'Masonry Plaster (0.45T · 4.0T)',
     supportsCustomFootprint: true,
   },
   {
@@ -279,7 +284,7 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     label: 'Stone Patio',
     subtitle: 'Flagstone & Low Railings',
     description: 'Open-air courtyard terrace with irregular flagstones, cut-stone plinth, and low timber-and-stone perimeter railings.',
-    wallStructureLabel: 'Low Courtyard Parapet (1.2T)',
+    wallStructureLabel: 'Low Courtyard Parapet (0.85T)',
     supportsCustomFootprint: true,
   },
   {
@@ -287,8 +292,8 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     archetypeId: 'entry_courtyard',
     label: 'Entry Courtyard',
     subtitle: 'Flagstone & Front Archway',
-    description: 'Street-facing entrance hub with stepped stone stairs, wide timber threshold archway, and welcoming lantern framing.',
-    wallStructureLabel: 'Stepped Entry Archway',
+    description: 'Street-facing entrance hub with stepped stone stairs, wide threshold apron, and welcoming courtyard framing.',
+    wallStructureLabel: 'Stepped Entry Courtyard',
     supportsCustomFootprint: true,
   },
   {
@@ -297,7 +302,7 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     connectorStyle: 'timber',
     label: 'Timber Connector',
     subtitle: '2×4 Oak Breezeway',
-    description: 'Flexible enclosed timber-framed corridor joining adjoining rooms with full-height oak posts and warm floorboards.',
+    description: 'Flexible enclosed timber-framed corridor joining adjoining rooms with unified masonry piers and warm floorboards.',
     wallStructureLabel: 'Timber Corridor (2×4)',
     supportsCustomFootprint: false,
   },
@@ -307,9 +312,43 @@ export const ROOM_SPECIMEN_OPTIONS: readonly RoomSpecimenOption[] = [
     connectorStyle: 'glass',
     label: 'Glass Connector',
     subtitle: '2×4 Sunlit Gallery',
-    description: 'Translucent sage-iron conservatory walkway with overhead glass ribs linking sunlit wings.',
+    description: 'Translucent sage-iron conservatory walkway with overhead glass ribs and cutaway collar linking sunlit wings.',
     wallStructureLabel: 'Glazed Conservatory Span',
     supportsCustomFootprint: false,
+  },
+  // Multi-Room Composite Presets (Pass 2)
+  {
+    id: 'composite_full_cafe',
+    archetypeId: 'brew_hall',
+    label: 'Full Café Composite',
+    subtitle: 'Entry · Brew · Pantry · Hearth · Glasshouse',
+    description: 'Complete 5-room café wing auditing T-junction piers, shared dado partitions, open-zone floor inlays, portal arches, vault bulkheads, and dynamic glasshouse cutaway collars.',
+    wallStructureLabel: '5-Room Multi-Wing Composite',
+    supportsCustomFootprint: false,
+    isComposite: true,
+    roomCount: 5,
+  },
+  {
+    id: 'composite_brew_glasshouse',
+    archetypeId: 'brew_hall',
+    label: 'Brew Hall + Glasshouse',
+    subtitle: 'Vault Bulkheads · Cutaway Collar · Portal',
+    description: 'Two-room conservatory suite validating Roof-to-Wall Vault Bulkheads (#15), Dynamic Glasshouse Cutaway Collar (#19), shared Portal Doorway Arch (#11), and Threshold Strip (#5).',
+    wallStructureLabel: '2-Room Conservatory Composite',
+    supportsCustomFootprint: false,
+    isComposite: true,
+    roomCount: 2,
+  },
+  {
+    id: 'composite_pantry_hearth',
+    archetypeId: 'pantry_boh',
+    label: 'Pantry & Hearth Suite',
+    subtitle: 'T-Junctions · Dado Partitions · Inlays · Plugs',
+    description: 'Three-room masonry suite validating T-junction piers (#10), double-faced dado partitions (#12), open-zone floor inlay borders (#6), and module blanking plugs (#22).',
+    wallStructureLabel: '3-Room Partition Composite',
+    supportsCustomFootprint: false,
+    isComposite: true,
+    roomCount: 3,
   },
 ] as const;
 
@@ -342,6 +381,7 @@ export interface RoomSpecimenConfig {
 export interface CompiledRoomSpecimen {
   option: RoomSpecimenOption;
   lot: PlacedLot;
+  lots: PlacedLot[];
   geometry: SolvedWorldGeometry;
   scene: CompiledCompositeScene;
   meshes: Compiled3DWorldMeshes;
@@ -357,6 +397,11 @@ export interface CompiledRoomSpecimen {
     sconces: number;
     archways: number;
     barrelVaults: number;
+    cutawayCollars: number;
+    blankingPlugs: number;
+    stationRails: number;
+    floorInlays: number;
+    thresholdSaddles: number;
     triangles: number;
     vertices: number;
     inkSegments: number;
@@ -369,10 +414,33 @@ export function getRoomSpecimenOption(presetId: RoomSpecimenPresetId): RoomSpeci
   return ROOM_SPECIMEN_OPTIONS.find((opt) => opt.id === presetId) ?? ROOM_SPECIMEN_OPTIONS[0];
 }
 
-export function createRoomSpecimenLot(
+export function createRoomSpecimenLots(
   presetId: RoomSpecimenPresetId,
   footprint: RoomFootprintPreset
-): PlacedLot {
+): PlacedLot[] {
+  if (presetId === 'composite_full_cafe') {
+    return [
+      { id: 'comp-full-entry', archetypeId: 'entry_courtyard', x: 3, y: 11, rotation: 0, isEntranceHub: true },
+      { id: 'comp-full-pantry', archetypeId: 'pantry_boh', x: 0, y: 0, rotation: 0 },
+      { id: 'comp-full-hearth', archetypeId: 'hearth_lounge', x: 8, y: 0, rotation: 0 },
+      { id: 'comp-full-brew', archetypeId: 'brew_hall', x: 8, y: 8, rotation: 0 },
+      { id: 'comp-full-glass', archetypeId: 'glasshouse', x: 16, y: 8, rotation: 0 },
+    ];
+  }
+  if (presetId === 'composite_brew_glasshouse') {
+    return [
+      { id: 'comp-bg-brew', archetypeId: 'brew_hall', x: 0, y: 0, rotation: 0 },
+      { id: 'comp-bg-glass', archetypeId: 'glasshouse', x: 8, y: 0, rotation: 0 },
+    ];
+  }
+  if (presetId === 'composite_pantry_hearth') {
+    return [
+      { id: 'comp-ph-pantry', archetypeId: 'pantry_boh', x: 0, y: 0, rotation: 0 },
+      { id: 'comp-ph-hearth', archetypeId: 'hearth_lounge', x: 8, y: 0, rotation: 0 },
+      { id: 'comp-ph-brew', archetypeId: 'brew_hall', x: 8, y: 8, rotation: 0 },
+    ];
+  }
+
   const option = getRoomSpecimenOption(presetId);
   const lot: PlacedLot = {
     id: `specimen-${option.id}`,
@@ -396,11 +464,18 @@ export function createRoomSpecimenLot(
     lot.paintedTiles = paintedTiles;
   }
 
-  return lot;
+  return [lot];
+}
+
+export function createRoomSpecimenLot(
+  presetId: RoomSpecimenPresetId,
+  footprint: RoomFootprintPreset
+): PlacedLot {
+  return createRoomSpecimenLots(presetId, footprint)[0];
 }
 
 /**
- * Compiles a single cutaway (or full-enclosure) room specimen directly through
+ * Compiles a standalone room or multi-room composite specimen directly through
  * `diorama-core`'s `solveWorldGeometry` -> `compileCompositeScene` -> `buildCafe3DMeshBatches`.
  */
 export function compileRoomSpecimen(
@@ -410,11 +485,12 @@ export function compileRoomSpecimen(
   cutawayEnabled = true
 ): CompiledRoomSpecimen {
   const option = getRoomSpecimenOption(presetId);
-  const lot = createRoomSpecimenLot(presetId, footprint);
-  const geometry = dioramaGrid.solveWorldGeometry([lot]);
+  const lots = createRoomSpecimenLots(presetId, footprint);
+  const lot = lots[0];
+  const geometry = dioramaGrid.solveWorldGeometry(lots);
   const rawScene = compileCompositeScene(geometry, cameraAngle);
 
-  // If user requests Full Enclosure preview, elevate cutaway walls & cropped piers cleanly on a shallow clone
+  // If user requests Full Enclosure preview, elevate cutaway walls, cropped piers & glasshouse vaults cleanly
   let scene = rawScene;
   if (!cutawayEnabled && option.archetypeId !== 'stone_patio') {
     const elevatedWalls = rawScene.z2.walls.map((w) => {
@@ -443,6 +519,10 @@ export function compileRoomSpecimen(
     const elevatedArchways = rawScene.z3.archways.map((a) =>
       a.isCutaway ? { ...a, isCutaway: false, dividerStyle: 'solid' as const, wallHeight: 4.0 } : a
     );
+    const elevatedVaults = rawScene.z4.barrelVaults.map((v) => ({
+      ...v,
+      cutawayEnabled: false,
+    }));
     scene = {
       ...rawScene,
       z2: {
@@ -461,6 +541,7 @@ export function compileRoomSpecimen(
       z4: {
         ...rawScene.z4,
         cornerPosts: elevatedCornerPosts,
+        barrelVaults: elevatedVaults,
       },
     };
   }
@@ -491,6 +572,7 @@ export function compileRoomSpecimen(
   return {
     option,
     lot,
+    lots,
     geometry,
     scene,
     meshes,
@@ -506,6 +588,11 @@ export function compileRoomSpecimen(
       sconces: meshes.sconceAnchors.length,
       archways: scene.z3.archways.length,
       barrelVaults: scene.z4.barrelVaults.length,
+      cutawayCollars: meshes.fixtureMetrics.cutawayCollars,
+      blankingPlugs: meshes.fixtureMetrics.blankingPlugs,
+      stationRails: meshes.fixtureMetrics.stationRails,
+      floorInlays: scene.z1.floorInlays.length,
+      thresholdSaddles: scene.z1.thresholdSaddles.length,
       triangles: meshes.totalTriangles,
       vertices: meshes.totalVertices,
       inkSegments: meshes.inkLines.segmentCount,

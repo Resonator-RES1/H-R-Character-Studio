@@ -90,10 +90,29 @@ export const COMPOSITE_METRICS = {
   windowWidth: 1.5,
   windowHeight: 1.8,
   windowSillZ: 1.0,
+  /** Secondary gauge — Window casing depth (0.50T -> ±0.250T) & jamb width (0.11T) */
+  windowCasingDepth: 0.5,
+  windowCasingHalfDepth: 0.25,
+  windowCasingWidth: 0.11,
+  /** Simple beveled window sill projection (+0.10T past wall face -> ±0.325T) */
+  windowSillProjection: 0.1,
+  /** Thickened window mullions (0.09T -> ±0.045T) with zero sub-tracery */
+  windowMullionWidth: 0.09,
   /** Minimum clearance from any perpendicular T-junction wall or corner pier */
   windowJunctionBuffer: 1.0,
   /** Minimum clear unobstructed wall span required to place a window */
   windowMinClearSpan: 2.5,
+  /** Secondary gauge — Glasshouse barrel-vault ribs (0.16T wide × 0.18T deep) */
+  vaultRibWidth: 0.16,
+  vaultRibDepth: 0.18,
+  /** Secondary gauge — Dynamic Glasshouse Cutaway Collar (0.22T wide × 0.16T thick) */
+  glasshouseCollarWidth: 0.22,
+  glasshouseCollarThickness: 0.16,
+  /** Tier 4 — Station toe-kick plinth height (0.14T) & utility wall rail elevation (1.65T) */
+  stationToeKickHeight: 0.14,
+  stationWallRailZ: 1.65,
+  /** Tier 4 — Unused modular portal socket blanking plug width (2.00T) */
+  blankingPlugWidth: 2.0,
   cornerPostSize: 0.62,
   headerBeamThickness: 0.45,
   vaultApexRise: 0.68,
@@ -613,6 +632,8 @@ export interface Z4BarrelVaultRib {
   mergedSides: Record<CardinalDir, boolean>;
   /** Sides abutting another conservatory glass archetype (aligned sage rails & open portal) */
   glassPortalSides: Record<CardinalDir, boolean>;
+  /** True when camera-quadrant-aware Dynamic Glasshouse Cutaway Collar (#19) is active */
+  cutawayEnabled?: boolean;
   eaveZ: number;
   apexZ: number;
   frameSlot: MaterialSlotId;
@@ -2098,7 +2119,6 @@ export function compileCompositeScene(
     const outerPresets = outerEdges.map((e) => getEdgePreset(e).preset);
     const allLowStone = outerPresets.every((p) => p.perimeterProfile === 'half');
     const hasGlass = outerPresets.some((p) => p.slots.structuralFrame === 'sage_metal');
-    const hasPlaster = outerPresets.some((p) => p.slots.wallBody === 'butter_cream_plaster');
     const anyFullOuter = outerEdges.some((e) => getEdgeNaturalHeight(e) >= fullH - 0.01);
     const anyFullDivider = v.edges.some(
       (e) =>
@@ -2114,8 +2134,7 @@ export function compileCompositeScene(
     const uv = worldToCameraUV(v.x, v.y, cx, cy, angle);
 
     if (cInfo?.isConvex && !allLowStone && v.height >= fullH - 0.01) {
-      const postSlot: MaterialSlotId =
-        hasGlass && !hasPlaster ? 'sage_metal' : 'umber_timber';
+      const postSlot: MaterialSlotId = 'umber_timber';
       cornerPostVertices.add(v.key);
       cornerPosts.push({
         id: `post-${v.key}`,
@@ -2133,9 +2152,8 @@ export function compileCompositeScene(
         depth: uv.u + uv.v,
       });
     } else if (cInfo?.isConvex && !allLowStone && v.height >= cutH - 0.01) {
-      // Cropped 1.20T masonry corner pier where two front S-curve cutaway half-walls meet
-      const postSlot: MaterialSlotId =
-        hasGlass && !hasPlaster ? 'sage_metal' : 'umber_timber';
+      // Cropped 1.20T masonry corner pier where two front S-curve cutaway half-walls (or cutaway glass bays) meet
+      const postSlot: MaterialSlotId = 'umber_timber';
       cornerPostVertices.add(v.key);
       cornerPosts.push({
         id: `post-cut-${v.key}`,
@@ -2153,8 +2171,7 @@ export function compileCompositeScene(
         depth: uv.u + uv.v,
       });
     } else if (cInfo?.isConcave && (anyFullOuter || anyFullDivider) && !allLowStone) {
-      const postSlot: MaterialSlotId =
-        hasGlass && !hasPlaster ? 'sage_metal' : 'umber_timber';
+      const postSlot: MaterialSlotId = 'umber_timber';
       cornerPostVertices.add(v.key);
       cornerPosts.push({
         id: `post-concave-${v.key}`,
@@ -2173,8 +2190,7 @@ export function compileCompositeScene(
       });
     } else if (!cInfo && (anyFullOuter && anyHalfOuter) && !allLowStone) {
       // Rear full-to-half transition (e.g. Brew Hall 4.0T meeting Stone Courtyard railing)
-      const postSlot: MaterialSlotId =
-        hasGlass && !hasPlaster ? 'sage_metal' : 'umber_timber';
+      const postSlot: MaterialSlotId = 'umber_timber';
       cornerPostVertices.add(v.key);
       cornerPosts.push({
         id: `post-trans-${v.key}`,
@@ -3230,6 +3246,7 @@ export function compileCompositeScene(
       bulkheadSides,
       mergedSides,
       glassPortalSides,
+      cutawayEnabled: true,
       eaveZ: fullH,
       apexZ: fullH + COMPOSITE_METRICS.vaultApexRise,
       frameSlot: preset.slots.structuralFrame,
@@ -3241,14 +3258,14 @@ export function compileCompositeScene(
   barrelVaults.sort((a, b) => a.depth - b.depth);
 
   // =========================================================================
-  // 8b. Anchor Glasshouse Barrel-Vault Corners & Suppress Orphaned Z4 Pillars
-  //     - Every glasshouse barrel vault gets slender dark-sage (`sage_metal`) corner mullions
-  //       where glazing meets open patios or camera-front slab edges (never floating in midair).
+  // 8b. Anchor Glasshouse Barrel-Vault Corners in Unified 0.62T Masonry Piers (#9 / #18)
+  //     - Every glasshouse vault perimeter corner anchors into a unified 0.62T masonry pier
+  //       (full 4.00T at rear/flanking corners; cropped 1.20T cutaway pier at dead-front corner).
   //     - Suppress any Z4 corner post with 0 connected overhead header beams/timber beams
   //       and 0 connected glasshouse vault corners so no standalone orphan pillars remain.
   // =========================================================================
   const vaultCornerKeys = new Set<string>();
-  const postHalfM = COMPOSITE_METRICS.cornerPostSize * 0.5;
+  const postHalfM = COMPOSITE_METRICS.pierHalfSize;
   for (const vault of barrelVaults) {
     const corners: Array<[number, number]> = [
       [vault.clipMinX, vault.clipMinY],
@@ -3262,8 +3279,7 @@ export function compileCompositeScene(
       const k = vKey(snappedX, snappedY);
       vaultCornerKeys.add(k);
 
-      // Only add a slender sage_metal corner mullion when this corner sits on the glasshouse outer/patio perimeter
-      // (not buried inside a dissolved glass-to-glass seam or already occupied by a corner post)
+      // Skip corners buried inside a dissolved glass-to-glass seam or double bulkhead
       const isMergedX =
         (Math.abs(cxV - vault.clipMinX) < 0.05 && vault.mergedSides.W) ||
         (Math.abs(cxV - vault.clipMaxX) < 0.05 && vault.mergedSides.E);
@@ -3286,24 +3302,23 @@ export function compileCompositeScene(
       const isFrontY =
         (Math.abs(cyV - vault.clipMinY) < 0.05 && isFrontCutawayDir('N', angle)) ||
         (Math.abs(cyV - vault.clipMaxY) < 0.05 && isFrontCutawayDir('S', angle));
-      // Leave the dead-front two-cutaway corner completely unobstructed (Section 3 open foreground)
-      if (isFrontX && isFrontY) continue;
+      const isDeadFrontCorner = isFrontX && isFrontY && !isBulkheadX && !isBulkheadY;
 
       if (!cornerPostVertices.has(k)) {
         cornerPostVertices.add(k);
         const uv = worldToCameraUV(snappedX, snappedY, cx, cy, angle);
         cornerPosts.push({
-          id: `post-glass-${k}`,
+          id: isDeadFrontCorner ? `post-glass-cut-${k}` : `post-glass-${k}`,
           vx: snappedX,
           vy: snappedY,
           x0: snappedX - postHalfM,
           y0: snappedY - postHalfM,
           x1: snappedX + postHalfM,
           y1: snappedY + postHalfM,
-          height: fullH,
-          isCroppedCutaway: false,
+          height: isDeadFrontCorner ? cutH : fullH,
+          isCroppedCutaway: isDeadFrontCorner,
           isConcave: false,
-          slotId: 'sage_metal',
+          slotId: 'umber_timber',
           plinthBaseSlot: 'cut_stone',
           depth: uv.u + uv.v,
         });

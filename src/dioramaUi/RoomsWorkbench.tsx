@@ -340,7 +340,8 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     const engine = engineRef.current;
     if (!engineReady || !engine) return;
     const maxSpan = Math.max(specimen.metrics.boundsWidth, specimen.metrics.boundsHeight);
-    const tileHalfW = maxSpan <= 4 ? 54 : maxSpan <= 6 ? 42 : 34;
+    const tileHalfW =
+      maxSpan <= 4 ? 54 : maxSpan <= 6 ? 42 : maxSpan <= 9 ? 34 : maxSpan <= 16 ? 21 : 16;
     engine.setCamera({
       angle: cameraAngle,
       zoom,
@@ -598,14 +599,14 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
       className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden bg-[#0A1313]"
       data-testid="rooms-workbench"
     >
-      {/* Left Rail: Focused Room Selector */}
+      {/* Left Rail: Focused Room & Multi-Room Composite Selector */}
       <aside className="w-full lg:w-[258px] shrink-0 bg-[#0E1819] border-b lg:border-b-0 lg:border-r border-[#1E3130] overflow-y-auto p-3.5 space-y-4">
         <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#8FA8A7] px-1">
-            Rooms & Structures
+            Standalone Modules
           </h2>
           <div className="space-y-1">
-            {ROOM_SPECIMEN_OPTIONS.map((opt) => {
+            {ROOM_SPECIMEN_OPTIONS.filter((opt) => !opt.isComposite).map((opt) => {
               const active = opt.id === presetId;
               return (
                 <button
@@ -629,6 +630,62 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
                   <div
                     className={`text-[10.5px] leading-snug ${
                       active ? 'text-[#F0B493]' : 'text-[#738F8D]'
+                    }`}
+                  >
+                    {opt.subtitle}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <div className="h-px bg-[#1C2F2E]" />
+
+        <section className="space-y-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#8FA8A7] px-1">
+            Multi-Room Composites
+          </h2>
+          <div className="space-y-1">
+            {ROOM_SPECIMEN_OPTIONS.filter((opt) => opt.isComposite).map((opt) => {
+              const active = opt.id === presetId;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    unlockStudioAudio();
+                    playStudioSfx('key_tick', 0.7);
+                    setPresetId(opt.id);
+                    setOrbit({ yaw: 0, pitch: 0 });
+                  }}
+                  data-testid={`room-preset-${opt.id}`}
+                  aria-pressed={active}
+                  className={`w-full text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#52B3A6]/18 border-[#52B3A6]/70 text-[#FFF5EA]'
+                      : 'bg-transparent border-transparent text-[#B7CBC9] hover:bg-[#142324] hover:border-[#243B3A]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold leading-snug truncate">
+                      {opt.label}
+                    </span>
+                    {opt.roomCount && (
+                      <span
+                        className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+                          active
+                            ? 'bg-[#52B3A6]/25 text-[#CFEBE6]'
+                            : 'bg-[#162728] text-[#7E9C9A]'
+                        }`}
+                      >
+                        {opt.roomCount}R
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`text-[10.5px] leading-snug ${
+                      active ? 'text-[#9CD4CC]' : 'text-[#738F8D]'
                     }`}
                   >
                     {opt.subtitle}

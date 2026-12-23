@@ -316,6 +316,18 @@ export function mountCompiledRoomMeshes(
     });
   }
 
+  const sconceGlowMesh = mountAuxBatch(
+    meshes.sconceGlowBatch,
+    registry.getMaterial('sconce_glow'),
+    group.root,
+    group.ownedGeometries,
+    false,
+    false
+  );
+  if (sconceGlowMesh) {
+    group.nonExplodeAuxMeshes.push(sconceGlowMesh);
+  }
+
   const baseboardAoMesh = mountAuxBatch(
     meshes.baseboardAoBatch,
     registry.getMaterial('baseboard_ao'),

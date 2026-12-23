@@ -678,6 +678,13 @@ export async function createDioramaViewportEngine(
     if (bulbMat.emissive) {
       bulbMat.emissive.strength = 0.35 + rig.nightWarmth * 2.1 + rig.warmLampIntensity * 0.16;
     }
+    const glowMat = registry.getMaterial('sconce_glow') as { alpha?: number };
+    if (typeof glowMat.alpha === 'number') {
+      glowMat.alpha = Math.min(
+        0.78,
+        0.18 + rig.nightWarmth * 0.42 + Math.min(0.18, rig.warmLampIntensity * 0.05)
+      );
+    }
     const glassMat = registry.getMaterial('window_glass') as {
       emissive?: { strength: number };
     };

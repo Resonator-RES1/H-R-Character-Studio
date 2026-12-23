@@ -51,9 +51,20 @@ export type AuxiliaryBatchId =
   | 'windowGlass'
   | 'sconceBrass'
   | 'sconceBulb'
+  | 'sconceGlow'
   | 'closingDoor'
   | 'closingDoorSign'
   | 'baseboardAo';
+
+export interface CompiledFixtureMetrics {
+  archedWindows: number;
+  vaultBays: number;
+  cutawayCollars: number;
+  sconces: number;
+  stationToeKicks: number;
+  stationRails: number;
+  blankingPlugs: number;
+}
 
 export interface Compiled3DWorldMeshes {
   /** Opaque & translucent material batches grouped by MaterialSlotId */
@@ -62,10 +73,12 @@ export interface Compiled3DWorldMeshes {
   inkLines: Compiled3DLineBatch;
   /** Dedicated dual-state arched window glass sub-mesh (clear daylight <-> night emissive amber) */
   windowGlassBatch: CompiledAuxiliaryMeshBatch | null;
-  /** Dedicated 3D antique brass wall-lantern sconce frames (#8B5E34) */
+  /** Dedicated 3D geometric brass wall sconce frames (#8B5E34) */
   sconceBrassBatch: CompiledAuxiliaryMeshBatch | null;
-  /** Dedicated 3D emissive filament bulbs inside brass sconces (#FFD97D) */
+  /** Dedicated 3D emissive diffuser bulbs inside geometric wall sconces (#FFD97D) */
   sconceBulbBatch: CompiledAuxiliaryMeshBatch | null;
+  /** Dedicated warm additive radial wall glow pools behind geometric sconces (#20) */
+  sconceGlowBatch: CompiledAuxiliaryMeshBatch | null;
   /** Deterministic world-space anchors for additive radial sconce glow decals */
   sconceAnchors: SconceGlowAnchor3D[];
   /** Dedicated 3D wooden paneled entry door shown automatically during 22:45 Closing */
@@ -74,6 +87,8 @@ export interface Compiled3DWorldMeshes {
   closingDoorSignBatch: CompiledAuxiliaryMeshBatch | null;
   /** Z5 interior baseboard floor-contact AO strips (u=0 at wall -> u=1 clear floor) */
   baseboardAoBatch: CompiledAuxiliaryMeshBatch | null;
+  /** Deterministic component emission counters for Tier 3 & Tier 4 architectural elements */
+  fixtureMetrics: CompiledFixtureMetrics;
   totalTriangles: number;
   totalVertices: number;
 }
@@ -110,6 +125,15 @@ export class MeshBatchCollector {
   readonly emittedNewelKeys = new Set<string>();
   readonly emittedCutawayPostKeys = new Set<string>();
   readonly emittedPierKeys = new Set<string>();
+  readonly fixtureMetrics: CompiledFixtureMetrics = {
+    archedWindows: 0,
+    vaultBays: 0,
+    cutawayCollars: 0,
+    sconces: 0,
+    stationToeKicks: 0,
+    stationRails: 0,
+    blankingPlugs: 0,
+  };
 
   private getBuilder(slotId: MaterialSlotId): MutableBatchBuilder {
     let b = this.builders.get(slotId);
@@ -910,10 +934,12 @@ export class MeshBatchCollector {
       windowGlassBatch: finalizeAux('windowGlass'),
       sconceBrassBatch: finalizeAux('sconceBrass'),
       sconceBulbBatch: finalizeAux('sconceBulb'),
+      sconceGlowBatch: finalizeAux('sconceGlow'),
       sconceAnchors: this.sconceAnchors,
       closingDoorBatch: finalizeAux('closingDoor'),
       closingDoorSignBatch: finalizeAux('closingDoorSign'),
       baseboardAoBatch: finalizeAux('baseboardAo'),
+      fixtureMetrics: { ...this.fixtureMetrics },
       totalTriangles,
       totalVertices,
     };

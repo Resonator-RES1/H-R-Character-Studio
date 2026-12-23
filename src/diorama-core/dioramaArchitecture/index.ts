@@ -58,7 +58,6 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       junctionKeys.add(k);
       const isMasonryPier =
         !j.isLowRailingOnly &&
-        !(j.wallBodySlot === 'tinted_glass' && !j.isOpenFrame) &&
         (j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X' || j.isOpenFrame);
       if (isMasonryPier) {
         pierKeys.add(k);
@@ -72,16 +71,14 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
     if (p.height > 0.1) {
       const k = junctionVertexKey(p.vx, p.vy);
       cornerPostKeys.add(k);
-      if (p.slotId !== 'sage_metal') {
-        pierKeys.add(k);
-      }
+      pierKeys.add(k);
     }
   }
 
   const glassIndex = buildGlasshouseBoundaryIndex(scene.z4.barrelVaults);
   const { stubRailingWallIds, activeRailingVertexKeys } = analyzePatioRailings(scene.z2.walls);
 
-  // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, railings & eave headers
+  // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, rails, blanking plugs & eave headers
   for (let i = 0; i < scene.z2.walls.length; i++) {
     const w = scene.z2.walls[i];
     const glassSeam =
@@ -134,10 +131,10 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
     buildClosingDoor3D(collector, steps, sMin + pad, sMax - pad, 1.56, 0.36, true);
   }
 
-  // Z4 Corner posts (skipping interior timber posts that would clip through glasshouse vaults)
+  // Z4 Corner piers (skipping interior posts that would clip through glasshouse vaults)
   for (let i = 0; i < scene.z4.cornerPosts.length; i++) {
     const post = scene.z4.cornerPosts[i];
-    if (post.slotId !== 'sage_metal' && scene.z4.barrelVaults.length > 0) {
+    if (scene.z4.barrelVaults.length > 0) {
       const clipsInteriorVault = scene.z4.barrelVaults.some(
         (v) =>
           post.vx > v.clipMinX + 0.35 &&
@@ -150,8 +147,8 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
     buildCornerPost3D(collector, post);
   }
 
-  // Z4 Enclosed glasshouse curtain walls, barrel vaults & smooth 45° hipped corner miters
-  buildBarrelVaults3D(collector, scene.z4.barrelVaults, scene);
+  // Z4 Enclosed glasshouse curtain walls, barrel vaults (#18), cutaway collars (#19) & bulkheads (#15)
+  buildBarrelVaults3D(collector, scene.z4.barrelVaults, scene, pierKeys);
 
   return collector.finalize();
 }

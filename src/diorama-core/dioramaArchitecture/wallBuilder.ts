@@ -244,6 +244,11 @@ export function buildFloorsAndThresholds3D(
   }
 }
 
+/**
+ * Component #20 — Simplified Geometric Ligne Claire Wall Sconce + Warm Glow Pool.
+ * Replaces multi-tier pagoda lanterns with a crisp rectangular brass backplate, clean
+ * L-arm bracket, geometric cap shade, warm diffuser globe, and wall-hugging radial glow pool.
+ */
 export function buildWallBrassSconce3D(
   collector: MeshBatchCollector,
   wall: Z2WallSegment,
@@ -256,140 +261,107 @@ export function buildWallBrassSconce3D(
   idx: number
 ): void {
   const isH = wall.orientation === 'H';
-  const zMount = 2.4;
+  const zMount = 2.42;
   const wallFacePerp = inSign * halfT;
-  const wallNormalOffset = 0.088;
+  const wallNormalOffset = 0.095;
   const armPerp = inSign * (halfT + wallNormalOffset);
   const wx = isH ? sCoord : centerConst + armPerp;
   const wy = isH ? centerConst + armPerp : sCoord;
 
-  // 1. Stepped octagonal wall rosette escutcheon & mounting plinth
+  // 1. Crisp rectangular brass backplate flush on the 0.45T interior wall face
   const bpP0 = wallFacePerp;
   const bpP1 = wallFacePerp + inSign * 0.024;
   collector.addAuxWorldBox(
     'sconceBrass',
-    isH ? sCoord - 0.072 : Math.min(bpP0, bpP1) + centerConst,
-    isH ? Math.min(bpP0, bpP1) + centerConst : sCoord - 0.072,
-    zMount - 0.12,
-    isH ? sCoord + 0.072 : Math.max(bpP0, bpP1) + centerConst,
-    isH ? Math.max(bpP0, bpP1) + centerConst : sCoord + 0.072,
-    zMount + 0.16,
-    { inkEdges: true }
-  );
-  // Inner raised brass boss
-  const bossP1 = wallFacePerp + inSign * 0.04;
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    isH ? sCoord - 0.042 : Math.min(bpP1, bossP1) + centerConst,
-    isH ? Math.min(bpP1, bossP1) + centerConst : sCoord - 0.042,
-    zMount - 0.06,
-    isH ? sCoord + 0.042 : Math.max(bpP1, bossP1) + centerConst,
-    isH ? Math.max(bpP1, bossP1) + centerConst : sCoord + 0.042,
+    isH ? sCoord - 0.06 : Math.min(bpP0, bpP1) + centerConst,
+    isH ? Math.min(bpP0, bpP1) + centerConst : sCoord - 0.06,
+    zMount - 0.11,
+    isH ? sCoord + 0.06 : Math.max(bpP0, bpP1) + centerConst,
+    isH ? Math.max(bpP0, bpP1) + centerConst : sCoord + 0.06,
     zMount + 0.11,
+    { inkEdges: true }
+  );
+
+  // 2. Minimal horizontal L-arm bracket (zero scroll struts)
+  const armP0 = wallFacePerp + inSign * 0.018;
+  const armP1 = wallFacePerp + inSign * (wallNormalOffset + 0.018);
+  collector.addAuxWorldBox(
+    'sconceBrass',
+    isH ? sCoord - 0.018 : Math.min(armP0, armP1) + centerConst,
+    isH ? Math.min(armP0, armP1) + centerConst : sCoord - 0.018,
+    zMount + 0.055,
+    isH ? sCoord + 0.018 : Math.max(armP0, armP1) + centerConst,
+    isH ? Math.max(armP0, armP1) + centerConst : sCoord + 0.018,
+    zMount + 0.092,
     { inkEdges: false }
   );
 
-  // 2. Curved swan-neck bracket arm + lower scroll strut
-  const armP0 = wallFacePerp + inSign * 0.015;
-  const armP1 = wallFacePerp + inSign * (wallNormalOffset + 0.016);
+  // 3. Clean geometric brass shade cap & lower diffuser collar (zero pagoda tiers or finials)
+  const capR = 0.082;
   collector.addAuxWorldBox(
     'sconceBrass',
-    isH ? sCoord - 0.024 : Math.min(armP0, armP1) + centerConst,
-    isH ? Math.min(armP0, armP1) + centerConst : sCoord - 0.024,
-    zMount + 0.08,
-    isH ? sCoord + 0.024 : Math.max(armP0, armP1) + centerConst,
-    isH ? Math.max(armP0, armP1) + centerConst : sCoord + 0.024,
-    zMount + 0.125,
-    { inkEdges: false }
-  );
-  const strutP1 = wallFacePerp + inSign * (wallNormalOffset * 0.62);
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    isH ? sCoord - 0.018 : Math.min(armP0, strutP1) + centerConst,
-    isH ? Math.min(armP0, strutP1) + centerConst : sCoord - 0.018,
-    zMount - 0.02,
-    isH ? sCoord + 0.018 : Math.max(armP0, strutP1) + centerConst,
-    isH ? Math.max(armP0, strutP1) + centerConst : sCoord + 0.018,
-    zMount + 0.08,
-    { inkEdges: false }
-  );
-
-  // 3. Tiered pagoda lantern hood + spire finial
-  const eaveR = 0.145;
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    wx - eaveR,
-    wy - eaveR,
+    wx - capR,
+    wy - capR,
     zMount + 0.01,
-    wx + eaveR,
-    wy + eaveR,
-    zMount + 0.06,
+    wx + capR,
+    wy + capR,
+    zMount + 0.062,
     { inkEdges: true }
   );
+  const rimR = 0.064;
   collector.addAuxWorldBox(
     'sconceBrass',
-    wx - 0.095,
-    wy - 0.095,
-    zMount + 0.06,
-    wx + 0.095,
-    wy + 0.095,
-    zMount + 0.115,
+    wx - rimR,
+    wy - rimR,
+    zMount - 0.185,
+    wx + rimR,
+    wy + rimR,
+    zMount - 0.16,
     { inkEdges: true }
   );
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    wx - 0.036,
-    wy - 0.036,
-    zMount + 0.115,
-    wx + 0.036,
-    wy + 0.036,
-    zMount + 0.175,
-    { inkEdges: false }
-  );
 
-  // 4. Tapered lower gallery + drop finial
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    wx - 0.092,
-    wy - 0.092,
-    zMount - 0.27,
-    wx + 0.092,
-    wy + 0.092,
-    zMount - 0.215,
-    { inkEdges: true }
-  );
-  collector.addAuxWorldBox(
-    'sconceBrass',
-    wx - 0.042,
-    wy - 0.042,
-    zMount - 0.33,
-    wx + 0.042,
-    wy + 0.042,
-    zMount - 0.27,
-    { inkEdges: false }
-  );
-
-  // 5. Four delicate corner lantern mullions + glowing warm filament glass globe
-  const cageR = 0.102;
-  for (const [dx, dy] of [
-    [-cageR, -cageR],
-    [cageR, -cageR],
-    [cageR, cageR],
-    [-cageR, cageR],
-  ]) {
-    collector.addInkSegment(wx + dx, wy + dy, zMount - 0.215, wx + dx, wy + dy, zMount + 0.01);
-  }
-
-  const bulbR = 0.078;
+  // 4. Geometric warm diffuser globe
+  const bulbR = 0.054;
   collector.addAuxWorldBox(
     'sconceBulb',
     wx - bulbR,
     wy - bulbR,
-    zMount - 0.205,
+    zMount - 0.16,
     wx + bulbR,
     wy + bulbR,
-    zMount - 0.005
+    zMount + 0.01
   );
+
+  // 5. Wall-hugging warm additive radial glow pool (clamped strictly inside host wall span)
+  const glowHalfW = 0.62;
+  const glowS0 = Math.max(wallMinS + 0.14, sCoord - glowHalfW);
+  const glowS1 = Math.min(wallMaxS - 0.14, sCoord + glowHalfW);
+  const glowZ0 = 1.55;
+  const glowZ1 = 3.25;
+  if (glowS1 - glowS0 > 0.25) {
+    const glowPerp = wallFacePerp + inSign * 0.016;
+    const ptGlow = (s: number, z: number): [number, number, number] =>
+      isH ? [s, centerConst + glowPerp, z] : [centerConst + glowPerp, s, z];
+    const nIn: [number, number, number] = isH ? [0, 0, inSign] : [inSign, 0, 0];
+    const u0 = (glowS0 - (sCoord - glowHalfW)) / (glowHalfW * 2);
+    const u1 = (glowS1 - (sCoord - glowHalfW)) / (glowHalfW * 2);
+    collector.addAuxWorldQuad(
+      'sconceGlow',
+      ptGlow(glowS0, glowZ0),
+      ptGlow(glowS1, glowZ0),
+      ptGlow(glowS1, glowZ1),
+      ptGlow(glowS0, glowZ1),
+      nIn,
+      [
+        [u0, 0],
+        [u1, 0],
+        [u1, 1],
+        [u0, 1],
+      ]
+    );
+  }
+
+  collector.fixtureMetrics.sconces += 1;
 
   const inX = isH ? 0 : inSign;
   const inY = isH ? inSign : 0;
@@ -397,7 +369,7 @@ export function buildWallBrassSconce3D(
     id: `sconce-${wall.id}-${idx}`,
     worldX: wx,
     worldY: wy,
-    worldZ: zMount - 0.1,
+    worldZ: zMount - 0.08,
     inX,
     inY,
     phase: Math.abs(wx * 13.7 + wy * 7.3) % (Math.PI * 2),
@@ -407,6 +379,281 @@ export function buildWallBrassSconce3D(
     wallMinS,
     wallMaxS,
   });
+}
+
+/**
+ * Component #21 — Station Toe-Kick Plinths & Wall Rails.
+ * - Grounded `0.14T` dark-timber toe-kick plinth seated flush along the interior dado face
+ *   (`0.243T -> 0.252T`, locking right up to the `0.25T` quarter-tile counter boundary)
+ * - Clean horizontal timber cleat + cantilevered brass utility rail at `z = 1.65T` on
+ *   unobstructed full-height interior service walls (strictly hidden on clipped cutaway faces).
+ */
+export function buildStationToeKickAndWallRails3D(
+  collector: MeshBatchCollector,
+  wall: Z2WallSegment,
+  centerConst: number,
+  halfT: number,
+  effMin: number,
+  effMax: number,
+  isFullHeightSolid: boolean,
+  winRanges: ReadonlyArray<{ s0: number; s1: number }>
+): void {
+  const isServiceArchetype =
+    wall.archetypeId === 'brew_hall' ||
+    wall.archetypeId === 'pantry_boh' ||
+    wall.archetypeId === 'hearth_lounge';
+  if (!isServiceArchetype || effMax - effMin < 0.6) return;
+
+  const isH = wall.orientation === 'H';
+  const dadoRelief = COMPOSITE_METRICS.dadoFaceRelief; // 0.018T
+  const toeKickH = COMPOSITE_METRICS.stationToeKickHeight; // 0.14T
+  const toeKickDepth = 0.012;
+  const sides: Array<1 | -1> =
+    wall.kind === 'divider'
+      ? [-1, 1]
+      : wall.outwardDir === 'S' || wall.outwardDir === 'E'
+        ? [-1]
+        : [1];
+
+  // 1. Grounded Station Toe-Kick Plinth along interior dado base (0.00T..0.14T)
+  for (const side of sides) {
+    const faceBase = halfT + dadoRelief; // 0.243T
+    const p0 = side > 0 ? faceBase : -faceBase - toeKickDepth;
+    const p1 = side > 0 ? faceBase + toeKickDepth : -faceBase;
+    if (isH) {
+      collector.addWorldBox(
+        'umber_timber',
+        effMin,
+        centerConst + p0,
+        0,
+        effMax,
+        centerConst + p1,
+        toeKickH,
+        { skipBottom: true }
+      );
+      collector.addInkSegment(
+        effMin,
+        centerConst + (side > 0 ? p1 : p0),
+        toeKickH,
+        effMax,
+        centerConst + (side > 0 ? p1 : p0),
+        toeKickH
+      );
+    } else {
+      collector.addWorldBox(
+        'umber_timber',
+        centerConst + p0,
+        effMin,
+        0,
+        centerConst + p1,
+        effMax,
+        toeKickH,
+        { skipBottom: true }
+      );
+      collector.addInkSegment(
+        centerConst + (side > 0 ? p1 : p0),
+        effMin,
+        toeKickH,
+        centerConst + (side > 0 ? p1 : p0),
+        effMax,
+        toeKickH
+      );
+    }
+    collector.fixtureMetrics.stationToeKicks += 1;
+  }
+
+  // 2. Interior Station Wall Rail on unobstructed full-height service/prep walls only
+  if (!isFullHeightSolid || (wall.archetypeId !== 'brew_hall' && wall.archetypeId !== 'pantry_boh')) {
+    return;
+  }
+
+  // Compute unobstructed non-window sub-spans along [effMin..effMax]
+  const clearRuns: Array<[number, number]> = [];
+  let cursor = effMin + 0.22;
+  for (const wr of winRanges) {
+    if (wr.s0 - 0.14 > cursor) {
+      clearRuns.push([cursor, wr.s0 - 0.14]);
+    }
+    cursor = Math.max(cursor, wr.s1 + 0.14);
+  }
+  if (effMax - 0.22 > cursor) {
+    clearRuns.push([cursor, effMax - 0.22]);
+  }
+
+  const railZ = COMPOSITE_METRICS.stationWallRailZ; // 1.65T
+  for (const [r0, r1] of clearRuns) {
+    const span = r1 - r0;
+    if (span < 0.95) continue;
+    const clampedSpan = Math.min(span, 2.6);
+    const mid = (r0 + r1) * 0.5;
+    const a = mid - clampedSpan * 0.5;
+    const b = mid + clampedSpan * 0.5;
+
+    for (const side of sides) {
+      const cleatP0 = side > 0 ? halfT : -halfT - 0.024;
+      const cleatP1 = side > 0 ? halfT + 0.024 : -halfT;
+      const barP0 = side > 0 ? halfT + 0.048 : -halfT - 0.072;
+      const barP1 = side > 0 ? halfT + 0.072 : -halfT - 0.048;
+
+      // Horizontal timber backing rail cleat
+      if (isH) {
+        collector.addWorldBox(
+          'umber_timber',
+          a,
+          centerConst + cleatP0,
+          railZ - 0.032,
+          b,
+          centerConst + cleatP1,
+          railZ + 0.032,
+          { inkTop: true }
+        );
+      } else {
+        collector.addWorldBox(
+          'umber_timber',
+          centerConst + cleatP0,
+          a,
+          railZ - 0.032,
+          centerConst + cleatP1,
+          b,
+          railZ + 0.032,
+          { inkTop: true }
+        );
+      }
+
+      // Cantilevered brass rail bar + 2 end standoff pegs
+      collector.addAuxWorldBox(
+        'sconceBrass',
+        isH ? a + 0.06 : centerConst + barP0,
+        isH ? centerConst + barP0 : a + 0.06,
+        railZ - 0.014,
+        isH ? b - 0.06 : centerConst + barP1,
+        isH ? centerConst + barP1 : b - 0.06,
+        railZ + 0.014,
+        { inkEdges: false }
+      );
+      for (const pegS of [a + 0.12, b - 0.12]) {
+        const pegP0 = side > 0 ? halfT + 0.02 : -halfT - 0.056;
+        const pegP1 = side > 0 ? halfT + 0.056 : -halfT - 0.02;
+        collector.addAuxWorldBox(
+          'sconceBrass',
+          isH ? pegS - 0.016 : centerConst + pegP0,
+          isH ? centerConst + pegP0 : pegS - 0.016,
+          railZ - 0.016,
+          isH ? pegS + 0.016 : centerConst + pegP1,
+          isH ? centerConst + pegP1 : pegS + 0.016,
+          railZ + 0.016,
+          { inkEdges: false }
+        );
+      }
+      collector.fixtureMetrics.stationRails += 1;
+    }
+  }
+}
+
+/**
+ * Component #22 — Module Joinery & Blanking Plugs.
+ * Seals unused centered 2.00T modular portal sockets on full-height outer walls:
+ * - Windowless outer bays: full `0.00T..3.20T` recessed masonry portal blanking plug & tie-plate
+ * - Windowed outer bays: lower-dado `0.00T..1.00T` portal-socket threshold blanking plug & joinery
+ *   expansion seams seated cleanly beneath the window sill datum (`1.00T`)
+ * Automatically hidden on cutaway walls.
+ */
+export function buildModuleBlankingPlug3D(
+  collector: MeshBatchCollector,
+  wall: Z2WallSegment,
+  centerConst: number,
+  halfT: number,
+  effMin: number,
+  effMax: number,
+  isFullHeightSolid: boolean,
+  winRanges: ReadonlyArray<{ s0: number; s1: number }>
+): boolean {
+  if (!isFullHeightSolid || wall.kind !== 'outer' || !wall.outwardDir) return false;
+  if (
+    wall.wallBodySlot === 'tinted_glass' ||
+    wall.archetypeId === 'stone_patio' ||
+    wall.archetypeId === 'entry_courtyard'
+  ) {
+    return false;
+  }
+
+  const availSpan = effMax - effMin;
+  if (availSpan < 2.15) return false;
+
+  const plugW = Math.min(COMPOSITE_METRICS.blankingPlugWidth, availSpan - 0.35); // up to 2.00T
+  const midS = (effMin + effMax) * 0.5;
+  const pMin = midS - plugW * 0.5;
+  const pMax = midS + plugW * 0.5;
+  const windowOverlapsSocket = winRanges.some((wr) => wr.s1 > pMin - 0.25 && wr.s0 < pMax + 0.25);
+
+  const isH = wall.orientation === 'H';
+  const plugBotZ = COMPOSITE_METRICS.dadoBandHeight; // 1.00T
+  const plugTopZ = COMPOSITE_METRICS.archHeight; // 3.20T
+  const jambW = 0.11;
+  const trimHalfD = halfT + 0.018; // ±0.243T flush with dado relief
+
+  const addPlugBox = (
+    slot: MaterialSlotId,
+    sA: number,
+    sB: number,
+    pHalf: number,
+    zA: number,
+    zB: number,
+    inkTop = false
+  ) => {
+    if (isH) {
+      collector.addWorldBox(slot, sA, centerConst - pHalf, zA, sB, centerConst + pHalf, zB, {
+        skipBottom: zA <= 0.01,
+        inkTop,
+      });
+    } else {
+      collector.addWorldBox(slot, centerConst - pHalf, sA, zA, centerConst + pHalf, sB, zB, {
+        skipBottom: zA <= 0.01,
+        inkTop,
+      });
+    }
+  };
+
+  // Lower modular portal socket base tie-plate (0.00T..0.24T) sealing unused doorway threshold
+  addPlugBox('cut_stone', pMin - 0.04, pMax + 0.04, trimHalfD + 0.008, 0, 0.24, true);
+
+  if (windowOverlapsSocket) {
+    // Lower-dado modular joinery seams flanking the sealed 2.00T socket beneath the 1.00T sill
+    for (const side of [-1, 1] as const) {
+      const faceP = centerConst + side * (trimHalfD + 0.006);
+      if (isH) {
+        collector.addInkSegment(pMin, faceP, 0.24, pMin, faceP, plugBotZ);
+        collector.addInkSegment(pMax, faceP, 0.24, pMax, faceP, plugBotZ);
+      } else {
+        collector.addInkSegment(faceP, pMin, 0.24, faceP, pMin, plugBotZ);
+        collector.addInkSegment(faceP, pMax, 0.24, faceP, pMax, plugBotZ);
+      }
+    }
+    collector.fixtureMetrics.blankingPlugs += 1;
+    return false;
+  }
+
+  // Full-height windowless modular blanking plug surround (1.00T..3.20T)
+  addPlugBox('cut_stone', pMin - 0.04, pMax + 0.04, trimHalfD + 0.008, plugBotZ - 0.04, plugBotZ + 0.05, true);
+  addPlugBox('plaster_cap', pMin, pMin + jambW, trimHalfD, plugBotZ + 0.05, plugTopZ - 0.11, false);
+  addPlugBox('plaster_cap', pMax - jambW, pMax, trimHalfD, plugBotZ + 0.05, plugTopZ - 0.11, false);
+  addPlugBox('plaster_cap', pMin - 0.03, pMax + 0.03, trimHalfD + 0.008, plugTopZ - 0.11, plugTopZ, true);
+
+  for (const side of [-1, 1] as const) {
+    const faceP = centerConst + side * (trimHalfD + 0.006);
+    if (isH) {
+      collector.addInkSegment(pMin, faceP, 0.24, pMin, faceP, plugTopZ);
+      collector.addInkSegment(pMax, faceP, 0.24, pMax, faceP, plugTopZ);
+      collector.addInkSegment(pMin, faceP, plugTopZ, pMax, faceP, plugTopZ);
+    } else {
+      collector.addInkSegment(faceP, pMin, 0.24, faceP, pMin, plugTopZ);
+      collector.addInkSegment(faceP, pMax, 0.24, faceP, pMax, plugTopZ);
+      collector.addInkSegment(faceP, pMin, plugTopZ, faceP, pMax, plugTopZ);
+    }
+  }
+
+  collector.fixtureMetrics.blankingPlugs += 1;
+  return true;
 }
 
 export function buildWallSegment3D(
@@ -545,7 +792,11 @@ export function buildWallSegment3D(
       const winSpan = b - a;
       const archRise = Math.min(winSpan * 0.44, w.heightTiles * 0.36);
       const springZ = headZ - archRise;
+      const archSteps = 14;
 
+      collector.fixtureMetrics.archedWindows += 1;
+
+      // Lower masonry wall beneath window sill (0.00T..sillZ)
       collector.addWallPrismSlice(
         wall.wallBodySlot,
         wall.wallBodySlot,
@@ -564,7 +815,7 @@ export function buildWallSegment3D(
         false
       );
 
-      const archSteps = 8;
+      // Arched masonry spandrel above window soffit (14 uniform angular segments)
       for (let k = 0; k < archSteps; k++) {
         const t0 = k / archSteps;
         const t1 = (k + 1) / archSteps;
@@ -599,8 +850,11 @@ export function buildWallSegment3D(
         collector.addInkSegment(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
       }
 
-      const frameT = 0.075;
-      const frameHalfT = halfT * 0.68;
+      // Component #16 & #17 — Simplified Arched Window Casing (0.50T deep × 0.11T wide)
+      // & Beveled Projecting Window Sill (+0.10T projection; zero corbels, zero keystones)
+      const casingW = COMPOSITE_METRICS.windowCasingWidth; // 0.11T
+      const casingHalfD = COMPOSITE_METRICS.windowCasingHalfDepth; // 0.250T (0.50T deep)
+      const sillProj = COMPOSITE_METRICS.windowSillProjection; // +0.10T past 0.225T wall face
       const addWinBox = (
         slot: MaterialSlotId,
         sA: number,
@@ -622,52 +876,33 @@ export function buildWallSegment3D(
         }
       };
 
-      // Projecting chiseled timber/stone window sill with dual corbel brackets & arch keystone
-      const sillOverhang = 0.075;
+      // #17 Simple beveled projecting sill ledge (+0.10T projection, zero under-sill corbels)
       addWinBox(
         w.frameSlot,
-        a - 0.065,
-        b + 0.065,
-        -halfT - sillOverhang,
-        halfT + sillOverhang,
+        a - 0.06,
+        b + 0.06,
+        -halfT - sillProj * 0.78,
+        halfT + sillProj * 0.78,
         sillZ - 0.02,
+        sillZ + 0.055,
+        false
+      );
+      addWinBox(
+        w.frameSlot,
+        a - 0.08,
+        b + 0.08,
+        -halfT - sillProj,
+        halfT + sillProj,
+        sillZ + 0.055,
         sillZ + 0.105,
         true
       );
-      // Under-sill timber corbel brackets (left & right)
-      addWinBox(
-        w.frameSlot,
-        a + 0.04,
-        a + 0.16,
-        -halfT - sillOverhang * 0.72,
-        halfT + sillOverhang * 0.72,
-        sillZ - 0.12,
-        sillZ - 0.02
-      );
-      addWinBox(
-        w.frameSlot,
-        b - 0.16,
-        b - 0.04,
-        -halfT - sillOverhang * 0.72,
-        halfT + sillOverhang * 0.72,
-        sillZ - 0.12,
-        sillZ - 0.02
-      );
-      // Molded projecting outer side casings
-      addWinBox(w.frameSlot, a - 0.02, a + frameT, -halfT - 0.022, halfT + 0.022, sillZ + 0.1, springZ);
-      addWinBox(w.frameSlot, b - frameT, b + 0.02, -halfT - 0.022, halfT + 0.022, sillZ + 0.1, springZ);
-      // Carved stone keystone at the crown of the window arch
-      addWinBox(
-        'cut_stone',
-        mid - 0.095,
-        mid + 0.095,
-        -halfT - 0.036,
-        halfT + 0.036,
-        headZ - 0.07,
-        headZ + 0.12,
-        true
-      );
 
+      // Clean 0.50T deep × 0.11T wide outer side casings (zero carved crown keystone)
+      addWinBox(w.frameSlot, a, a + casingW, -casingHalfD, casingHalfD, sillZ + 0.105, springZ);
+      addWinBox(w.frameSlot, b - casingW, b, -casingHalfD, casingHalfD, sillZ + 0.105, springZ);
+
+      // 14-segment arched head casing ring (0.50T deep × 0.11T thick)
       for (let k = 0; k < archSteps; k++) {
         const t0 = k / archSteps;
         const t1 = (k + 1) / archSteps;
@@ -680,11 +915,11 @@ export function buildWallSegment3D(
           w.frameSlot,
           wall.orientation,
           centerConst,
-          frameHalfT,
+          casingHalfD,
           s0,
           s1,
-          Math.max(sillZ + 0.1, soffit0 - 0.062),
-          Math.max(sillZ + 0.1, soffit1 - 0.062),
+          Math.max(sillZ + 0.105, soffit0 - casingW),
+          Math.max(sillZ + 0.105, soffit1 - casingW),
           soffit0 + 0.01,
           soffit1 + 0.01,
           false,
@@ -694,41 +929,34 @@ export function buildWallSegment3D(
         );
       }
 
-      const mulT = 0.036;
+      // Thickened 0.09T primary cross-mullions (1 vertical + 1 transom; zero decorative sub-tracery)
+      const mulHalf = COMPOSITE_METRICS.windowMullionWidth * 0.5; // 0.045T (0.09T wide)
+      const mulDepthHalf = 0.085;
       const transomZ = springZ - 0.02;
       addWinBox(
         w.mullionSlot,
-        mid - mulT,
-        mid + mulT,
-        -frameHalfT * 0.62,
-        frameHalfT * 0.62,
-        sillZ + 0.1,
-        headZ - 0.05
+        mid - mulHalf,
+        mid + mulHalf,
+        -mulDepthHalf,
+        mulDepthHalf,
+        sillZ + 0.105,
+        headZ - casingW * 0.75
       );
       addWinBox(
         w.mullionSlot,
-        a + frameT,
-        b - frameT,
-        -frameHalfT * 0.62,
-        frameHalfT * 0.62,
-        transomZ - mulT,
-        transomZ + mulT
-      );
-      const lowMuntinZ = sillZ + (transomZ - sillZ) * 0.52;
-      addWinBox(
-        w.mullionSlot,
-        a + frameT,
-        b - frameT,
-        -frameHalfT * 0.55,
-        frameHalfT * 0.55,
-        lowMuntinZ - mulT * 0.8,
-        lowMuntinZ + mulT * 0.8
+        a + casingW,
+        b - casingW,
+        -mulDepthHalf,
+        mulDepthHalf,
+        transomZ - mulHalf,
+        transomZ + mulHalf
       );
 
-      const gS0 = a + frameT * 0.85;
-      const gS1 = b - frameT * 0.85;
+      // Translucent arched window glass pane (14 segments matching soffit chord exactly)
+      const gS0 = a + casingW * 0.85;
+      const gS1 = b - casingW * 0.85;
       const gSpan = Math.max(0.1, gS1 - gS0);
-      const glassBotZ = sillZ + 0.1;
+      const glassBotZ = sillZ + 0.105;
       const nPos: [number, number, number] = isH ? [0, 0, 1] : [1, 0, 0];
       const nNeg: [number, number, number] = isH ? [0, 0, -1] : [-1, 0, 0];
       for (let k = 0; k < archSteps; k++) {
@@ -736,8 +964,8 @@ export function buildWallSegment3D(
         const t1 = (k + 1) / archSteps;
         const gs0 = gS0 + gSpan * t0;
         const gs1 = gS0 + gSpan * t1;
-        const top0 = Math.max(glassBotZ + 0.05, springZ + Math.sin(Math.PI * t0) * (archRise - 0.03));
-        const top1 = Math.max(glassBotZ + 0.05, springZ + Math.sin(Math.PI * t1) * (archRise - 0.03));
+        const top0 = Math.max(glassBotZ + 0.05, springZ + Math.sin(Math.PI * t0) * (archRise - 0.04));
+        const top1 = Math.max(glassBotZ + 0.05, springZ + Math.sin(Math.PI * t1) * (archRise - 0.04));
         collector.addAuxWorldQuad(
           'windowGlass',
           ptWall(gs0, 0.018, glassBotZ),
@@ -932,6 +1160,31 @@ export function buildWallSegment3D(
     }
   }
 
+  // Component #21 — Station Toe-Kick Plinths & Wall Rails (aligned to canonical 0.45T wall face)
+  buildStationToeKickAndWallRails3D(
+    collector,
+    wall,
+    centerConst,
+    halfT,
+    effMin,
+    effMax,
+    isFullHeightSolid,
+    winRanges
+  );
+
+  // Component #22 — Module Joinery & Blanking Plugs sealing unused centered 2.00T portal sockets
+  const hasCenteredPlug = buildModuleBlankingPlug3D(
+    collector,
+    wall,
+    centerConst,
+    halfT,
+    effMin,
+    effMax,
+    isFullHeightSolid,
+    winRanges
+  );
+
+  // Component #20 — Simplified Geometric Wall Sconces + Warm Glow Pools (hidden on cutaway faces)
   if (
     isFullHeightSolid &&
     wall.kind === 'outer' &&
@@ -939,21 +1192,28 @@ export function buildWallSegment3D(
     effMax - effMin >= 1.9
   ) {
     const inSign: 1 | -1 = wall.outwardDir === 'S' || wall.outwardDir === 'E' ? -1 : 1;
+    const midS = (effMin + effMax) * 0.5;
     const candidateS: number[] = [];
     if (winRanges.length > 0) {
       for (const wr of winRanges) {
         candidateS.push(wr.s0 - 0.52);
         candidateS.push(wr.s1 + 0.52);
       }
+    } else if (hasCenteredPlug) {
+      // Flank the sealed 2.00T modular blanking plug cleanly
+      const plugHalf = COMPOSITE_METRICS.blankingPlugWidth * 0.5;
+      candidateS.push(midS - plugHalf - 0.42);
+      candidateS.push(midS + plugHalf + 0.42);
     } else {
-      candidateS.push((effMin + effMax) * 0.5);
+      candidateS.push(midS);
     }
 
     const placedS: number[] = [];
     for (const s of candidateS) {
-      if (s < effMin + 0.55 || s > effMax - 0.55) continue;
+      if (s < effMin + 0.45 || s > effMax - 0.45) continue;
+      if (sampleZAtS(s) < 3.45) continue;
       if (winRanges.some((wr) => s >= wr.s0 - 0.3 && s <= wr.s1 + 0.3)) continue;
-      if (placedS.some((ps) => Math.abs(ps - s) < 2.35)) continue;
+      if (placedS.some((ps) => Math.abs(ps - s) < 2.2)) continue;
       placedS.push(s);
       buildWallBrassSconce3D(collector, wall, centerConst, halfT, s, effMin, effMax, inSign, placedS.length);
     }
