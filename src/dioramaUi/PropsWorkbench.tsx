@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Layers,
   RotateCw,
   Search,
@@ -58,6 +59,23 @@ import {
   createDioramaViewportEngine,
   type DioramaViewportInstance,
 } from './dioramaStage/dioramaViewportEngine';
+import {
+  DioramaExportModal,
+  buildBlueprintOverridesJson,
+  buildDioramaIntegrationPrompt,
+  buildDioramaSystemUpdatePrompt,
+  buildPropTsModule,
+  buildPropsCatalogManifestJson,
+  buildStylePackExportJson,
+  downloadDataUrlPng,
+  downloadDioramaSystemUpdateZip,
+  downloadPropStarterKitZip,
+  exportSmartPropSpecimenToObj,
+  parseImportedPropConfig,
+  slugifyAssetFilename,
+  triggerFileDownload,
+  type PropExportSnapshot,
+} from './dioramaExport';
 import { DioramaStageBar } from './DioramaStageBar';
 import { UnifiedLightingPanel } from './UnifiedLightingPanel';
 
@@ -154,6 +172,9 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
   const [jsonExpanded, setJsonExpanded] = useState<boolean>(false);
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [exportOpen, setExportOpen] = useState<boolean>(false);
+  const [exportToast, setExportToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Exploded-View Blueprint Mode state (overrides preserved per prop UID on exit)
   const [blueprintActive, setBlueprintActive] = useState<boolean>(false);
@@ -298,6 +319,55 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
       blueprintSlots,
     ]
   );
+
+  const propExportSnapshot = useMemo<PropExportSnapshot>(
+    () => ({
+      item: selectedItem,
+      pedestalKind: specimenInputs.pedestalKind,
+      windZone,
+      cameraAngle,
+      propRotation,
+      lightingConfig,
+      evaluatedRig,
+      activePackId,
+      swatchOverrides,
+      activeSwatchId: activeInspectedSwatch?.id ?? inspectedSwatchId,
+      blueprintSlots,
+    }),
+    [
+      selectedItem,
+      specimenInputs.pedestalKind,
+      windZone,
+      cameraAngle,
+      propRotation,
+      lightingConfig,
+      evaluatedRig,
+      activePackId,
+      swatchOverrides,
+      activeInspectedSwatch,
+      inspectedSwatchId,
+      blueprintSlots,
+    ]
+  );
+
+  const showExportToast = useCallback((message: string) => {
+    setExportToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setExportToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync primary swatch hint when selecting a new prop or blueprint slot
   useEffect(() => {
@@ -530,10 +600,243 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
     try {
       await navigator.clipboard.writeText(configJson);
       setCopiedJson(true);
+      showExportToast('Copied prop config JSON to clipboard.');
       window.setTimeout(() => setCopiedJson(false), 1800);
     } catch {
       setCopiedJson(false);
     }
+  };
+
+  const getActivePropObj = () =>
+    engineRef.current?.exportActiveMeshesToObj(selectedItem.id) ??
+    exportSmartPropSpecimenToObj(specimenInputs);
+
+  const handleDownloadStarterKitZip = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const filename = downloadPropStarterKitZip(propExportSnapshot, getActivePropObj());
+    showExportToast(`Downloaded ${filename}`);
+  };
+
+  const handleCopyIntegrationGuide = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    try {
+      await navigator.clipboard.writeText(buildDioramaIntegrationPrompt('props'));
+      showExportToast('Copied Props & Assets integration guide.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleDownloadSnapshotPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({
+      title: selectedItem.name,
+      subtitle: `${pedestalLabel} · ${evaluatedRig.presetLabel}`,
+    });
+    if (!dataUrl) {
+      showExportToast('Stage snapshot unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(selectedItem.id);
+    downloadDataUrlPng(`${slug}-stage.png`, dataUrl);
+    showExportToast(`Saved ${slug}-stage.png`);
+  };
+
+  const handleDownloadTransparentPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({ transparent: true });
+    if (!dataUrl) {
+      showExportToast('Clear cutout unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(selectedItem.id);
+    downloadDataUrlPng(`${slug}-cutout.png`, dataUrl);
+    showExportToast(`Saved ${slug}-cutout.png`);
+  };
+
+  const handleDownloadTurnaroundPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.9);
+    const dataUrl = engine.captureTurnaroundDataUrl(
+      (angle) => {
+        engine.setCamera({
+          angle,
+          zoom,
+          focusWorld: specimenInputs.cameraFocusWorld,
+          tileHalfW: specimenInputs.heroTileHalfW,
+          yawOffsetDeg: 0,
+          pitchOffsetDeg: 0,
+        });
+      },
+      () => {
+        engine.setCamera({
+          angle: cameraAngle,
+          zoom,
+          focusWorld: specimenInputs.cameraFocusWorld,
+          tileHalfW: specimenInputs.heroTileHalfW,
+          yawOffsetDeg: orbit.yaw,
+          pitchOffsetDeg: orbit.pitch,
+        });
+      },
+      `${selectedItem.name} — 4-Angle Turnaround`
+    );
+    if (!dataUrl) {
+      showExportToast('4-angle turnaround unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(selectedItem.id);
+    downloadDataUrlPng(`${slug}-turnaround.png`, dataUrl);
+    showExportToast(`Saved ${slug}-turnaround.png`);
+  };
+
+  const handleDownloadObjMesh = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const obj = getActivePropObj();
+    if (!obj) {
+      showExportToast('No 3D mesh geometry available for this prop.');
+      return;
+    }
+    const slug = slugifyAssetFilename(selectedItem.id);
+    triggerFileDownload(`${slug}.obj`, obj, 'text/plain;charset=utf-8');
+    showExportToast(`Saved ${slug}.obj`);
+  };
+
+  const handleDownloadConfigJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(selectedItem.id);
+    triggerFileDownload(`${slug}-config.json`, configJson, 'application/json');
+    showExportToast(`Saved ${slug}-config.json`);
+  };
+
+  const handleDownloadTsPreset = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(selectedItem.id);
+    triggerFileDownload(
+      `${slug}-preset.ts`,
+      buildPropTsModule(propExportSnapshot),
+      'text/typescript;charset=utf-8'
+    );
+    showExportToast(`Saved ${slug}-preset.ts`);
+  };
+
+  const handleDownloadBlueprintOverridesJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(selectedItem.id);
+    const json = buildBlueprintOverridesJson(
+      'props',
+      selectedItem.uid,
+      selectedItem.name,
+      activePackId,
+      blueprintSlots
+    );
+    triggerFileDownload(`${slug}-blueprint-overrides.json`, json, 'application/json');
+    showExportToast(`Saved ${slug}-blueprint-overrides.json`);
+  };
+
+  const handleCopyBlueprintOverridesJson = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    const json = buildBlueprintOverridesJson(
+      'props',
+      selectedItem.uid,
+      selectedItem.name,
+      activePackId,
+      blueprintSlots
+    );
+    try {
+      await navigator.clipboard.writeText(json);
+      showExportToast('Copied Blueprint material overrides JSON.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleDownloadStylePackJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const json = buildStylePackExportJson(activePackId, swatchOverrides);
+    triggerFileDownload(`${activePackId}-swatches.json`, json, 'application/json');
+    showExportToast(`Saved ${activePackId}-swatches.json`);
+  };
+
+  const handleDownloadCatalogManifestJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    triggerFileDownload(
+      'hearth-roast-props-catalog.json',
+      buildPropsCatalogManifestJson(),
+      'application/json'
+    );
+    showExportToast('Saved hearth-roast-props-catalog.json');
+  };
+
+  const handleDownloadSystemUpdateZip = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const filename = downloadDioramaSystemUpdateZip('props');
+    showExportToast(`Downloaded ${filename}`);
+  };
+
+  const handleCopySystemUpdateGuide = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    try {
+      await navigator.clipboard.writeText(buildDioramaSystemUpdatePrompt('props'));
+      showExportToast('Copied engine update instructions.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleImportPropJson = (jsonText: string) => {
+    const patch = parseImportedPropConfig(jsonText);
+    const targetUid = patch.uid ?? selectedItem.uid;
+    if (patch.uid) {
+      setSelectedUid(patch.uid);
+      setOrbit({ yaw: 0, pitch: 0 });
+    }
+    if (patch.windZone) setWindZone(patch.windZone);
+    if (patch.cameraAngle) setCameraAngle(patch.cameraAngle);
+    if (patch.propRotation !== undefined) setPropRotation(patch.propRotation);
+    if (patch.lightingPresetId || patch.shaderMode) {
+      let nextLighting = lightingConfig;
+      if (patch.lightingPresetId) {
+        nextLighting = applyLightingPreset(nextLighting, patch.lightingPresetId);
+      }
+      if (patch.shaderMode) {
+        nextLighting = { ...nextLighting, shaderMode: patch.shaderMode };
+      }
+      onLightingConfigChange(nextLighting);
+    }
+    if (patch.activePackId) {
+      onActivePackChange(patch.activePackId);
+    }
+    if (patch.blueprintOverrides) {
+      setPropOverridesByUid((prev) => ({
+        ...prev,
+        [targetUid]: {
+          ...(prev[targetUid] ?? {}),
+          ...patch.blueprintOverrides,
+        },
+      }));
+    }
+    unlockStudioAudio();
+    playStudioSfx('switch_mode', 0.8);
+    showExportToast('Loaded prop configuration into workbench.');
   };
 
   const handleResetView = () => {
@@ -759,6 +1062,37 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
             {blueprintActive ? ' · Blueprint Explode' : ''}
           </div>
         </div>
+
+        {/* Top-Right Export Center Action */}
+        <div
+          className="absolute top-4 right-5 z-30 flex items-center gap-2"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            data-testid="open-props-export-center"
+            onClick={() => {
+              unlockStudioAudio();
+              playStudioSfx('switch_mode', 0.75);
+              setExportOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] border border-[#E8855E]/70 text-[11.5px] font-semibold text-[#FFF8F0] shadow-[0_6px_18px_rgba(0,0,0,0.42)] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Center</span>
+          </button>
+        </div>
+
+        {/* Floating Export Confirmation Toast */}
+        {exportToast && (
+          <div
+            role="status"
+            data-testid="props-export-toast"
+            className="pointer-events-none absolute top-16 right-5 z-40 px-3 py-1.5 rounded-lg bg-[#0D1A1B]/95 border border-[#52B3A6]/60 text-[11.5px] font-medium text-[#D8F5EF] shadow-xl"
+          >
+            {exportToast}
+          </div>
+        )}
 
         {/* Exploded-View Blueprint Two-Rail Callouts & Elbow Leader Lines */}
         {blueprintActive && (
@@ -1245,6 +1579,21 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
                 </div>
               </dl>
 
+              {/* Direct Export Center Trigger */}
+              <button
+                type="button"
+                data-testid="props-details-open-export"
+                onClick={() => {
+                  unlockStudioAudio();
+                  playStudioSfx('switch_mode', 0.75);
+                  setExportOpen(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] text-[12px] font-semibold text-[#FFF8F0] transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Open Export Center</span>
+              </button>
+
               {/* Collapsible Config JSON */}
               <div className="rounded-lg border border-[#1E3130] bg-[#0A1313] overflow-hidden">
                 <button
@@ -1291,6 +1640,34 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
           )}
         </div>
       </aside>
+
+      <DioramaExportModal
+        isOpen={exportOpen}
+        onClose={() => setExportOpen(false)}
+        domain="props"
+        assetLabel={selectedItem.name}
+        assetSubtitle={`${DOMAIN_SHORT_LABELS[selectedItem.mountDomain]} · ${evaluatedRig.presetLabel}`}
+        activePackName={activePack.name}
+        slotCount={blueprintSlots.length}
+        modifiedSlotCount={modifiedSlotCount}
+        catalogCountLabel={`${catalog.length} SmartProp & DecorProp catalog assets`}
+        onDownloadStarterKitZip={handleDownloadStarterKitZip}
+        onCopyIntegrationGuide={handleCopyIntegrationGuide}
+        onDownloadSnapshotPng={handleDownloadSnapshotPng}
+        onDownloadTransparentPng={handleDownloadTransparentPng}
+        onDownloadTurnaroundPng={handleDownloadTurnaroundPng}
+        onDownloadObjMesh={handleDownloadObjMesh}
+        onDownloadConfigJson={handleDownloadConfigJson}
+        onCopyConfigJson={handleCopyJson}
+        onDownloadTsPreset={handleDownloadTsPreset}
+        onDownloadBlueprintOverridesJson={handleDownloadBlueprintOverridesJson}
+        onCopyBlueprintOverridesJson={handleCopyBlueprintOverridesJson}
+        onDownloadStylePackJson={handleDownloadStylePackJson}
+        onDownloadCatalogManifestJson={handleDownloadCatalogManifestJson}
+        onDownloadSystemUpdateZip={handleDownloadSystemUpdateZip}
+        onCopySystemUpdateGuide={handleCopySystemUpdateGuide}
+        onImportJson={handleImportPropJson}
+      />
     </div>
   );
 };

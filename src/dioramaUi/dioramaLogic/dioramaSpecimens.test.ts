@@ -55,6 +55,26 @@ import {
   resolveLegacySwatchId,
   searchSwatches,
 } from '../../diorama-core/swatches';
+import {
+  DIORAMA_ENGINE_VERSION,
+  assembleDioramaSystemUpdateEntries,
+  assemblePropRuntimeBundleEntries,
+  assembleRoomRuntimeBundleEntries,
+  buildBlueprintOverridesJson,
+  buildDioramaSystemUpdateManifest,
+  buildPropTsModule,
+  buildPropsCatalogManifestJson,
+  buildRoomTsModule,
+  buildRoomsCatalogManifestJson,
+  buildStoreZip,
+  buildStylePackExportJson,
+  computeCrc32,
+  exportRoomSpecimenToObj,
+  exportSmartPropSpecimenToObj,
+  filterModulesForDomain,
+  parseImportedPropConfig,
+  parseImportedRoomConfig,
+} from '../dioramaExport/dioramaExportCore';
 
 test('compileRoomSpecimen compiles every room archetype across 4x4/6x6/8x8 and 4 camera angles', () => {
   const angles: CameraAngle[] = ['SE', 'SW', 'NW', 'NE'];
@@ -1060,6 +1080,273 @@ test('Pass 3 — Blueprint semantic slot labels preserve 100% backward compatibi
   assert.equal(roomJson.lightingAndShader.shaderMode, 'ligne_claire');
   assert.equal(roomJson.blueprintMaterialComposite.length, slots.length);
 });
+
+test('Export Center — Wavefront OBJ & TypeScript presets serialize rooms and smart props cleanly', () => {
+  const room = compileRoomSpecimen('brew_hall', '8x8', 'SE', true);
+  const roomObj = exportRoomSpecimenToObj(room);
+  assert.ok(roomObj.includes('o brew_hall'), 'Room OBJ must include object header');
+  assert.ok(roomObj.includes('\ng '), 'Room OBJ must emit material groups');
+  assert.ok(roomObj.includes('\nv '), 'Room OBJ must emit vertex positions');
+  assert.ok(roomObj.includes('\nvn '), 'Room OBJ must emit vertex normals');
+  assert.ok(roomObj.includes('\nvt '), 'Room OBJ must emit texture coordinates');
+  assert.ok(roomObj.includes('\nf '), 'Room OBJ must emit indexed triangle faces');
+
+  const catalog = buildUnifiedPropCatalog();
+  const smartItem = catalog.find((c) => c.source === 'smart');
+  assert.ok(smartItem, 'Catalog must contain at least one SmartProp');
+  const propInputs = buildPropSpecimenInputs(smartItem, 'glasshouse', 0, 'compact_plinth');
+  const propObj = exportSmartPropSpecimenToObj(propInputs);
+  assert.ok(propObj && propObj.includes(`o ${smartItem.id}`), 'SmartProp OBJ must include object header');
+  assert.ok(propObj.includes('\nv ') && propObj.includes('\nf '), 'SmartProp OBJ must emit geometry');
+
+  const lightingConfig = createDefaultLightingShaderConfig();
+  const evaluatedRig = evaluateUnifiedLightingRig(lightingConfig);
+  const roomSlots = resolveRoomBlueprintSlots(
+    room.meshes.batches.map((b) => b.slotId),
+    {}
+  );
+  const roomTs = buildRoomTsModule({
+    config: {
+      presetId: 'brew_hall',
+      footprint: '8x8',
+      cameraAngle: 'SE',
+      cutawayEnabled: true,
+      showSubGrid: false,
+      showSemanticBands: true,
+      showOccupancyReserves: true,
+      showBaseboardHighlight: false,
+      textureConfig: { ...dioramaMaterials.DEFAULT_TEXTURE_PACK_CONFIG },
+    },
+    lightingConfig,
+    evaluatedRig,
+    specimen: room,
+    activePackId: DEFAULT_STYLE_PACK_ID,
+    swatchOverrides: {},
+    blueprintSlots: roomSlots,
+  });
+  assert.ok(roomTs.includes('export const BrewHallRoomPreset ='), 'Room TS preset must export typed constant');
+  assert.ok(roomTs.includes(DIORAMA_ENGINE_VERSION), 'Room TS preset must embed engine version');
+
+  const propSlots = resolvePropBlueprintSlots(smartItem.id, smartItem.materials, {});
+  const propTs = buildPropTsModule({
+    item: smartItem,
+    pedestalKind: propInputs.pedestalKind,
+    windZone: 'glasshouse',
+    cameraAngle: 'SE',
+    propRotation: 0,
+    lightingConfig,
+    evaluatedRig,
+    activePackId: DEFAULT_STYLE_PACK_ID,
+    swatchOverrides: {},
+    activeSwatchId: propSlots[0]?.swatchId ?? 'metal.brass_antique',
+    blueprintSlots: propSlots,
+  });
+  assert.ok(propTs.includes('PropPreset ='), 'Prop TS preset must export typed constant');
+  assert.ok(propTs.includes(DIORAMA_ENGINE_VERSION), 'Prop TS preset must embed engine version');
+});
+
+test('Export Center — JSON config & Blueprint override importers round-trip and reject invalid schemas', () => {
+  const room = compileRoomSpecimen('glasshouse', '6x6', 'NW', false);
+  const baseSlots = resolveRoomBlueprintSlots(
+    room.meshes.batches.map((b) => b.slotId),
+    {}
+  );
+  const overrides = applySlotSwatchOverride(
+    baseSlots,
+    {},
+    baseSlots[0].slotId,
+    'plaster.terracotta_warm',
+    { applyToAllMatching: false }
+  );
+  const customizedSlots = resolveRoomBlueprintSlots(
+    room.meshes.batches.map((b) => b.slotId),
+    overrides
+  );
+  const lighting = applyLightingPreset(createDefaultLightingShaderConfig(), 'golden_hour');
+  const rig = evaluateUnifiedLightingRig({ ...lighting, shaderMode: 'studio_pbr' });
+
+  const roomJson = buildRoomConfigJson(
+    {
+      presetId: 'glasshouse',
+      footprint: '6x6',
+      cameraAngle: 'NW',
+      cutawayEnabled: false,
+      showSubGrid: true,
+      showSemanticBands: false,
+      showOccupancyReserves: true,
+      showBaseboardHighlight: true,
+      textureConfig: {
+        ...dioramaMaterials.DEFAULT_TEXTURE_PACK_CONFIG,
+        grainIntensity: 1.25,
+        seamOpacityScale: 0.85,
+        seedOffset: 4,
+        shaderMode: 'studio_pbr',
+      },
+    },
+    rig,
+    room,
+    customizedSlots
+  );
+
+  const importedRoom = parseImportedRoomConfig(roomJson);
+  assert.equal(importedRoom.presetId, 'glasshouse');
+  assert.equal(importedRoom.footprint, '6x6');
+  assert.equal(importedRoom.cameraAngle, 'NW');
+  assert.equal(importedRoom.cutawayEnabled, false);
+  assert.equal(importedRoom.showSubGrid, true);
+  assert.equal(importedRoom.grainIntensity, 1.25);
+  assert.equal(importedRoom.lightingPresetId, 'golden_hour');
+  assert.equal(importedRoom.shaderMode, 'studio_pbr');
+  assert.equal(
+    importedRoom.blueprintOverrides?.[baseSlots[0].slotId]?.swatchId,
+    'plaster.terracotta_warm'
+  );
+
+  const overridesJson = buildBlueprintOverridesJson(
+    'rooms',
+    'glasshouse',
+    'Glasshouse',
+    'pack_05_victorian_glasshouse',
+    customizedSlots
+  );
+  const importedOverrides = parseImportedRoomConfig(overridesJson);
+  assert.equal(importedOverrides.presetId, 'glasshouse');
+  assert.equal(importedOverrides.activePackId, 'pack_05_victorian_glasshouse');
+  assert.equal(
+    importedOverrides.blueprintOverrides?.[baseSlots[0].slotId]?.swatchId,
+    'plaster.terracotta_warm'
+  );
+
+  const catalog = buildUnifiedPropCatalog();
+  const targetProp = catalog.find((c) => c.id === 'artisan_espresso_unit') ?? catalog[0];
+  const propSlots = resolvePropBlueprintSlots(targetProp.id, targetProp.materials, {});
+  const propJson = buildPropConfigJson({
+    item: targetProp,
+    pedestalKind: getPedestalKindForDomain(targetProp.mountDomain),
+    windZone: 'patio',
+    cameraAngle: 'SW',
+    propRotation: 2,
+    lighting: rig,
+    activeSwatchId: 'metal.brass_antique',
+    blueprintSlots: propSlots,
+  });
+  const importedProp = parseImportedPropConfig(propJson);
+  assert.equal(importedProp.uid, targetProp.uid);
+  assert.equal(importedProp.windZone, 'patio');
+  assert.equal(importedProp.cameraAngle, 'SW');
+  assert.equal(importedProp.propRotation, 2);
+  assert.equal(importedProp.lightingPresetId, 'golden_hour');
+  assert.equal(importedProp.shaderMode, 'studio_pbr');
+
+  assert.throws(
+    () => parseImportedRoomConfig(JSON.stringify({ schema: 'unsupported-v99' })),
+    /Unsupported room schema/
+  );
+  assert.throws(
+    () => parseImportedPropConfig(JSON.stringify({ schema: 'unsupported-v99' })),
+    /Unsupported prop schema/
+  );
+});
+
+test('Export Center — Starter Kit ZIPs, System Update CRC-32 manifests, and Catalog/Pack manifests are valid', () => {
+  const sampleSources = [
+    { relativePath: 'index.ts', role: 'Diorama core barrel exports', content: 'export const ok = true;\n' },
+    { relativePath: 'dioramaArchitecture/wallBuilder.ts', role: 'Walls', content: 'export const wall = 0.45;\n' },
+    { relativePath: 'dioramaProps/propFactory.ts', role: 'Props', content: 'export const prop = 1;\n' },
+  ];
+
+  const roomsFiltered = filterModulesForDomain('rooms', sampleSources);
+  assert.ok(!roomsFiltered.some((m) => m.relativePath.startsWith('dioramaProps/')));
+  const propsFiltered = filterModulesForDomain('props', sampleSources);
+  assert.equal(propsFiltered.length, sampleSources.length);
+
+  const manifest = buildDioramaSystemUpdateManifest('rooms', roomsFiltered);
+  assert.equal(manifest.engineVersion, DIORAMA_ENGINE_VERSION);
+  assert.equal(manifest.preservesHostPresets, true);
+  assert.equal(manifest.modules.length, roomsFiltered.length);
+  const expectedCrc = computeCrc32(new TextEncoder().encode('export const ok = true;\n'))
+    .toString(16)
+    .toUpperCase()
+    .padStart(8, '0');
+  const idxEntry = manifest.modules.find((m) => m.file === 'index.ts');
+  assert.equal(idxEntry?.crc32, expectedCrc);
+
+  const lightingConfig = createDefaultLightingShaderConfig();
+  const evaluatedRig = evaluateUnifiedLightingRig(lightingConfig);
+  const room = compileRoomSpecimen('brew_hall', '8x8', 'SE', true);
+  const roomEntries = assembleRoomRuntimeBundleEntries(
+    {
+      config: {
+        presetId: 'brew_hall',
+        footprint: '8x8',
+        cameraAngle: 'SE',
+        cutawayEnabled: true,
+        showSubGrid: false,
+        showSemanticBands: true,
+        showOccupancyReserves: true,
+        showBaseboardHighlight: false,
+        textureConfig: { ...dioramaMaterials.DEFAULT_TEXTURE_PACK_CONFIG },
+      },
+      lightingConfig,
+      evaluatedRig,
+      specimen: room,
+      activePackId: DEFAULT_STYLE_PACK_ID,
+      swatchOverrides: {},
+      blueprintSlots: resolveRoomBlueprintSlots(
+        room.meshes.batches.map((b) => b.slotId),
+        {}
+      ),
+    },
+    sampleSources
+  );
+  const roomPaths = new Set(roomEntries.map((e) => e.path));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/INTEGRATION_PLAN.md'));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/preset.json'));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/preset.ts'));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/model.obj'));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/diorama-core/index.ts'));
+  const roomZip = buildStoreZip(roomEntries);
+  assert.equal(roomZip[0], 0x50); // 'P'
+  assert.equal(roomZip[1], 0x4b); // 'K'
+  assert.equal(roomZip[2], 0x03);
+  assert.equal(roomZip[3], 0x04);
+
+  const catalog = buildUnifiedPropCatalog();
+  const smartItem = catalog.find((c) => c.source === 'smart')!;
+  const propInputs = buildPropSpecimenInputs(smartItem, 'indoor', 0, 'compact_plinth');
+  const propEntries = assemblePropRuntimeBundleEntries(
+    {
+      item: smartItem,
+      pedestalKind: propInputs.pedestalKind,
+      windZone: 'indoor',
+      cameraAngle: 'SE',
+      propRotation: 0,
+      lightingConfig,
+      evaluatedRig,
+      activePackId: DEFAULT_STYLE_PACK_ID,
+      swatchOverrides: {},
+      activeSwatchId: 'metal.brass_antique',
+      blueprintSlots: resolvePropBlueprintSlots(smartItem.id, smartItem.materials, {}),
+    },
+    sampleSources,
+    exportSmartPropSpecimenToObj(propInputs)
+  );
+  const propZip = buildStoreZip(propEntries);
+  assert.equal(propZip[0], 0x50);
+  assert.equal(propZip[1], 0x4b);
+
+  const updateEntries = assembleDioramaSystemUpdateEntries('props', propsFiltered);
+  assert.ok(updateEntries.some((e) => e.path.endsWith('/SYSTEM_UPDATE.json')));
+  assert.ok(updateEntries.some((e) => e.path.endsWith('/UPDATE_GUIDE.md')));
+
+  const roomsCat = JSON.parse(buildRoomsCatalogManifestJson());
+  const propsCat = JSON.parse(buildPropsCatalogManifestJson());
+  const packExport = JSON.parse(buildStylePackExportJson(DEFAULT_STYLE_PACK_ID));
+  assert.equal(roomsCat.presets.length, ROOM_SPECIMEN_OPTIONS.length);
+  assert.equal(propsCat.totalCount, catalog.length);
+  assert.equal(packExport.swatchCount, 16);
+});
+
 
 
 

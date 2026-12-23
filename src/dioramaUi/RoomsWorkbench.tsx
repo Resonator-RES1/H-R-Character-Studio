@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Grid3x3,
@@ -54,6 +55,23 @@ import {
   createDioramaViewportEngine,
   type DioramaViewportInstance,
 } from './dioramaStage/dioramaViewportEngine';
+import {
+  DioramaExportModal,
+  buildBlueprintOverridesJson,
+  buildDioramaIntegrationPrompt,
+  buildDioramaSystemUpdatePrompt,
+  buildRoomTsModule,
+  buildRoomsCatalogManifestJson,
+  buildStylePackExportJson,
+  downloadDataUrlPng,
+  downloadDioramaSystemUpdateZip,
+  downloadRoomStarterKitZip,
+  exportRoomSpecimenToObj,
+  parseImportedRoomConfig,
+  slugifyAssetFilename,
+  triggerFileDownload,
+  type RoomExportSnapshot,
+} from './dioramaExport';
 import { DioramaStageBar } from './DioramaStageBar';
 import { UnifiedLightingPanel } from './UnifiedLightingPanel';
 
@@ -152,6 +170,9 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
   const [jsonExpanded, setJsonExpanded] = useState<boolean>(false);
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [exportOpen, setExportOpen] = useState<boolean>(false);
+  const [exportToast, setExportToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Exploded-View Blueprint Mode state (overrides preserved per room archetype on exit)
   const [blueprintActive, setBlueprintActive] = useState<boolean>(false);
@@ -263,24 +284,23 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     [blueprintSlots, selectedSlotId]
   );
 
-  const configJson = useMemo(
-    () =>
-      buildRoomConfigJson(
-        {
-          presetId,
-          footprint,
-          cameraAngle,
-          cutawayEnabled,
-          showSubGrid,
-          showSemanticBands,
-          showOccupancyReserves,
-          showBaseboardHighlight,
-          textureConfig,
-        },
-        evaluatedRig,
-        specimen,
-        blueprintSlots
-      ),
+  const activePack = useMemo(
+    () => dioramaSwatches.getStylePack(activePackId),
+    [activePackId]
+  );
+
+  const roomSpecimenConfig = useMemo(
+    () => ({
+      presetId,
+      footprint,
+      cameraAngle,
+      cutawayEnabled,
+      showSubGrid,
+      showSemanticBands,
+      showOccupancyReserves,
+      showBaseboardHighlight,
+      textureConfig,
+    }),
     [
       presetId,
       footprint,
@@ -291,11 +311,59 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
       showOccupancyReserves,
       showBaseboardHighlight,
       textureConfig,
+    ]
+  );
+
+  const configJson = useMemo(
+    () =>
+      buildRoomConfigJson(
+        roomSpecimenConfig,
+        evaluatedRig,
+        specimen,
+        blueprintSlots
+      ),
+    [roomSpecimenConfig, evaluatedRig, specimen, blueprintSlots]
+  );
+
+  const roomExportSnapshot = useMemo<RoomExportSnapshot>(
+    () => ({
+      config: roomSpecimenConfig,
+      lightingConfig,
       evaluatedRig,
       specimen,
+      activePackId,
+      swatchOverrides,
+      blueprintSlots,
+    }),
+    [
+      roomSpecimenConfig,
+      lightingConfig,
+      evaluatedRig,
+      specimen,
+      activePackId,
+      swatchOverrides,
       blueprintSlots,
     ]
   );
+
+  const showExportToast = useCallback((message: string) => {
+    setExportToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setExportToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Mount & StrictMode-safe dispose of isolated @pixi/3d stage
   useEffect(() => {
@@ -518,10 +586,290 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     try {
       await navigator.clipboard.writeText(configJson);
       setCopiedJson(true);
+      showExportToast('Copied room config JSON to clipboard.');
       window.setTimeout(() => setCopiedJson(false), 1800);
     } catch {
       setCopiedJson(false);
     }
+  };
+
+  const handleDownloadStarterKitZip = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const filename = downloadRoomStarterKitZip(roomExportSnapshot);
+    showExportToast(`Downloaded ${filename}`);
+  };
+
+  const handleCopyIntegrationGuide = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    try {
+      await navigator.clipboard.writeText(buildDioramaIntegrationPrompt('rooms'));
+      showExportToast('Copied Buildings & Rooms integration guide.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleDownloadSnapshotPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({
+      title: specimen.option.label,
+      subtitle: `${specimen.option.subtitle} · ${evaluatedRig.presetLabel}`,
+    });
+    if (!dataUrl) {
+      showExportToast('Stage snapshot unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(specimen.option.id);
+    downloadDataUrlPng(`${slug}-stage.png`, dataUrl);
+    showExportToast(`Saved ${slug}-stage.png`);
+  };
+
+  const handleDownloadTransparentPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({ transparent: true });
+    if (!dataUrl) {
+      showExportToast('Clear cutout unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(specimen.option.id);
+    downloadDataUrlPng(`${slug}-cutout.png`, dataUrl);
+    showExportToast(`Saved ${slug}-cutout.png`);
+  };
+
+  const handleDownloadTurnaroundPng = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.9);
+    const overlayOpts = {
+      showSubGrid,
+      showSemanticBands,
+      showOccupancyReserves,
+      showBaseboardHighlight,
+    };
+    const dataUrl = engine.captureTurnaroundDataUrl(
+      (angle) => {
+        const qSpecimen = compileRoomSpecimen(presetId, footprint, angle, cutawayEnabled);
+        const maxSpan = Math.max(qSpecimen.metrics.boundsWidth, qSpecimen.metrics.boundsHeight);
+        const tileHalfW =
+          maxSpan <= 4 ? 54 : maxSpan <= 6 ? 42 : maxSpan <= 9 ? 34 : maxSpan <= 16 ? 21 : 16;
+        engine.setRoomSpecimen(qSpecimen, overlayOpts);
+        engine.setBlueprintState({
+          active: blueprintActive,
+          targetExplode: blueprintActive ? explodePercent / 100 : 0,
+          hoveredSlotId: null,
+          selectedSlotId: null,
+          slots: blueprintSlots,
+          activePackId,
+          swatchOverrides,
+        });
+        engine.setCamera({
+          angle,
+          zoom,
+          focusWorld: {
+            wx: qSpecimen.geometry.bounds.centerX,
+            wy: qSpecimen.geometry.bounds.centerY,
+            wz: 1.5,
+          },
+          tileHalfW,
+          yawOffsetDeg: 0,
+          pitchOffsetDeg: 0,
+        });
+      },
+      () => {
+        const maxSpan = Math.max(specimen.metrics.boundsWidth, specimen.metrics.boundsHeight);
+        const tileHalfW =
+          maxSpan <= 4 ? 54 : maxSpan <= 6 ? 42 : maxSpan <= 9 ? 34 : maxSpan <= 16 ? 21 : 16;
+        engine.setRoomSpecimen(specimen, overlayOpts);
+        engine.setBlueprintState({
+          active: blueprintActive,
+          targetExplode: blueprintActive ? explodePercent / 100 : 0,
+          hoveredSlotId: blueprintActive ? hoveredSlotId : null,
+          selectedSlotId: blueprintActive ? selectedSlotId : null,
+          slots: blueprintSlots,
+          onProjectedAnchors: blueprintActive ? handleProjectedAnchors : undefined,
+          activePackId,
+          swatchOverrides,
+        });
+        engine.setCamera({
+          angle: cameraAngle,
+          zoom,
+          focusWorld: {
+            wx: specimen.geometry.bounds.centerX,
+            wy: specimen.geometry.bounds.centerY,
+            wz: 1.5,
+          },
+          tileHalfW,
+          yawOffsetDeg: orbit.yaw,
+          pitchOffsetDeg: orbit.pitch,
+        });
+      },
+      `${specimen.option.label} — 4-Angle Turnaround`
+    );
+    if (!dataUrl) {
+      showExportToast('4-angle turnaround unavailable.');
+      return;
+    }
+    const slug = slugifyAssetFilename(specimen.option.id);
+    downloadDataUrlPng(`${slug}-turnaround.png`, dataUrl);
+    showExportToast(`Saved ${slug}-turnaround.png`);
+  };
+
+  const handleDownloadObjMesh = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const obj =
+      engineRef.current?.exportActiveMeshesToObj(specimen.option.id) ??
+      exportRoomSpecimenToObj(specimen);
+    const slug = slugifyAssetFilename(specimen.option.id);
+    triggerFileDownload(`${slug}.obj`, obj, 'text/plain;charset=utf-8');
+    showExportToast(`Saved ${slug}.obj`);
+  };
+
+  const handleDownloadConfigJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(specimen.option.id);
+    triggerFileDownload(`${slug}-config.json`, configJson, 'application/json');
+    showExportToast(`Saved ${slug}-config.json`);
+  };
+
+  const handleDownloadTsPreset = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(specimen.option.id);
+    triggerFileDownload(
+      `${slug}-preset.ts`,
+      buildRoomTsModule(roomExportSnapshot),
+      'text/typescript;charset=utf-8'
+    );
+    showExportToast(`Saved ${slug}-preset.ts`);
+  };
+
+  const handleDownloadBlueprintOverridesJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const slug = slugifyAssetFilename(specimen.option.id);
+    const json = buildBlueprintOverridesJson(
+      'rooms',
+      specimen.option.id,
+      specimen.option.label,
+      activePackId,
+      blueprintSlots
+    );
+    triggerFileDownload(`${slug}-blueprint-overrides.json`, json, 'application/json');
+    showExportToast(`Saved ${slug}-blueprint-overrides.json`);
+  };
+
+  const handleCopyBlueprintOverridesJson = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    const json = buildBlueprintOverridesJson(
+      'rooms',
+      specimen.option.id,
+      specimen.option.label,
+      activePackId,
+      blueprintSlots
+    );
+    try {
+      await navigator.clipboard.writeText(json);
+      showExportToast('Copied Blueprint material overrides JSON.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleDownloadStylePackJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    const json = buildStylePackExportJson(activePackId, swatchOverrides);
+    triggerFileDownload(`${activePackId}-swatches.json`, json, 'application/json');
+    showExportToast(`Saved ${activePackId}-swatches.json`);
+  };
+
+  const handleDownloadCatalogManifestJson = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.8);
+    triggerFileDownload(
+      'hearth-roast-rooms-catalog.json',
+      buildRoomsCatalogManifestJson(),
+      'application/json'
+    );
+    showExportToast('Saved hearth-roast-rooms-catalog.json');
+  };
+
+  const handleDownloadSystemUpdateZip = () => {
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const filename = downloadDioramaSystemUpdateZip('rooms');
+    showExportToast(`Downloaded ${filename}`);
+  };
+
+  const handleCopySystemUpdateGuide = async () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    try {
+      await navigator.clipboard.writeText(buildDioramaSystemUpdatePrompt('rooms'));
+      showExportToast('Copied engine update instructions.');
+    } catch {
+      showExportToast('Clipboard unavailable in this browser.');
+    }
+  };
+
+  const handleImportRoomJson = (jsonText: string) => {
+    const patch = parseImportedRoomConfig(jsonText);
+    const targetPresetId = patch.presetId ?? presetId;
+    if (patch.presetId) {
+      setPresetId(patch.presetId);
+      setOrbit({ yaw: 0, pitch: 0 });
+    }
+    if (patch.footprint) setFootprint(patch.footprint);
+    if (patch.cameraAngle) setCameraAngle(patch.cameraAngle);
+    if (patch.cutawayEnabled !== undefined) setCutawayEnabled(patch.cutawayEnabled);
+    if (patch.showSubGrid !== undefined) setShowSubGrid(patch.showSubGrid);
+    if (patch.showSemanticBands !== undefined) setShowSemanticBands(patch.showSemanticBands);
+    if (patch.showOccupancyReserves !== undefined) {
+      setShowOccupancyReserves(patch.showOccupancyReserves);
+    }
+    if (patch.showBaseboardHighlight !== undefined) {
+      setShowBaseboardHighlight(patch.showBaseboardHighlight);
+    }
+    if (patch.grainIntensity !== undefined) setGrainIntensity(patch.grainIntensity);
+    if (patch.seamOpacityScale !== undefined) setSeamOpacityScale(patch.seamOpacityScale);
+    if (patch.seedOffset !== undefined) setSeedOffset(patch.seedOffset);
+    if (patch.lightingPresetId || patch.shaderMode) {
+      let nextLighting = lightingConfig;
+      if (patch.lightingPresetId) {
+        nextLighting = applyLightingPreset(nextLighting, patch.lightingPresetId);
+      }
+      if (patch.shaderMode) {
+        nextLighting = { ...nextLighting, shaderMode: patch.shaderMode };
+      }
+      onLightingConfigChange(nextLighting);
+    }
+    if (patch.activePackId) {
+      onActivePackChange(patch.activePackId);
+    }
+    if (patch.blueprintOverrides) {
+      setRoomOverridesByPreset((prev) => ({
+        ...prev,
+        [targetPresetId]: {
+          ...(prev[targetPresetId] ?? {}),
+          ...patch.blueprintOverrides,
+        },
+      }));
+    }
+    unlockStudioAudio();
+    playStudioSfx('switch_mode', 0.8);
+    showExportToast('Loaded room configuration into workbench.');
   };
 
   const handleResetView = () => {
@@ -849,6 +1197,37 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
             {blueprintActive ? ' · Blueprint Explode' : ''}
           </div>
         </div>
+
+        {/* Top-Right Export Center Action */}
+        <div
+          className="absolute top-4 right-5 z-30 flex items-center gap-2"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            data-testid="open-rooms-export-center"
+            onClick={() => {
+              unlockStudioAudio();
+              playStudioSfx('switch_mode', 0.75);
+              setExportOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] border border-[#E8855E]/70 text-[11.5px] font-semibold text-[#FFF8F0] shadow-[0_6px_18px_rgba(0,0,0,0.42)] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Center</span>
+          </button>
+        </div>
+
+        {/* Floating Export Confirmation Toast */}
+        {exportToast && (
+          <div
+            role="status"
+            data-testid="rooms-export-toast"
+            className="pointer-events-none absolute top-16 right-5 z-40 px-3 py-1.5 rounded-lg bg-[#0D1A1B]/95 border border-[#52B3A6]/60 text-[11.5px] font-medium text-[#D8F5EF] shadow-xl"
+          >
+            {exportToast}
+          </div>
+        )}
 
         {/* Exploded-View Blueprint Two-Rail Callouts & Elbow Leader Lines */}
         {blueprintActive && (
@@ -1216,6 +1595,21 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
                 </div>
               </dl>
 
+              {/* Direct Export Center Trigger */}
+              <button
+                type="button"
+                data-testid="rooms-details-open-export"
+                onClick={() => {
+                  unlockStudioAudio();
+                  playStudioSfx('switch_mode', 0.75);
+                  setExportOpen(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] text-[12px] font-semibold text-[#FFF8F0] transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Open Export Center</span>
+              </button>
+
               {/* Collapsible Config JSON */}
               <div className="rounded-lg border border-[#1E3130] bg-[#0A1313] overflow-hidden">
                 <button
@@ -1262,6 +1656,34 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
           )}
         </div>
       </aside>
+
+      <DioramaExportModal
+        isOpen={exportOpen}
+        onClose={() => setExportOpen(false)}
+        domain="rooms"
+        assetLabel={specimen.option.label}
+        assetSubtitle={`${specimen.metrics.boundsWidth}×${specimen.metrics.boundsHeight}T · ${evaluatedRig.presetLabel}`}
+        activePackName={activePack.name}
+        slotCount={blueprintSlots.length}
+        modifiedSlotCount={modifiedSlotCount}
+        catalogCountLabel={`${ROOM_SPECIMEN_OPTIONS.length} room & multi-room composite archetypes`}
+        onDownloadStarterKitZip={handleDownloadStarterKitZip}
+        onCopyIntegrationGuide={handleCopyIntegrationGuide}
+        onDownloadSnapshotPng={handleDownloadSnapshotPng}
+        onDownloadTransparentPng={handleDownloadTransparentPng}
+        onDownloadTurnaroundPng={handleDownloadTurnaroundPng}
+        onDownloadObjMesh={handleDownloadObjMesh}
+        onDownloadConfigJson={handleDownloadConfigJson}
+        onCopyConfigJson={handleCopyJson}
+        onDownloadTsPreset={handleDownloadTsPreset}
+        onDownloadBlueprintOverridesJson={handleDownloadBlueprintOverridesJson}
+        onCopyBlueprintOverridesJson={handleCopyBlueprintOverridesJson}
+        onDownloadStylePackJson={handleDownloadStylePackJson}
+        onDownloadCatalogManifestJson={handleDownloadCatalogManifestJson}
+        onDownloadSystemUpdateZip={handleDownloadSystemUpdateZip}
+        onCopySystemUpdateGuide={handleCopySystemUpdateGuide}
+        onImportJson={handleImportRoomJson}
+      />
     </div>
   );
 };

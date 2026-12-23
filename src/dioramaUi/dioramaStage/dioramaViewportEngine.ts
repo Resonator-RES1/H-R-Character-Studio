@@ -23,6 +23,7 @@ import {
   Ray,
   Vector3,
   View3D,
+  getAttributeData,
   type Hemisphere,
   type Mesh3D,
   type RaycastHit3D,
@@ -59,6 +60,10 @@ import {
   type MountedSpecimenGroup,
   type SubGridOverlayOptions,
 } from './dioramaMeshBridge';
+import {
+  serializeMeshBatchesToObj,
+  type ObjMeshBatchInput,
+} from '../dioramaExport/dioramaExportCore';
 
 export interface DioramaViewportOptions {
   testId: string;
@@ -105,6 +110,17 @@ export interface DioramaViewportInstance {
   setBlueprintState: (params: BlueprintEngineParams) => void;
   pickBlueprintSlotAt: (localX: number, localY: number) => string | null;
   getActiveSourceMaterialKeys: () => string[];
+  captureSnapshotDataUrl: (options?: {
+    transparent?: boolean;
+    title?: string;
+    subtitle?: string;
+  }) => string | null;
+  captureTurnaroundDataUrl: (
+    renderForAngle: (angle: CameraAngle) => void,
+    restoreAfter: () => void,
+    title: string
+  ) => string | null;
+  exportActiveMeshesToObj: (assetName: string) => string | null;
   renderNow: () => void;
   destroy: () => void;
 }
@@ -125,6 +141,7 @@ export async function createDioramaViewportEngine(
     resolution,
     autoStart: false,
     powerPreference: 'high-performance',
+    preserveDrawingBuffer: true,
   });
 
   app.canvas.style.display = 'block';
@@ -852,6 +869,211 @@ export async function createDioramaViewportEngine(
         }
       }
       return ordered;
+    },
+
+    captureSnapshotDataUrl(captureOpts) {
+      if (destroyed) return null;
+      renderNow();
+      const src = app.canvas;
+      if (!src || src.width === 0 || src.height === 0) return null;
+
+      if (captureOpts?.transparent) {
+        try {
+          return src.toDataURL('image/png');
+        } catch {
+          return null;
+        }
+      }
+
+      const out = document.createElement('canvas');
+      out.width = src.width;
+      out.height = src.height;
+      const ctx = out.getContext('2d');
+      if (!ctx) return null;
+
+      const grad = ctx.createRadialGradient(
+        out.width * 0.5,
+        out.height * 0.44,
+        out.width * 0.05,
+        out.width * 0.5,
+        out.height * 0.5,
+        Math.max(out.width, out.height) * 0.72
+      );
+      grad.addColorStop(0, '#18292A');
+      grad.addColorStop(0.68, '#0B1516');
+      grad.addColorStop(1, '#070D0E');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(src, 0, 0);
+
+      if (captureOpts?.title) {
+        const scale = Math.max(1, out.width / 960);
+        ctx.save();
+        ctx.fillStyle = 'rgba(10, 19, 19, 0.74)';
+        ctx.fillRect(20 * scale, 18 * scale, 360 * scale, 54 * scale);
+        ctx.strokeStyle = 'rgba(212, 96, 58, 0.55)';
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.strokeRect(20 * scale, 18 * scale, 360 * scale, 54 * scale);
+        ctx.fillStyle = '#F7F1E5';
+        ctx.font = `600 ${Math.round(18 * scale)}px Georgia, serif`;
+        ctx.fillText(captureOpts.title, 34 * scale, 44 * scale);
+        if (captureOpts.subtitle) {
+          ctx.fillStyle = '#9BB4B2';
+          ctx.font = `500 ${Math.round(11 * scale)}px ui-monospace, SFMono-Regular, monospace`;
+          ctx.fillText(captureOpts.subtitle, 34 * scale, 62 * scale);
+        }
+        ctx.restore();
+      }
+
+      try {
+        return out.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    },
+
+    captureTurnaroundDataUrl(renderForAngle, restoreAfter, title) {
+      if (destroyed) return null;
+      const src = app.canvas;
+      if (!src || src.width === 0 || src.height === 0) return null;
+
+      const quadW = 640;
+      const quadH = 440;
+      const headerH = 56;
+      const pad = 16;
+      const out = document.createElement('canvas');
+      out.width = quadW * 2 + pad * 3;
+      out.height = quadH * 2 + headerH + pad * 3;
+      const ctx = out.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.fillStyle = '#091213';
+      ctx.fillRect(0, 0, out.width, out.height);
+
+      // Header bar
+      ctx.fillStyle = '#0E191A';
+      ctx.fillRect(0, 0, out.width, headerH);
+      ctx.strokeStyle = '#1E3130';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, headerH + 0.5);
+      ctx.lineTo(out.width, headerH + 0.5);
+      ctx.stroke();
+
+      ctx.fillStyle = '#F7F1E5';
+      ctx.font = '600 20px Georgia, serif';
+      ctx.fillText(title, 20, 35);
+      ctx.fillStyle = '#8FA8A7';
+      ctx.font = '500 12px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('4-ANGLE ISOMETRIC TURNAROUND · SE / SW / NW / NE', out.width - 20, 34);
+      ctx.textAlign = 'left';
+
+      const quads: Array<{ angle: CameraAngle; label: string; col: number; row: number }> = [
+        { angle: 'SE', label: 'SE · Front Right', col: 0, row: 0 },
+        { angle: 'SW', label: 'SW · Front Left', col: 1, row: 0 },
+        { angle: 'NW', label: 'NW · Rear Left', col: 0, row: 1 },
+        { angle: 'NE', label: 'NE · Rear Right', col: 1, row: 1 },
+      ];
+
+      try {
+        for (const q of quads) {
+          renderForAngle(q.angle);
+          renderNow();
+
+          const dx = pad + q.col * (quadW + pad);
+          const dy = headerH + pad + q.row * (quadH + pad);
+
+          const grad = ctx.createRadialGradient(
+            dx + quadW * 0.5,
+            dy + quadH * 0.45,
+            24,
+            dx + quadW * 0.5,
+            dy + quadH * 0.5,
+            quadW * 0.65
+          );
+          grad.addColorStop(0, '#18292A');
+          grad.addColorStop(1, '#0A1314');
+          ctx.fillStyle = grad;
+          ctx.fillRect(dx, dy, quadW, quadH);
+
+          // Fit source aspect cleanly inside cell
+          const srcAspect = src.width / Math.max(1, src.height);
+          const cellAspect = quadW / quadH;
+          let drawW = quadW;
+          let drawH = quadH;
+          if (srcAspect > cellAspect) {
+            drawH = quadW / srcAspect;
+          } else {
+            drawW = quadH * srcAspect;
+          }
+          const ox = dx + (quadW - drawW) * 0.5;
+          const oy = dy + (quadH - drawH) * 0.5;
+          ctx.drawImage(src, 0, 0, src.width, src.height, ox, oy, drawW, drawH);
+
+          ctx.strokeStyle = '#223736';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(dx, dy, quadW, quadH);
+
+          // Quadrant badge
+          ctx.fillStyle = 'rgba(10, 19, 19, 0.82)';
+          ctx.fillRect(dx + 12, dy + 12, 146, 26);
+          ctx.strokeStyle = 'rgba(212, 96, 58, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(dx + 12, dy + 12, 146, 26);
+          ctx.fillStyle = '#F7C6A3';
+          ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(q.label, dx + 22, dy + 29);
+        }
+      } finally {
+        restoreAfter();
+        renderNow();
+      }
+
+      try {
+        return out.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    },
+
+    exportActiveMeshesToObj(assetName) {
+      if (destroyed || activeBlueprintSubMeshes.length === 0) return null;
+      const batches: ObjMeshBatchInput[] = [];
+
+      const pushMesh = (groupName: string, mesh: Mesh3D) => {
+        const geom = mesh.geometry;
+        if (!geom || geom.vertexCount === 0) return;
+        const positions = getAttributeData(geom, 'aPosition', 3);
+        if (!positions || positions.length < 9) return;
+        const normals = geom.normals ? getAttributeData(geom, 'aNormal', 3) : null;
+        const uvs = geom.uvs ? getAttributeData(geom, 'aUV', 2) : null;
+        const indices = geom.indices && geom.indices.length >= 3 ? geom.indices : null;
+        batches.push({
+          groupName,
+          positions,
+          normals,
+          uvs,
+          indices,
+          offset: {
+            x: mesh.position.x,
+            y: mesh.position.y,
+            z: mesh.position.z,
+          },
+        });
+      };
+
+      for (const entry of activeBlueprintSubMeshes) {
+        pushMesh(entry.sourceMaterialKey, entry.mesh);
+        if (entry.companionMeshes) {
+          for (const comp of entry.companionMeshes) {
+            pushMesh(`${entry.sourceMaterialKey}_detail`, comp.mesh);
+          }
+        }
+      }
+
+      if (batches.length === 0) return null;
+      return serializeMeshBatchesToObj(assetName, batches);
     },
 
     renderNow,
