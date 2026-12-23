@@ -958,7 +958,8 @@ function buildClearedWindowsForWall(
 
 export function compileCompositeScene(
   geometry: SolvedWorldGeometry,
-  angle: CameraAngle
+  angle: CameraAngle,
+  cutawayEnabled = true
 ): CompiledCompositeScene {
   const cx = geometry.bounds.centerX;
   const cy = geometry.bounds.centerY;
@@ -1774,7 +1775,7 @@ export function compileCompositeScene(
             archetypeId: u.archetypeA ?? u.archetypeB ?? 'entry_courtyard',
             connectorStyle: u.archetypeA ? u.connectorStyleA : u.connectorStyleB,
           };
-    const isCutaway = u.kind === 'outer' && isFrontCutawayDir(u.outwardDir, angle);
+    const isCutaway = cutawayEnabled && u.kind === 'outer' && isFrontCutawayDir(u.outwardDir, angle);
     rawChunks.push({
       ...u,
       primaryArch: resolved.archetypeId,
@@ -1966,7 +1967,7 @@ export function compileCompositeScene(
   for (const e of rawGraphEdges) {
     // Cutaway entrance doorway is an open gap, not a wall top-cap edge
     const isOpenCutawayDoor =
-      e.kind === 'entrance' && isFrontCutawayDir(e.outwardDir, angle);
+      cutawayEnabled && e.kind === 'entrance' && isFrontCutawayDir(e.outwardDir, angle);
     if (isOpenCutawayDoor) continue;
 
     const vA = getOrCreateVertex(e.x1, e.y1);
@@ -2033,7 +2034,8 @@ export function compileCompositeScene(
   };
 
   const getEdgeDividerStyle = (e: RawGraphEdge): WallDividerStyle => {
-    const isCut = (e.kind === 'outer' || e.kind === 'entrance') && isFrontCutawayDir(e.outwardDir, angle);
+    const isCut =
+      cutawayEnabled && (e.kind === 'outer' || e.kind === 'entrance') && isFrontCutawayDir(e.outwardDir, angle);
     return classifyWallDividerStyle(
       e.kind,
       isCut,
@@ -2044,7 +2046,8 @@ export function compileCompositeScene(
       e.orientation,
       angle,
       isDirectBoundary,
-      isPrimaryPatioEntryEdge(e)
+      isPrimaryPatioEntryEdge(e),
+      cutawayEnabled
     );
   };
 
@@ -2241,7 +2244,7 @@ export function compileCompositeScene(
     if (e.kind !== 'archway' && e.kind !== 'entrance') continue;
 
     const isOuter = e.kind === 'entrance';
-    const isCutaway = isOuter && isFrontCutawayDir(e.outwardDir, angle);
+    const isCutaway = cutawayEnabled && isOuter && isFrontCutawayDir(e.outwardDir, angle);
     const dividerStyle = getEdgeDividerStyle(e);
     const { archetypeId: archId, preset } = getEdgePreset(e);
     const isGlassPortal =
@@ -2440,7 +2443,7 @@ export function compileCompositeScene(
     const dividerStyle = getEdgeDividerStyle(e);
     const isCutaway =
       dividerStyle === 'cutaway_half' ||
-      (e.kind === 'outer' && isFrontCutawayDir(e.outwardDir, angle));
+      (cutawayEnabled && e.kind === 'outer' && isFrontCutawayDir(e.outwardDir, angle));
 
     const vA = graphVertices.get(vKey(e.x1, e.y1))!;
     const vB = graphVertices.get(vKey(e.x2, e.y2))!;
@@ -3246,7 +3249,7 @@ export function compileCompositeScene(
       bulkheadSides,
       mergedSides,
       glassPortalSides,
-      cutawayEnabled: true,
+      cutawayEnabled,
       eaveZ: fullH,
       apexZ: fullH + COMPOSITE_METRICS.vaultApexRise,
       frameSlot: preset.slots.structuralFrame,
@@ -3302,7 +3305,8 @@ export function compileCompositeScene(
       const isFrontY =
         (Math.abs(cyV - vault.clipMinY) < 0.05 && isFrontCutawayDir('N', angle)) ||
         (Math.abs(cyV - vault.clipMaxY) < 0.05 && isFrontCutawayDir('S', angle));
-      const isDeadFrontCorner = isFrontX && isFrontY && !isBulkheadX && !isBulkheadY;
+      const isDeadFrontCorner =
+        cutawayEnabled && isFrontX && isFrontY && !isBulkheadX && !isBulkheadY;
 
       if (!cornerPostVertices.has(k)) {
         cornerPostVertices.add(k);

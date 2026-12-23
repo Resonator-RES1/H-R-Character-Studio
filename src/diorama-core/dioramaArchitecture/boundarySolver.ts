@@ -150,7 +150,8 @@ export function classifyWallDividerStyle(
   orientation?: EdgeOrientation,
   angle?: CameraAngle,
   isDirectBoundaryLayout?: boolean,
-  isPrimaryPatioEntry?: boolean
+  isPrimaryPatioEntry?: boolean,
+  cutawayEnabled = true
 ): BoundaryWallDividerStyle {
   if (kind === 'outer' || kind === 'entrance') {
     const outerArch = archA ?? archB;
@@ -158,7 +159,7 @@ export function classifyWallDividerStyle(
     const isHalfPerimeter = Boolean(
       outerArch && getRoomPreset(outerArch, outerStyle).perimeterProfile === 'half'
     );
-    if (isCutaway) {
+    if (cutawayEnabled && isCutaway) {
       // Entrance doorways and open-air patio perimeters stay open_slab; enclosed walls
       // transition into sculpted 1.20T S-curved cutaway half-walls across SE/SW/NW/NE.
       if (kind === 'entrance' || isHalfPerimeter) {
@@ -175,9 +176,9 @@ export function classifyWallDividerStyle(
   const seamRule = resolveBoundarySeam(archA, archB, styleA, styleB);
 
   // Pantry <-> Brew Hall / Lounge: plastered partition with double-faced dado & centered portal;
-  // drops cleanly to a 1.20T cutaway half-wall when camera-facing so counters & seating stay visible.
+  // drops cleanly to a 1.20T cutaway half-wall when camera-facing in cutaway mode only.
   if (seamRule === 'SOLID_ARCHWAY') {
-    if (orientation && angle && archA !== archB) {
+    if (cutawayEnabled && orientation && angle && archA !== archB) {
       const pantryOutwardDir: CardinalDir =
         orientation === 'H'
           ? archA === 'pantry_boh'

@@ -321,29 +321,40 @@ export function buildUnifiedMasonryPier3D(
   const stepHalf = COMPOSITE_METRICS.pierStepHalfSize; // 0.340T (0.68T total)
   const baseH = Math.min(COMPOSITE_METRICS.pierBaseHeight, height * 0.5); // 0.28T
   const dadoRelief = COMPOSITE_METRICS.dadoFaceRelief; // 0.018T
+  const interiorDadoHalf = VISUAL_WALL_HALF_T + dadoRelief; // 0.243T (flush with interior dado)
   const isFullHeight = height >= 3.5;
   const shaftTopZ = isFullHeight ? UNIFORM_WALL_PLATE_BOT_Z : height; // 3.55T or 1.20T
   const dadoTopZ = Math.min(COMPOSITE_METRICS.dadoBandHeight, shaftTopZ - 0.08);
   const bodySlot: MaterialSlotId = wallBodySlot === 'tinted_glass' ? 'cut_stone' : wallBodySlot;
 
-  // 1. Stepped cut-stone pier footing base (0.68T × 0.68T, 0.00T–0.28T)
+  // On L-corners (2 perpendicular fused edges), clamp the interior-facing faces flush to
+  // 0.243T so exterior stone footing & brick dado never bleed past the room's interior dado corner.
+  const fusedCount = (fused.N ? 1 : 0) + (fused.E ? 1 : 0) + (fused.S ? 1 : 0) + (fused.W ? 1 : 0);
+  const isOuterL = fusedCount === 2 && ((fused.N || fused.S) && (fused.E || fused.W));
+
+  const footW = isOuterL && fused.E ? interiorDadoHalf : stepHalf;
+  const footE = isOuterL && fused.W ? interiorDadoHalf : stepHalf;
+  const footN = isOuterL && fused.S ? interiorDadoHalf : stepHalf;
+  const footS = isOuterL && fused.N ? interiorDadoHalf : stepHalf;
+
+  // 1. Stepped cut-stone pier footing base (0.00T–0.28T; clamped flush on interior corner faces)
   collector.addWorldBox(
     'cut_stone',
-    vx - stepHalf,
-    vy - stepHalf,
+    vx - footW,
+    vy - footN,
     0,
-    vx + stepHalf,
-    vy + stepHalf,
+    vx + footE,
+    vy + footS,
     baseH,
     { skipBottom: true, inkTop: true }
   );
 
-  // 2. Wrap-around lower dado band (0.28T–1.00T) with +0.018T flush relief on exposed faces
+  // 2. Wrap-around lower dado band (0.28T–1.00T) clamped flush to 0.243T on interior corner faces
   if (dadoTopZ > baseH + 0.02) {
-    const dx0 = vx - pierHalf - (fused.W ? 0 : dadoRelief);
-    const dx1 = vx + pierHalf + (fused.E ? 0 : dadoRelief);
-    const dy0 = vy - pierHalf - (fused.N ? 0 : dadoRelief);
-    const dy1 = vy + pierHalf + (fused.S ? 0 : dadoRelief);
+    const dx0 = vx - (fused.W ? pierHalf : isOuterL && fused.E ? interiorDadoHalf : pierHalf + dadoRelief);
+    const dx1 = vx + (fused.E ? pierHalf : isOuterL && fused.W ? interiorDadoHalf : pierHalf + dadoRelief);
+    const dy0 = vy - (fused.N ? pierHalf : isOuterL && fused.S ? interiorDadoHalf : pierHalf + dadoRelief);
+    const dy1 = vy + (fused.S ? pierHalf : isOuterL && fused.N ? interiorDadoHalf : pierHalf + dadoRelief);
     collector.addWorldBox(dadoSlot, dx0, dy0, baseH, dx1, dy1, dadoTopZ, {
       skipBottom: true,
       inkTop: true,
@@ -525,6 +536,7 @@ export function buildCornerPost3D(collector: MeshBatchCollector, post: Z4CornerP
   if (post.height <= 0.1) return;
   const pKey = junctionVertexKey(post.vx, post.vy);
   if (collector.emittedPierKeys.has(pKey)) return;
+  if (collector.emittedNewelKeys.has(newelPostKey(post.vx, post.vy))) return;
 
   const topZ = post.isCroppedCutaway ? post.height : Math.min(post.height, UNIFORM_WALL_PLATE_TOP_Z);
   const capitalSlot: MaterialSlotId =

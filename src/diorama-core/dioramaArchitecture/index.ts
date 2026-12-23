@@ -75,10 +75,23 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
     }
   }
 
+  const solidArchEndKeys = new Set<string>();
+  for (let i = 0; i < scene.z3.archways.length; i++) {
+    const a = scene.z3.archways[i];
+    if (
+      !a.isCutaway &&
+      a.dividerStyle === 'solid' &&
+      a.wallHeight > 1.5
+    ) {
+      solidArchEndKeys.add(junctionVertexKey(a.x1, a.y1));
+      solidArchEndKeys.add(junctionVertexKey(a.x2, a.y2));
+    }
+  }
+
   const glassIndex = buildGlasshouseBoundaryIndex(scene.z4.barrelVaults);
   const { stubRailingWallIds, activeRailingVertexKeys } = analyzePatioRailings(scene.z2.walls);
 
-  // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, rails, blanking plugs & eave headers
+  // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, rails & eave headers
   for (let i = 0; i < scene.z2.walls.length; i++) {
     const w = scene.z2.walls[i];
     const glassSeam =
@@ -91,7 +104,8 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       cornerPostKeys,
       glassSeam,
       stubRailingWallIds,
-      pierKeys
+      pierKeys,
+      solidArchEndKeys
     );
   }
 

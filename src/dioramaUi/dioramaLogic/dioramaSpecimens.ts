@@ -488,63 +488,8 @@ export function compileRoomSpecimen(
   const lots = createRoomSpecimenLots(presetId, footprint);
   const lot = lots[0];
   const geometry = dioramaGrid.solveWorldGeometry(lots);
-  const rawScene = compileCompositeScene(geometry, cameraAngle);
-
-  // If user requests Full Enclosure preview, elevate cutaway walls, cropped piers & glasshouse vaults cleanly
-  let scene = rawScene;
-  if (!cutawayEnabled && option.archetypeId !== 'stone_patio') {
-    const elevatedWalls = rawScene.z2.walls.map((w) => {
-      if (!w.isCutaway || w.dividerStyle === 'low_railing') {
-        return w;
-      }
-      return {
-        ...w,
-        isCutaway: false,
-        dividerStyle: 'solid' as const,
-        heightA: 4.0,
-        heightB: 4.0,
-        baseHeight: 4.0,
-        rampAtA: 'none' as const,
-        rampAtB: 'none' as const,
-      };
-    });
-    const elevatedJunctions = rawScene.z2.capGraph.junctions.map((j) =>
-      j.height < 3.5 && !j.isLowRailingOnly ? { ...j, height: 4.0, isCutaway: false } : j
-    );
-    const elevatedCornerPosts = rawScene.z4.cornerPosts.map((p) =>
-      p.isCroppedCutaway || p.height < 3.5
-        ? { ...p, height: 4.0, isCroppedCutaway: false }
-        : p
-    );
-    const elevatedArchways = rawScene.z3.archways.map((a) =>
-      a.isCutaway ? { ...a, isCutaway: false, dividerStyle: 'solid' as const, wallHeight: 4.0 } : a
-    );
-    const elevatedVaults = rawScene.z4.barrelVaults.map((v) => ({
-      ...v,
-      cutawayEnabled: false,
-    }));
-    scene = {
-      ...rawScene,
-      z2: {
-        ...rawScene.z2,
-        walls: elevatedWalls,
-        capJunctions: elevatedJunctions,
-        capGraph: {
-          ...rawScene.z2.capGraph,
-          junctions: elevatedJunctions,
-        },
-      },
-      z3: {
-        ...rawScene.z3,
-        archways: elevatedArchways,
-      },
-      z4: {
-        ...rawScene.z4,
-        cornerPosts: elevatedCornerPosts,
-        barrelVaults: elevatedVaults,
-      },
-    };
-  }
+  const effectiveCutaway = option.archetypeId === 'stone_patio' ? true : cutawayEnabled;
+  const scene = compileCompositeScene(geometry, cameraAngle, effectiveCutaway);
 
   const meshes = buildCafe3DMeshBatches(scene);
   const { allSegments: canonicalWalls, visibleFaces: visibleWallFaces } =

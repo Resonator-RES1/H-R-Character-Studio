@@ -779,7 +779,7 @@ export function buildVaultBulkheads3D(
       const z0 = vault.eaveZ + Math.sin(th0) * rise;
       const z1 = vault.eaveZ + Math.sin(th1) * rise;
 
-      // Solid 0.45T masonry bulkhead core rising from eaveZ (4.00T) to vault soffit
+      // Solid 0.45T masonry bulkhead core extending 0.06T into eaveZ (4.00T) header (zero daylight sliver)
       collector.addWallPrismSlice(
         'butter_cream_plaster',
         'plaster_cap',
@@ -788,8 +788,8 @@ export function buildVaultBulkheads3D(
         halfT,
         a0,
         a1,
-        vault.eaveZ,
-        vault.eaveZ,
+        vault.eaveZ - 0.06,
+        vault.eaveZ - 0.06,
         z0,
         z1,
         i === 0,
@@ -798,7 +798,7 @@ export function buildVaultBulkheads3D(
         false
       );
 
-      // Stepped 0.54T curved coping cap crowning the arched bulkhead
+      // Stepped 0.54T curved coping cap crowning the arched bulkhead (sealed down into header top)
       collector.addWallPrismSlice(
         'plaster_cap',
         'plaster_cap',
@@ -807,8 +807,8 @@ export function buildVaultBulkheads3D(
         copingHalfT,
         a0,
         a1,
-        Math.max(vault.eaveZ, z0 - 0.08),
-        Math.max(vault.eaveZ, z1 - 0.08),
+        Math.max(vault.eaveZ - 0.06, z0 - 0.1),
+        Math.max(vault.eaveZ - 0.06, z1 - 0.1),
         z0 + 0.06,
         z1 + 0.06,
         i === 0,
@@ -840,7 +840,7 @@ export function buildVaultBulkheads3D(
 
   const emitEaveLedger = (lineCoord: number) => {
     if (effRunEnd - effRunStart < 0.2) return;
-    const zBot = vault.eaveZ - 0.04;
+    const zBot = vault.eaveZ - 0.06;
     const zTop = vault.eaveZ + 0.14;
     if (archAlongX) {
       collector.addWorldBox(
