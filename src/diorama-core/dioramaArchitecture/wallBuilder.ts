@@ -113,21 +113,19 @@ export function buildFoundationPlinthAndSteps3D(
     }
   }
 
-  // Component #3 — Chunky Stepped Cut-Stone Entrance Stairs (3 full treads × 0.30T = 0.90T run)
-  // extending cleanly past the 0.55T apron and sealing flush back into the threshold/floor slab.
+  // Component #3 — Clean Stepped Cut-Stone Entrance Stairs descending from 0.00T to -0.55T across the apron
   const steps = scene.z0.entranceSteps;
   if (steps) {
     const ux = steps.outwardDir === 'E' ? 1 : steps.outwardDir === 'W' ? -1 : 0;
     const uy = steps.outwardDir === 'S' ? 1 : steps.outwardDir === 'N' ? -1 : 0;
     const isH = steps.orientation === 'H';
-    const sealBack = CANONICAL_WALL_HALF_T - 0.04; // 0.185T inside centerline (seals under threshold)
-    const baseOut = CANONICAL_WALL_HALF_T + COMPOSITE_METRICS.plinthOverhangExtra + 0.055; // 0.360T
+    const baseOut = CANONICAL_WALL_HALF_T + COMPOSITE_METRICS.plinthOverhangExtra + 0.055;
     const treadCount = 3;
-    const treadDepth = 0.3; // 0.90T total run past plinth batter
+    const treadDepth = COMPOSITE_METRICS.exteriorApronWidth / treadCount;
 
     for (let t = 0; t < treadCount; t++) {
       const zTop = zFloor - (t / treadCount) * COMPOSITE_METRICS.plinthHeight;
-      const d0 = t === 0 ? sealBack : baseOut + t * treadDepth;
+      const d0 = baseOut + t * treadDepth;
       const d1 = baseOut + (t + 1) * treadDepth;
       if (isH) {
         const yA = steps.y1 + uy * d0;
@@ -601,18 +599,101 @@ export function buildStationToeKickAndWallRails3D(
  * Automatically hidden on cutaway walls.
  */
 export function buildModuleBlankingPlug3D(
-  _collector: MeshBatchCollector,
-  _wall: Z2WallSegment,
-  _centerConst: number,
-  _halfT: number,
-  _effMin: number,
-  _effMax: number,
-  _isFullHeightSolid: boolean,
-  _winRanges: ReadonlyArray<{ s0: number; s1: number }>
+  collector: MeshBatchCollector,
+  wall: Z2WallSegment,
+  centerConst: number,
+  halfT: number,
+  effMin: number,
+  effMax: number,
+  isFullHeightSolid: boolean,
+  winRanges: ReadonlyArray<{ s0: number; s1: number }>
 ): boolean {
-  // Visible #22 blanking plug reliefs, seam lines, and grey threshold tie-plates are suppressed
-  // so unused wall bays render as clean, continuous plaster and dado.
-  return false;
+  if (!isFullHeightSolid || wall.kind !== 'outer' || !wall.outwardDir) return false;
+  if (
+    wall.wallBodySlot === 'tinted_glass' ||
+    wall.archetypeId === 'stone_patio' ||
+    wall.archetypeId === 'entry_courtyard'
+  ) {
+    return false;
+  }
+
+  const availSpan = effMax - effMin;
+  if (availSpan < 2.15) return false;
+
+  const plugW = Math.min(COMPOSITE_METRICS.blankingPlugWidth, availSpan - 0.35); // up to 2.00T
+  const midS = (effMin + effMax) * 0.5;
+  const pMin = midS - plugW * 0.5;
+  const pMax = midS + plugW * 0.5;
+  const windowOverlapsSocket = winRanges.some((wr) => wr.s1 > pMin - 0.25 && wr.s0 < pMax + 0.25);
+
+  const isH = wall.orientation === 'H';
+  const plugBotZ = COMPOSITE_METRICS.dadoBandHeight; // 1.00T
+  const plugTopZ = COMPOSITE_METRICS.archHeight; // 3.20T
+  const jambW = 0.11;
+  const trimHalfD = halfT + 0.018; // ±0.243T flush with dado relief
+
+  const addPlugBox = (
+    slot: MaterialSlotId,
+    sA: number,
+    sB: number,
+    pHalf: number,
+    zA: number,
+    zB: number,
+    inkTop = false
+  ) => {
+    if (isH) {
+      collector.addWorldBox(slot, sA, centerConst - pHalf, zA, sB, centerConst + pHalf, zB, {
+        skipBottom: zA <= 0.01,
+        inkTop,
+      });
+    } else {
+      collector.addWorldBox(slot, centerConst - pHalf, sA, zA, centerConst + pHalf, sB, zB, {
+        skipBottom: zA <= 0.01,
+        inkTop,
+      });
+    }
+  };
+
+  // Lower modular portal socket base tie-plate (0.00T..0.24T) sealing unused doorway threshold
+  addPlugBox('cut_stone', pMin - 0.04, pMax + 0.04, trimHalfD + 0.008, 0, 0.24, true);
+
+  if (windowOverlapsSocket) {
+    // Lower-dado modular joinery seams flanking the sealed 2.00T socket beneath the 1.00T sill
+    for (const side of [-1, 1] as const) {
+      const faceP = centerConst + side * (trimHalfD + 0.006);
+      if (isH) {
+        collector.addInkSegment(pMin, faceP, 0.24, pMin, faceP, plugBotZ);
+        collector.addInkSegment(pMax, faceP, 0.24, pMax, faceP, plugBotZ);
+      } else {
+        collector.addInkSegment(faceP, pMin, 0.24, faceP, pMin, plugBotZ);
+        collector.addInkSegment(faceP, pMax, 0.24, faceP, pMax, plugBotZ);
+      }
+    }
+    collector.fixtureMetrics.blankingPlugs += 1;
+    return false;
+  }
+
+  // Full-height windowless modular blanking plug surround (1.00T..3.20T)
+  addPlugBox('cut_stone', pMin - 0.04, pMax + 0.04, trimHalfD + 0.008, plugBotZ - 0.04, plugBotZ + 0.05, true);
+  addPlugBox('plaster_cap', pMin, pMin + jambW, trimHalfD, plugBotZ + 0.05, plugTopZ - 0.11, false);
+  addPlugBox('plaster_cap', pMax - jambW, pMax, trimHalfD, plugBotZ + 0.05, plugTopZ - 0.11, false);
+  addPlugBox('plaster_cap', pMin - 0.03, pMax + 0.03, trimHalfD + 0.008, plugTopZ - 0.11, plugTopZ, true);
+
+  for (const side of [-1, 1] as const) {
+    const faceP = centerConst + side * (trimHalfD + 0.006);
+    if (isH) {
+      collector.addInkSegment(pMin, faceP, 0.24, pMin, faceP, plugTopZ);
+      collector.addInkSegment(pMax, faceP, 0.24, pMax, faceP, plugTopZ);
+      collector.addInkSegment(pMin, faceP, plugTopZ, pMax, faceP, plugTopZ);
+    } else {
+      collector.addInkSegment(faceP, pMin, 0.24, faceP, pMin, plugTopZ);
+      collector.addInkSegment(faceP, pMax, 0.24, faceP, pMax, plugTopZ);
+      collector.addInkSegment(faceP, pMin, plugTopZ, faceP, pMax, plugTopZ);
+    }
+  }
+
+  collector.fixtureMetrics.blankingPlugs += 1;
+  return true;
 }
 
 export function buildWallSegment3D(
@@ -622,8 +703,7 @@ export function buildWallSegment3D(
   cornerPostKeys: ReadonlySet<string>,
   isGlassSeam: boolean,
   stubRailingWallIds: ReadonlySet<string>,
-  pierKeys: ReadonlySet<string> = cornerPostKeys,
-  solidArchEndKeys: ReadonlySet<string> = new Set()
+  pierKeys: ReadonlySet<string> = cornerPostKeys
 ): void {
   if (wall.dividerStyle === 'open_slab') return;
   if (wall.dividerStyle === 'low_railing' && stubRailingWallIds.has(wall.id)) return;
@@ -645,32 +725,25 @@ export function buildWallSegment3D(
   const hasPierB = pierKeys.has(keyB);
   const hasJuncA = hasPierA || junctionKeys.has(keyA);
   const hasJuncB = hasPierB || junctionKeys.has(keyB);
-  const hasSolidArchA = solidArchEndKeys.has(keyA) && wall.abutsArchA;
-  const hasSolidArchB = solidArchEndKeys.has(keyB) && wall.abutsArchB;
   const trimA = hasPierA ? COMPOSITE_METRICS.pierHalfSize : hasJuncA ? halfT : 0;
   const trimB = hasPierB ? COMPOSITE_METRICS.pierHalfSize : hasJuncB ? halfT : 0;
   const effMin = sMin + (forward ? trimA : trimB);
   const effMax = sMax - (forward ? trimB : trimA);
-  // Guarantee any wall end NOT terminating inside a 0.62T masonry pier or a solid #11 Portal Arch
-  // emits a solid vertical end cap sealing full height, dado relief, and eave header.
-  const fusedMin = forward ? hasPierA || hasSolidArchA : hasPierB || hasSolidArchB;
-  const fusedMax = forward ? hasPierB || hasSolidArchB : hasPierA || hasSolidArchA;
-  if (wall.dividerStyle !== 'low_railing' && effMax - effMin < 0.02) return;
+  const fusedMin = forward ? hasJuncA || wall.abutsArchA : hasJuncB || wall.abutsArchB;
+  const fusedMax = forward ? hasJuncB || wall.abutsArchB : hasJuncA || wall.abutsArchA;
+  if (effMax - effMin < 0.02) return;
 
   if (
     wall.dividerStyle === 'low_railing' ||
     wall.dividerStyle === 'timber_beam' ||
     wall.dividerStyle === 'glass_curb'
   ) {
-    // Low patio railings extend flush across [sMin..sMax] into newel posts and adjacent piers (zero gaps)
-    const railMin = wall.dividerStyle === 'low_railing' ? sMin : effMin;
-    const railMax = wall.dividerStyle === 'low_railing' ? sMax : effMax;
     buildLowRailingOrTimberBeam3D(
       collector,
       wall,
       centerConst,
-      railMin,
-      railMax,
+      effMin,
+      effMax,
       hasJuncA,
       hasJuncB,
       isGlassSeam || wall.dividerStyle === 'glass_curb'
@@ -1540,25 +1613,9 @@ export function buildArchway3D(
       !hasUniformPlate
     );
 
-    // Continuous arched portal surround ring matching the 0.22T vertical jamb width
-    // (0.52T deep ±0.260T, radially scaled to jambW so there is zero step-in ledge at springing)
-    const archCenter = (openS0 + openS1) * 0.5;
-    const halfClear = Math.max(0.1, openSpan * 0.5);
-    const outerHalf = halfClear + jambW;
-    const outerRise = archRise + jambW;
-    const mapOuterZ = (s: number): number => {
-      const dx = Math.abs(s - archCenter);
-      if (dx >= outerHalf) return springZ;
-      const u = Math.min(1, dx / outerHalf);
-      return springZ + Math.sqrt(Math.max(0, 1 - u * u)) * outerRise;
-    };
-    const oa0 = archCenter + (t0 - 0.5) * 2 * outerHalf;
-    const oa1 = archCenter + (t1 - 0.5) * 2 * outerHalf;
-    const innerBot0 = soffit0;
-    const innerBot1 = soffit1;
-    const outerTop0 = Math.min(bodyTopZ, mapOuterZ(oa0));
-    const outerTop1 = Math.min(bodyTopZ, mapOuterZ(oa1));
-    // First emit inner soffit-aligned surround band at exact jambW thickness
+    // Clean arched portal surround ring (0.52T deep ±0.260T, 0.14T arch band, zero keystones)
+    const bandTop0 = Math.min(bodyTopZ, soffit0 + 0.14);
+    const bandTop1 = Math.min(bodyTopZ, soffit1 + 0.14);
     collector.addWallPrismSlice(
       trimSlot,
       trimSlot,
@@ -1567,52 +1624,15 @@ export function buildArchway3D(
       frameHalfD,
       a0,
       a1,
-      innerBot0,
-      innerBot1,
-      Math.min(bodyTopZ, innerBot0 + jambW),
-      Math.min(bodyTopZ, innerBot1 + jambW),
+      soffit0,
+      soffit1,
+      bandTop0,
+      bandTop1,
       false,
       false,
       false,
       false
     );
-    // Bridge the outer shoulder (openS0 - jambW .. openS0 and openS1 .. openS1 + jambW) up to outer arch curve
-    if (i === 0) {
-      collector.addWallPrismSlice(
-        trimSlot,
-        trimSlot,
-        arch.orientation,
-        centerConst,
-        frameHalfD,
-        openS0 - jambW,
-        openS0 + 0.01,
-        springZ,
-        springZ,
-        Math.min(bodyTopZ, springZ + jambW),
-        Math.min(bodyTopZ, outerTop0),
-        true,
-        false,
-        false,
-        false
-      );
-      collector.addWallPrismSlice(
-        trimSlot,
-        trimSlot,
-        arch.orientation,
-        centerConst,
-        frameHalfD,
-        openS1 - 0.01,
-        openS1 + jambW,
-        springZ,
-        springZ,
-        Math.min(bodyTopZ, outerTop1),
-        Math.min(bodyTopZ, springZ + jambW),
-        false,
-        true,
-        false,
-        false
-      );
-    }
 
     if (i === 0) {
       portalArchPos.push(pt(a0, frameHalfD + 0.012, soffit0));

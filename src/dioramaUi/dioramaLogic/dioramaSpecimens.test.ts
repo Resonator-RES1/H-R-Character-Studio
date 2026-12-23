@@ -760,12 +760,11 @@ test('Pass 2 — Tier 3 (#16–#19) & Tier 4 (#20–#22): arched windows, unifie
     assert.ok(anchor.worldZ >= 2.0, `Sconce ${anchor.id} must sit on a full rear wall (z=${anchor.worldZ})`);
   }
 
-  // 3. Pantry & Hearth 8x8: unused portal sockets render cleanly without visible blanking plug reliefs (#22 removed)
+  // 3. Pantry & Prep 8x8: rear outer walls emit Module Blanking Plugs (#22) + Station Rails (#21)
   const pantry = compileRoomSpecimen('pantry_boh', '8x8', 'SE', true);
-  assert.equal(
-    pantry.meshes.fixtureMetrics.blankingPlugs,
-    0,
-    'Visible #22 blanking plug reliefs must be removed so unused wall bays stay continuous'
+  assert.ok(
+    pantry.meshes.fixtureMetrics.blankingPlugs >= 2,
+    `Pantry rear outer walls must seal unused 2.00T portal sockets with blanking plugs (#22), got ${pantry.meshes.fixtureMetrics.blankingPlugs}`
   );
   assert.ok(
     pantry.meshes.fixtureMetrics.stationRails >= 2,
@@ -785,7 +784,7 @@ test('Pass 2 — All 3 Multi-Room Composite Presets compile cleanly across SE/SW
     assert.ok(fullCafe.metrics.archways >= 1, `Full Café (${angle}) must emit shared Portal Doorway Arches (#11)`);
     assert.ok(fullCafe.metrics.thresholdSaddles >= 2, `Full Café (${angle}) must emit doorway threshold strips (#5)`);
     assert.ok(fullCafe.metrics.floorInlays >= 1, `Full Café (${angle}) must emit open-zone floor inlay borders (#6)`);
-    assert.equal(fullCafe.metrics.blankingPlugs, 0, `Full Café (${angle}) must omit visible blanking plug reliefs`);
+    assert.ok(fullCafe.metrics.blankingPlugs >= 1, `Full Café (${angle}) must emit Pantry module blanking plugs (#22)`);
     assert.ok(fullCafe.meshes.totalTriangles > 1500, `Full Café (${angle}) must emit complete 3D geometry`);
   }
 
@@ -800,7 +799,7 @@ test('Pass 2 — All 3 Multi-Room Composite Presets compile cleanly across SE/SW
     assert.ok(bg.metrics.thresholdSaddles >= 1, `Brew + Glasshouse (${angle}) must emit shared Threshold Strip (#5)`);
   }
 
-  // 3. Pantry & Hearth Shared-Partition Suite (T-junction piers, double-faced dado partitions, floor inlay border)
+  // 3. Pantry & Hearth Shared-Partition Suite (T-junction piers, double-faced dado partitions, floor inlay border, blanking plugs)
   for (const angle of angles) {
     const ph = compileRoomSpecimen('composite_pantry_hearth', '8x8', angle, true);
     assert.equal(ph.lots.length, 3, 'Pantry & Hearth Suite must contain 3 lots');
@@ -813,57 +812,7 @@ test('Pass 2 — All 3 Multi-Room Composite Presets compile cleanly across SE/SW
     );
     assert.ok(sharedPartitions.length >= 1, `Pantry & Hearth (${angle}) must emit shared dado partitions (#12)`);
     assert.ok(ph.metrics.floorInlays >= 1, `Pantry & Hearth (${angle}) must emit open-zone floor inlay border (#6)`);
-    assert.equal(ph.metrics.blankingPlugs, 0, `Pantry & Hearth (${angle}) must omit visible blanking plug reliefs`);
-  }
-});
-
-test('Bug-Fix Pass — Full Enclosure (cutawayEnabled=false) on composite_full_cafe emits solid portal arches on all shared doorways and zero cutaway walls', () => {
-  const angles: CameraAngle[] = ['SE', 'SW', 'NW', 'NE'];
-  for (const angle of angles) {
-    const full = compileRoomSpecimen('composite_full_cafe', '8x8', angle, false);
-    assert.equal(
-      full.metrics.cutawayWallSegments,
-      0,
-      `Full Enclosure (${angle}) must have 0 cutaway wall segments`
-    );
-    const nonSolidOuterOrDivider = full.scene.z2.walls.filter(
-      (w) =>
-        w.dividerStyle === 'cutaway_half' ||
-        w.dividerStyle === 'open_slab'
-    );
-    assert.equal(
-      nonSolidOuterOrDivider.length,
-      0,
-      `Full Enclosure (${angle}) must not leave cutaway_half or open_slab walls`
-    );
-    assert.ok(
-      full.scene.z3.archways.length >= 2,
-      `Full Enclosure (${angle}) must emit shared Portal Doorway Arches (#11), got ${full.scene.z3.archways.length}`
-    );
-    for (const arch of full.scene.z3.archways) {
-      assert.equal(
-        arch.isCutaway,
-        false,
-        `Full Enclosure (${angle}) archway ${arch.id} must not be marked cutaway`
-      );
-      if (arch.dividerStyle !== 'timber_beam' && arch.dividerStyle !== 'low_railing') {
-        assert.equal(
-          arch.dividerStyle,
-          'solid',
-          `Full Enclosure (${angle}) archway ${arch.id} must be solid (#11 Portal Arch)`
-        );
-      }
-    }
-    assert.equal(
-      full.metrics.cutawayCollars,
-      0,
-      `Full Enclosure (${angle}) must emit 0 Glasshouse cutaway collars`
-    );
-    assert.equal(
-      full.metrics.blankingPlugs,
-      0,
-      `Full Enclosure (${angle}) must omit visible blanking plug reliefs`
-    );
+    assert.ok(ph.metrics.blankingPlugs >= 1, `Pantry & Hearth (${angle}) must emit Pantry module blanking plugs (#22)`);
   }
 });
 
