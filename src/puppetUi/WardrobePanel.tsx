@@ -15,7 +15,6 @@ import {
   Smile,
   Sparkles,
   Trash2,
-  UserRound,
   X,
 } from 'lucide-react';
 import {
@@ -82,7 +81,6 @@ const CATEGORY_TABS: {
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'ARCHETYPE', shortLabel: 'Body', icon: UserRound },
   { id: 'HAIR', shortLabel: 'Hair', icon: Sparkles },
   { id: 'FACE', shortLabel: 'Face', icon: Smile },
   { id: 'OUTFIT', shortLabel: 'Outfit', icon: Shirt },
@@ -630,7 +628,7 @@ export const WardrobePanel = React.memo(function WardrobePanel({
               </form>
             )}
 
-            <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto studio-scroll pr-0.5">
+            <div className="grid grid-cols-2 gap-1.5 max-h-64 overflow-y-auto studio-scroll pr-0.5">
               {allPresets.map((preset) => {
                 const isActive = activePresetId === preset.id;
                 const swatch =

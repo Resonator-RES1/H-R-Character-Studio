@@ -348,6 +348,29 @@ export const StageToolbar = React.memo(function StageToolbar({
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#F7F1E5]/70">Elevation</span>
+                <span className="font-mono tabular-nums text-[#8AE0D4]">
+                  {Math.round(lightingConfig.keyElevationDeg)}°
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Sun elevation"
+                min={15}
+                max={82}
+                step={1}
+                value={lightingConfig.keyElevationDeg}
+                onChange={(e) =>
+                  onLightingConfigChange({
+                    ...lightingConfig,
+                    keyElevationDeg: parseFloat(e.target.value),
+                  })
+                }
+                className="w-full studio-slider-standalone"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[#F7F1E5]/70">Exposure</span>
                 <span className="font-mono tabular-nums text-[#8AE0D4]">
                   {lightingConfig.exposure.toFixed(2)}
@@ -364,6 +387,103 @@ export const StageToolbar = React.memo(function StageToolbar({
                   onLightingConfigChange({
                     ...lightingConfig,
                     exposure: parseFloat(e.target.value),
+                  })
+                }
+                className="w-full studio-slider-standalone"
+              />
+            </div>
+            {lightingConfig.shaderMode === 'storybook_toon' && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#F7F1E5]/70">Cel Bands</span>
+                  <span className="font-mono tabular-nums text-[#8AE0D4]">
+                    {Math.round(lightingConfig.toonBands)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Cel bands"
+                  min={2}
+                  max={5}
+                  step={1}
+                  value={lightingConfig.toonBands}
+                  onChange={(e) =>
+                    onLightingConfigChange({
+                      ...lightingConfig,
+                      toonBands: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full studio-slider-standalone"
+                />
+              </div>
+            )}
+            {(lightingConfig.shaderMode === 'studio_pbr' ||
+              lightingConfig.shaderMode === 'gouache_phong') && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#F7F1E5]/70">Roughness</span>
+                  <span className="font-mono tabular-nums text-[#8AE0D4]">
+                    {lightingConfig.roughnessScale.toFixed(2)}×
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Roughness"
+                  min={0.35}
+                  max={1.6}
+                  step={0.05}
+                  value={lightingConfig.roughnessScale}
+                  onChange={(e) =>
+                    onLightingConfigChange({
+                      ...lightingConfig,
+                      roughnessScale: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full studio-slider-standalone"
+                />
+              </div>
+            )}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#F7F1E5]/70">Rim</span>
+                <span className="font-mono tabular-nums text-[#8AE0D4]">
+                  {lightingConfig.rimScale.toFixed(2)}×
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Rim strength"
+                min={0}
+                max={2.0}
+                step={0.05}
+                value={lightingConfig.rimScale}
+                onChange={(e) =>
+                  onLightingConfigChange({
+                    ...lightingConfig,
+                    rimScale: parseFloat(e.target.value),
+                  })
+                }
+                className="w-full studio-slider-standalone"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#F7F1E5]/70">Warm Lamps</span>
+                <span className="font-mono tabular-nums text-[#8AE0D4]">
+                  {lightingConfig.warmLampIntensity.toFixed(1)}
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Warm lamps"
+                min={0}
+                max={10}
+                step={0.2}
+                value={lightingConfig.warmLampIntensity}
+                onChange={(e) =>
+                  onLightingConfigChange({
+                    ...lightingConfig,
+                    warmLampIntensity: parseFloat(e.target.value),
                   })
                 }
                 className="w-full studio-slider-standalone"

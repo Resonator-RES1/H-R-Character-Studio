@@ -526,6 +526,7 @@ export * from './constants';
 export * from './expressionEngine';
 export * from './expressionInference';
 export * from './capsuleEngine';
+export * from './hairEngine';
 export {
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
@@ -558,6 +559,7 @@ export interface RuntimeSourceFiles {
   expressionRendererTs: string;
   capsuleEngineTs: string;
   capsuleRendererTs: string;
+  hairEngineTs?: string;
   hairFlowRendererTs?: string;
   hairLayerRendererTs?: string;
   wardrobeExtendedRendererTs: string;
@@ -622,6 +624,9 @@ export function assembleRuntimeBundleEntries(
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
+    ...(sources.hairEngineTs
+      ? [{ path: `${root}/hairEngine.ts`, content: sources.hairEngineTs }]
+      : []),
     ...(sources.hairFlowRendererTs
       ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
       : []),
@@ -690,6 +695,9 @@ export function buildPuppetSystemUpdateManifest(sources: SystemUpdateSourceFiles
     makeEntry('expressionRenderer.ts', 'Parametric facial expression, Duchenne cheek puff, eye glisten & micro-tell renderer', sources.expressionRendererTs),
     makeEntry('capsuleEngine.ts', 'Deterministic kinematics, spine/arm flex & 12-layer depth solver', sources.capsuleEngineTs),
     makeEntry('capsuleRenderer.ts', 'Canvas2D felt renderer, prop sockets & onion-skin pass', sources.capsuleRendererTs),
+    ...(sources.hairEngineTs
+      ? [makeEntry('hairEngine.ts', 'Unified skull frame, scalp bridge, hat fit & coupled hair physics engine', sources.hairEngineTs)]
+      : []),
     ...(sources.hairFlowRendererTs
       ? [makeEntry('hairFlowRenderer.ts', 'Multi-layered flowing long hair lock & secondary sway renderer', sources.hairFlowRendererTs)]
       : []),
@@ -748,6 +756,7 @@ Apply the puppet engine update from \`puppet-system-update/\` into \`src/puppets
    - \`expressionRenderer.ts\`
    - \`capsuleEngine.ts\`
    - \`capsuleRenderer.ts\`
+   - \`hairEngine.ts\`
    - \`hairLayerRenderer.ts\`
    - \`wardrobeExtendedRenderer.ts\`
    - \`wardrobeAtelierRenderer.ts\`
@@ -793,6 +802,9 @@ export function assemblePuppetSystemUpdateEntries(
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
+    ...(sources.hairEngineTs
+      ? [{ path: `${root}/hairEngine.ts`, content: sources.hairEngineTs }]
+      : []),
     ...(sources.hairFlowRendererTs
       ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
       : []),

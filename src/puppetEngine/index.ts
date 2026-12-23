@@ -14,6 +14,7 @@ export * from './capsuleEngine';
 export * from './capsuleRenderer';
 export * from './expressionEngine';
 export * from './expressionInference';
+export * from './hairEngine';
 export * from './wardrobeCatalog';
 export { renderStyle4VectorSvgSheet } from './puppetExport/capsuleSvgExport';
 export {

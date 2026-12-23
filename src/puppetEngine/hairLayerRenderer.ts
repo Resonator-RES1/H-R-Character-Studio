@@ -9,6 +9,7 @@
  */
 
 import type { CapsuleGeometryMetrics } from './capsuleEngine';
+import type { HairRigSolution } from './hairEngine';
 import type {
   HairAccessoryStyleId,
   HairExtensionStyleId,
@@ -31,6 +32,7 @@ export interface HairSideLocksArgs {
   parallaxY: number;
   finish: MannequinFinishId;
   h: ExtendedPatternHelpers;
+  hairRig?: HairRigSolution;
 }
 
 export interface HairExtensionArgs {
@@ -47,6 +49,7 @@ export interface HairExtensionArgs {
   parallaxY: number;
   finish: MannequinFinishId;
   h: ExtendedPatternHelpers;
+  hairRig?: HairRigSolution;
 }
 
 export interface HairAccessoryArgs {
@@ -62,6 +65,7 @@ export interface HairAccessoryArgs {
   parallaxY: number;
   finish: MannequinFinishId;
   h: ExtendedPatternHelpers;
+  hairRig?: HairRigSolution;
 }
 
 function makeHairGrad(
@@ -114,13 +118,20 @@ export function drawHairSideLocks(a: HairSideLocksArgs): boolean {
     parallaxY,
     finish,
     h,
+    hairRig,
   } = a;
   if (style === 'none') return false;
 
   const isGrey = finish === 'GREYSCALE_STUDY';
   const ribbonHex = isGrey ? '#8A929A' : accentHex;
-  const anchorY = m.faceLocalY - (hasHat ? 4.5 : 8.0) + parallaxY * 0.45;
-  const cheekW = h.halfWidthAtY(m, m.faceLocalY + 4) + (hasHat ? 1.5 : 2.6);
+  const anchorY = hairRig
+    ? hairRig.anchors.templeY
+    : m.faceLocalY - (hasHat ? 4.5 : 8.0) + parallaxY * 0.45;
+  const cheekW = hairRig
+    ? hairRig.anchors.templeHW
+    : h.halfWidthAtY(m, m.faceLocalY + 4) + (hasHat ? 1.5 : 2.6);
+  // Tuck side-lock roots INTO the skull temple contour so locks never float outside bare cheeks
+  const rootInset = hairRig ? hairRig.anchors.sideRootInsetPx : 3.2;
   const shiftX = isFront ? parallaxX * 0.25 : -4.5;
 
   ctx.save();
@@ -133,11 +144,15 @@ export function drawHairSideLocks(a: HairSideLocksArgs): boolean {
     const isNearSide = isFront ? side === -1 : side === 1;
     const widthScale = isFront ? (isNearSide ? 1.08 : 0.86) : isNearSide ? 1.02 : 0.62;
     const baseX = isFront
-      ? side * (cheekW + 0.8) + shiftX * 0.35
+      ? side * (cheekW - rootInset * 0.35) + shiftX * 0.35
       : side < 0
-        ? -cheekW - 1.2 + shiftX * 0.15
-        : cheekW * 0.88 + shiftX * 0.25;
-    const topY = anchorY;
+        ? -(cheekW - rootInset * 0.2) + shiftX * 0.15
+        : cheekW * 0.88 - rootInset * 0.2 + shiftX * 0.25;
+    const rimSnapY =
+      hairRig && (hairRig.hatFit.kind === 'full_crown' || hairRig.hatFit.kind === 'rear_wrap')
+        ? Math.max(anchorY, hairRig.hatFit.rimYAtX(baseX) - 2.5)
+        : anchorY;
+    const topY = rimSnapY;
 
     const grad = makeHairGrad(ctx, hairHex, topY, topY + 44, h.shadeHex);
     ctx.fillStyle = grad;
@@ -387,14 +402,23 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
     parallaxY,
     finish,
     h,
+    hairRig,
   } = a;
   if (style === 'none') return false;
 
   const isGrey = finish === 'GREYSCALE_STUDY';
   const tieHex = isGrey ? '#8A929A' : accentHex;
-  const topY = m.crownLocalY + (hasHat ? 2.5 : -0.5) + parallaxY * 0.25;
-  const yawX = isFront ? 4.2 + parallaxX * 0.4 : -9.5;
-  const domeW = h.halfWidthAtY(m, m.crownLocalY + 18);
+  const topY = hairRig
+    ? hairRig.anchors.extRootY
+    : m.crownLocalY + (hasHat ? 2.5 : -0.5) + parallaxY * 0.25;
+  const yawX = hairRig
+    ? hairRig.anchors.extRootX
+    : isFront
+      ? 4.2 + parallaxX * 0.4
+      : -9.5;
+  const domeW = hairRig
+    ? hairRig.anchors.crownHW
+    : h.halfWidthAtY(m, m.crownLocalY + 18);
 
   const peekingStyles = new Set<HairExtensionStyleId>([
     'ahoge_sprout',
@@ -402,8 +426,16 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
     'high_side_tail',
     'twin_micro_tails',
   ]);
-  // If a full hat covers the crown, non-peeking extensions tuck cleanly out of sight
-  if (hasHat && !peekingStyles.has(style)) return false;
+  // Respect unified HairRig hat fit (open bands allow all extensions; full hats tuck non-peeking styles)
+  if (hairRig) {
+    if (hairRig.extHatMode === 'tucked') return false;
+  } else if (hasHat && !peekingStyles.has(style)) {
+    return false;
+  }
+
+  const isUnderFullHat = hairRig
+    ? hairRig.extHatMode === 'under_hat_peek'
+    : hasHat;
 
   ctx.save();
   const grad = makeHairGrad(ctx, hairHex, topY - 24, topY + 12, h.shadeHex);
@@ -415,7 +447,7 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
 
   if (style === 'ahoge_sprout') {
     const ax = isFront ? yawX * 0.7 : yawX * 0.75;
-    const ay = hasHat ? topY - 12 : topY + 2;
+    const ay = hairRig ? topY + (isUnderFullHat ? 0 : 2.5) : hasHat ? topY - 12 : topY + 2;
     ctx.beginPath();
     ctx.moveTo(ax - 3.0, ay + 4);
     ctx.bezierCurveTo(ax - 1.5, ay - 14, ax + 14, ay - 20, ax + 15.5, ay - 11);
@@ -431,7 +463,7 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
     ctx.stroke();
   } else if (style === 'curly_cowlick') {
     const ax = yawX * 0.75;
-    const ay = hasHat ? topY - 11 : topY + 3;
+    const ay = hairRig ? topY + (isUnderFullHat ? 0.5 : 3.5) : hasHat ? topY - 11 : topY + 3;
     ctx.beginPath();
     ctx.moveTo(ax - 3.5, ay + 3);
     ctx.bezierCurveTo(ax - 14, ay - 10, ax - 2, ay - 22, ax + 8.5, ay - 13.5);
@@ -501,7 +533,10 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
     // Perched high on the rear-near side so it sweeps clearly across SE/SW & NE/NW!
     const side = isFront ? -1 : 1;
     const tx = isFront ? side * (domeW * 0.72) + 2.5 : domeW * 0.56;
-    const ty = topY + (hasHat ? 10 : 5);
+    const ty =
+      hairRig && isUnderFullHat
+        ? hairRig.hatFit.rimYAtX(tx) - 1.0
+        : topY + (hasHat ? 10 : 5);
     ctx.fillStyle = makeHairGrad(ctx, hairHex, ty - 8, ty + 32, h.shadeHex);
     ctx.beginPath();
     ctx.moveTo(tx, ty);
@@ -546,7 +581,10 @@ export function drawHairExtensions(a: HairExtensionArgs): boolean {
         : side < 0
           ? -domeW * 0.84
           : domeW * 0.56;
-      const ty = topY + (hasHat ? 13 : 8) + (isNear ? 1 : -1.5);
+      const ty =
+        hairRig && isUnderFullHat
+          ? hairRig.hatFit.rimYAtX(tx) - 1.0
+          : topY + (hasHat ? 13 : 8) + (isNear ? 1 : -1.5);
       ctx.fillStyle = makeHairGrad(ctx, hairHex, ty - 4, ty + 16, h.shadeHex);
       ctx.beginPath();
       ctx.moveTo(tx, ty);
@@ -643,6 +681,7 @@ export function drawHairAccessories(a: HairAccessoryArgs): boolean {
     parallaxY,
     finish,
     h,
+    hairRig,
   } = a;
   if (style === 'none') return false;
 
@@ -651,11 +690,21 @@ export function drawHairAccessories(a: HairAccessoryArgs): boolean {
   const creamHex = isGrey ? '#ECEFF2' : '#FAF3E7';
   const leafHex = isGrey ? '#8C949C' : '#6A9A68';
 
-  const domeW = h.halfWidthAtY(m, m.crownLocalY + 24);
-  // Sit on visible temple in SE/SW (+X) or tucked onto camera-facing rear occiput in NE/NW (-X)
-  const ax = isFront ? domeW * 0.56 + parallaxX * 0.35 : -domeW * 0.58;
-  const ay = m.crownLocalY + (hasHat ? 30.5 : 21.5) + parallaxY * 0.25;
-  const rot = isFront ? -0.22 : 0.18;
+  const domeW = hairRig ? hairRig.anchors.crownHW : h.halfWidthAtY(m, m.crownLocalY + 24);
+  // Pin cleanly to temple/hairline (or flush on curved hat cuff seam) with subtle elastic flutter only
+  const ax = hairRig
+    ? hairRig.anchors.accPinX
+    : isFront
+      ? domeW * 0.56 + parallaxX * 0.35
+      : -domeW * 0.58;
+  const ay = hairRig
+    ? hairRig.anchors.accPinY + hairRig.motion.accBounceY
+    : m.crownLocalY + (hasHat ? 30.5 : 21.5) + parallaxY * 0.25;
+  const rot = hairRig
+    ? hairRig.anchors.accRotRad + hairRig.motion.accFlutterRad
+    : isFront
+      ? -0.22
+      : 0.18;
 
   ctx.save();
   ctx.translate(ax, ay);

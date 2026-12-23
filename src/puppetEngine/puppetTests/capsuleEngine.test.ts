@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   ARTIST_COLOR_PALETTES,
   BODY_ARCHETYPES,
+  BODY_ARCHETYPE_BY_ID,
   CAST_PRESETS,
   COLOR_MEDIUMS,
   DEFAULT_PROPORTIONS,
@@ -17,11 +18,19 @@ import {
   RIG_VERSION,
   SIMULATION_ANIM_PRESETS,
   UNCLAD_WARDROBE,
+  WARDROBE_CATEGORIES,
 } from '../constants';
 import {
   evaluatePuppetLightingPass,
   resolveEffectiveStickerEnabled,
 } from '../capsuleRenderer';
+import {
+  buildHairSkullSvgTransform,
+  classifyHairVolume,
+  resolveExtensionHatMode,
+  resolveHatFitProfile,
+  solveHairRig,
+} from '../hairEngine';
 import {
   STUDIO_LIGHTING_PRESET_LIST,
   STUDIO_SHADER_MODE_OPTIONS,
@@ -48,11 +57,15 @@ import {
   STARTER_ANIMATION_CLIPS,
 } from '../animationSystem';
 import {
+  applyCapsuleSpringImpulse,
+  areCapsuleSpringsSettled,
   buildCapsuleSvgPath,
   computeCapsuleMetrics,
+  createCapsuleSprings,
   evaluateCapsuleRig,
   getCapsuleHalfWidthAtY,
   solveCapsuleDepthOrder,
+  stepCapsuleSprings,
 } from '../capsuleEngine';
 import { renderStyle4VectorSvgSheet } from '../puppetExport/capsuleSvgExport';
 import { computeBodyAdaptationFrame } from '../bodyAdaptation';
@@ -152,8 +165,8 @@ test('Auto-Level Held Prop locks L12 rotation to 0 during peak Walk Waddle roll 
 
   const leveled = evaluateCapsuleRig(barista, 'Walk Waddle', peakPhase, { direction: 'SE' });
   assert.ok(
-    Math.abs(leveled.waddleRollRad) > 0.04 && Math.abs(leveled.waddleRollRad) <= 0.11,
-    `Expected steady waddle roll (0.04..0.11 rad), got ${leveled.waddleRollRad}`
+    Math.abs(leveled.waddleRollRad) > 0.08 && Math.abs(leveled.waddleRollRad) <= 0.18,
+    `Expected Spec 2 waddle sway arc (0.08..0.18 rad), got ${leveled.waddleRollRad}`
   );
   assert.equal(leveled.layers.L12.rotation, 0, 'L12 must stay horizon-leveled when propAutoLevel=true');
 
@@ -169,35 +182,70 @@ test('Auto-Level Held Prop locks L12 rotation to 0 during peak Walk Waddle roll 
   );
 });
 
-test('Walk Waddle keeps body steady while arms swing contrapposto and feet lift and stride forward', () => {
+test('Walk Waddle executes Spec 2 3-step waddle kinematics with zero hip-to-foot separation across the entire cycle', () => {
   const commuter = getPresetById('patron_commuter');
-  const swingPhase = 0; // cos(0) = 1 -> peak far foot lift
-  const stridePhase = 0.5 / 2.4; // sin(PI/2) = 1 -> peak opposite stride & arm swing
+  const swingPhase = 0; // cos(0) = 1 -> peak far foot swing
+  const stridePhase = 0.5 / 2.4; // sin(PI/2) = 1 -> peak opposite stride & sway arc
   const oppStridePhase = 1.5 / 2.4;
 
   const atLift = evaluateCapsuleRig(commuter, 'Walk Waddle', swingPhase, { direction: 'SE' });
   const atStrideA = evaluateCapsuleRig(commuter, 'Walk Waddle', stridePhase, { direction: 'SE' });
   const atStrideB = evaluateCapsuleRig(commuter, 'Walk Waddle', oppStridePhase, { direction: 'SE' });
 
-  // Steady torso
-  assert.ok(Math.abs(atStrideA.waddleRollRad) <= 0.11, `Expected steady torso roll, got ${atStrideA.waddleRollRad}`);
-  assert.ok(atStrideA.hopY <= 5, `Expected subtle body hopY (<=5), got ${atStrideA.hopY}`);
+  // Frame 1: Gentle Waddle Sway Arc (~±8.2 deg) & subtle Y-spring hop
+  assert.ok(
+    Math.abs(atStrideA.waddleRollRad) >= 0.08 && Math.abs(atStrideA.waddleRollRad) <= 0.18,
+    `Expected Spec 2 waddle sway arc (0.08..0.18 rad), got ${atStrideA.waddleRollRad}`
+  );
+  assert.ok(atStrideA.hopY <= 4, `Expected subtle Y-spring hopY (<=4), got ${atStrideA.hopY}`);
 
-  // Feet visibly lift off ground during swing without disappearing behind the belly
-  assert.ok(atLift.farFootBobY > 5.5 && atLift.farFootBobY <= 8, `Expected visible far foot lift (5.5..8px), got ${atLift.farFootBobY}`);
+  // Frame 2: Attached ground pivot (swing foot lifts via hip hinge, planted foot stays grounded)
+  assert.ok(
+    atLift.farFootBobY > 3.5 && atLift.farFootBobY <= 5.5,
+    `Expected contiguous far foot swing driver (3.5..5.5), got ${atLift.farFootBobY}`
+  );
   assert.equal(atLift.nearFootBobY, 0, 'Near foot should stay planted during far foot swing');
 
-  // Feet stride horizontally forward/back across the cycle
+  // Frame 3: Contiguous hip-to-foot stride via bone rotation with zero detached pegs
   const footSpanA = atStrideA.nodes.farFoot.x - atStrideA.nodes.nearFoot.x;
   const footSpanB = atStrideB.nodes.farFoot.x - atStrideB.nodes.nearFoot.x;
   assert.ok(
-    Math.abs(footSpanA - footSpanB) > 45,
-    `Expected strong forward/back foot stride shift (>45px), got ${Math.abs(footSpanA - footSpanB)}`
+    Math.abs(footSpanA - footSpanB) > 10 && Math.abs(footSpanA - footSpanB) < 42,
+    `Expected contiguous hip-hinged foot stride shift (10..42px), got ${Math.abs(footSpanA - footSpanB)}`
   );
 
-  // Arms swing clearly in opposite directions between stride peaks
+  // Arms swing clearly in opposite directions between stride peaks (contrapposto)
   const armDelta = Math.abs(atStrideA.layers.L11.rotation - atStrideB.layers.L11.rotation);
-  assert.ok(armDelta > 0.7, `Expected expressive arm swing (>0.7 rad), got ${armDelta}`);
+  assert.ok(armDelta > 0.45, `Expected expressive contrapposto arm swing (>0.45 rad), got ${armDelta}`);
+
+  // Strict zero separation invariant across 24 sampled walk frames in all 4 isometric angles
+  for (const dir of DIRECTIONS) {
+    for (let i = 0; i < 24; i++) {
+      const phase = i / 24;
+      const f = evaluateCapsuleRig(commuter, 'Walk Waddle', phase, { direction: dir });
+      assert.equal(
+        f.legSeparationDistance,
+        0,
+        `Expected legSeparationDistance === 0 at Walk Waddle phase=${phase.toFixed(3)} dir=${dir}, got ${f.legSeparationDistance}`
+      );
+      const farBoneDist = Math.hypot(
+        f.nodes.farFoot.x - f.nodes.farHip.x,
+        f.nodes.farFoot.y - f.nodes.farHip.y
+      );
+      const nearBoneDist = Math.hypot(
+        f.nodes.nearFoot.x - f.nodes.nearHip.x,
+        f.nodes.nearFoot.y - f.nodes.nearHip.y
+      );
+      assert.ok(
+        Math.abs(farBoneDist - f.effectiveLegBoneLength) < 1e-6,
+        `Far foot drifted from hip socket bone length (${farBoneDist} vs ${f.effectiveLegBoneLength})`
+      );
+      assert.ok(
+        Math.abs(nearBoneDist - f.effectiveLegBoneLength) < 1e-6,
+        `Near foot drifted from hip socket bone length (${nearBoneDist} vs ${f.effectiveLegBoneLength})`
+      );
+    }
+  }
 });
 
 test('3/4 orientation arrows and head/chest biases follow SE (+X,+Y) and NE (+X,-Y) headings', () => {
@@ -394,20 +442,14 @@ test('Wardrobe catalog indexes 250+ genuinely distinct silhouettes (zero colorwa
   assert.ok(copic && copic.swatches.every((s) => Boolean(s.code)), 'Copic palette must include marker codes');
 });
 
-test('Body Archetype category indexes 10 silhouettes with proportions overrides and backward-compatible JSON fallback', () => {
+test('Unified core body shape removes ARCHETYPE catalog tab, preserves legacy JSON fallback, and anchors legs into pelvis', () => {
   const archetypes = WARDROBE_CATALOG.filter((e) => e.slotId === 'bodyArchetype');
-  assert.equal(archetypes.length, BODY_ARCHETYPES.length);
-  assert.ok(archetypes.length >= 10);
-
-  for (const entry of archetypes) {
-    assert.equal(entry.categoryId, 'ARCHETYPE');
-    assert.equal(entry.layerId, 'L05');
-    assert.ok(entry.proportionsOverride, `Expected proportionsOverride on ${entry.key}`);
-    assert.ok(
-      entry.proportionsOverride!.capsuleHeight >= 1.15 &&
-        entry.proportionsOverride!.capsuleHeight <= 1.45
-    );
-  }
+  assert.equal(archetypes.length, 0, 'ARCHETYPE selector must be removed from live catalog');
+  assert.equal(
+    WARDROBE_CATEGORIES.some((c) => c.id === 'ARCHETYPE'),
+    false,
+    'ARCHETYPE tab must be removed from WARDROBE_CATEGORIES'
+  );
 
   const legacyPreset = getPresetById('b1_terracotta');
   const legacyWardrobe = { ...legacyPreset.wardrobe };
@@ -423,6 +465,28 @@ test('Body Archetype category indexes 10 silhouettes with proportions overrides 
     })
   );
   assert.equal(hydrated.wardrobe.bodyArchetype, 'classic_bean');
+
+  // Regression guard: leg/shoe top (-28.0 local) must overlap strictly above torso bottom across all angles & poses
+  const m = computeCapsuleMetrics(DEFAULT_PROPORTIONS);
+  const legTopLocalY = -28.0;
+  for (const dir of ['NE', 'NW', 'SE', 'SW'] as const) {
+    for (const anim of ['Idle', 'Walk Waddle', 'Hop Turn'] as const) {
+      for (const phase of [0, 0.25, 0.5, 0.75]) {
+        const f = evaluateCapsuleRig(legacyPreset, anim, phase, { direction: dir, staticPoseOnly: anim === 'Idle' });
+        const pelvisBottomWorldY = f.nodes.bodyCom.y + m.bottomLocalY * f.nodes.bodyCom.scaleY;
+        const farLegTopY = f.nodes.farFoot.y + legTopLocalY * f.nodes.farFoot.scaleY;
+        const nearLegTopY = f.nodes.nearFoot.y + legTopLocalY * f.nodes.nearFoot.scaleY;
+        assert.ok(
+          farLegTopY < pelvisBottomWorldY - 4,
+          `Far leg detached on ${dir}/${anim}/${phase}: ${farLegTopY} vs ${pelvisBottomWorldY}`
+        );
+        assert.ok(
+          nearLegTopY < pelvisBottomWorldY - 4,
+          `Near leg detached on ${dir}/${anim}/${phase}: ${nearLegTopY} vs ${pelvisBottomWorldY}`
+        );
+      }
+    }
+  }
 });
 
 test('Puppet System Update ZIP exporter produces valid deterministic engine-only archive with SYSTEM_UPDATE.json manifest', () => {
@@ -787,21 +851,36 @@ test('Revamped flexible capsule rig curves spine/head, bends plush arms with loc
   assert.ok(midPose.expression && midPose.expression.liveFaceEnabled);
 });
 
-test('Soft-capsule Style 4 geometry forms a continuous zero-pinch egg-capsule taper', () => {
+test('Spec 1 unified 1:1.2 pear capsule geometry nests the head softly into a bottom-heavy torso', () => {
   const mannequin = getPresetById('felted_mannequin');
   const m = computeCapsuleMetrics(mannequin.proportions);
 
+  const headHeight = m.neckLocalY - m.crownLocalY;
+  const torsoHeight = m.bottomLocalY - m.neckLocalY;
+  const headToTorsoRatio = headHeight / torsoHeight;
+  assert.ok(
+    headToTorsoRatio >= 0.78 && headToTorsoRatio <= 0.90,
+    `Expected ~1:1.2 head-to-torso height ratio (~0.833), got ${headToTorsoRatio.toFixed(3)}`
+  );
+
   const headWidth = getCapsuleHalfWidthAtY(m, m.faceLocalY);
   const neckWidth = getCapsuleHalfWidthAtY(m, m.neckLocalY);
-  const bellyWidth = getCapsuleHalfWidthAtY(m, m.bottomLocalY - 26);
+  const bellyWidth = getCapsuleHalfWidthAtY(m, m.pelvisLocalY);
 
+  // Spec 1 Head Nesting: soft crease fillet (~0.76x cheek width), no thin neck
   assert.ok(
-    neckWidth >= headWidth * 0.99,
-    `Expected zero inward neck pinch (${neckWidth.toFixed(2)} >= ${headWidth.toFixed(2)})`
+    neckWidth >= headWidth * 0.70 && neckWidth < headWidth * 0.88,
+    `Expected soft nested head crease (70%..88% of head width), got neck ${neckWidth.toFixed(2)} vs head ${headWidth.toFixed(2)}`
   );
+  // Spec 1 Pear-Shaped Bottom-Heavy Torso: rounded belly wider than head
   assert.ok(
-    bellyWidth > headWidth && bellyWidth >= neckWidth,
-    `Expected continuous egg taper widening smoothly to lower belly (head ${headWidth.toFixed(2)} <= neck ${neckWidth.toFixed(2)} <= belly ${bellyWidth.toFixed(2)})`
+    bellyWidth > headWidth,
+    `Expected bottom-heavy pear belly wider than head (belly ${bellyWidth.toFixed(2)} > head ${headWidth.toFixed(2)})`
+  );
+  // Fits comfortably inside 1x1 navigation tile footprint
+  assert.ok(
+    m.baseHalfW * 2 <= 86,
+    `Expected 1x1 tile navigation width (<=86px), got ${(m.baseHalfW * 2).toFixed(2)}`
   );
 
   const svgPath = buildCapsuleSvgPath(m, 0.25, 0.15);
@@ -1386,69 +1465,92 @@ test('2-segment articulated arms compute exact shoulder-elbow-hand FK, mirror el
   assert.ok(svg.includes('#7DD4C8'), 'Expected elbow joint circles in showRig SVG overlay');
 });
 
-test('Connected Style 4 capsule rig links neckJoint, pelvisCenter, hip yoke, and stub leg bones across all poses and angles', () => {
+test('Connected Style 4 capsule rig links neckJoint, pelvisCenter, hip yoke, and contiguous foot bones across all poses and angles', () => {
   const barista = getPresetById('b1_terracotta');
+  const mannequin = getPresetById('felted_mannequin');
   const woolCoat = getPresetById('patron_wool_coat');
 
   assert.equal(UNCLAD_WARDROBE.inkHex, '#2B1B17');
-  assert.equal(DEFAULT_PROPORTIONS.armRestSplay, 11);
+  assert.equal(DEFAULT_PROPORTIONS.armRestSplay, 18);
   assert.equal(woolCoat.wardrobe.garmentStyle, 'peacoat_double');
   assert.equal(woolCoat.wardrobe.neckwearStyle, 'ribbed_scarf_ring');
 
+  const samplePhases = [0, 0.25, 0.5, 0.65, 0.85];
   for (const animDef of SIMULATION_ANIM_PRESETS) {
     for (const dir of DIRECTIONS) {
-      const f = evaluateCapsuleRig(barista, animDef.id, 0.65, { direction: dir });
-      const { chestCrossbar, neckJoint, headFace, bodyCom, pelvisCenter, farHip, nearHip, farFoot, nearFoot } =
-        f.nodes;
+      for (const phase of samplePhases) {
+        const f = evaluateCapsuleRig(barista, animDef.id, phase, { direction: dir });
+        const { chestCrossbar, neckJoint, headFace, bodyCom, pelvisCenter, farHip, nearHip, farFoot, nearFoot } =
+          f.nodes;
 
-      for (const n of [neckJoint, pelvisCenter, farHip, nearHip]) {
-        assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `Expected finite node coords in ${animDef.id}@${dir}`);
+        for (const n of [neckJoint, pelvisCenter, farHip, nearHip, farFoot, nearFoot]) {
+          assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `Expected finite node coords in ${animDef.id}@${dir}`);
+        }
+
+        // Strict Spec 2 zero floating separation invariant across every pose & angle
+        assert.equal(
+          f.legSeparationDistance,
+          0,
+          `Expected legSeparationDistance === 0 in ${animDef.id}@${dir} phase=${phase}, got ${f.legSeparationDistance}`
+        );
+
+        // Cervical neck joint bridges chestCrossbar (below) and headFace (above)
+        assert.ok(
+          neckJoint.y < chestCrossbar.y && neckJoint.y > headFace.y,
+          `Expected neckJoint.y (${neckJoint.y.toFixed(2)}) strictly between headFace.y (${headFace.y.toFixed(2)}) and chestCrossbar.y (${chestCrossbar.y.toFixed(2)}) in ${animDef.id}@${dir}`
+        );
+
+        // Waist-down hierarchy: bodyCom -> pelvisCenter -> hips -> feet
+        assert.ok(
+          pelvisCenter.y > bodyCom.y,
+          `Expected pelvisCenter.y (${pelvisCenter.y.toFixed(2)}) below bodyCom.y (${bodyCom.y.toFixed(2)}) in ${animDef.id}@${dir}`
+        );
+        assert.ok(
+          farHip.y >= pelvisCenter.y - 1 && nearHip.y >= pelvisCenter.y - 1,
+          `Expected hip joints below/at pelvisCenter in ${animDef.id}@${dir}`
+        );
+        assert.ok(
+          farHip.y <= farFoot.y + 4 && nearHip.y <= nearFoot.y + 4,
+          `Expected hip joints above/at grounded feet in ${animDef.id}@${dir}`
+        );
       }
-
-      // Cervical neck joint bridges chestCrossbar (below) and headFace (above)
-      assert.ok(
-        neckJoint.y < chestCrossbar.y && neckJoint.y > headFace.y,
-        `Expected neckJoint.y (${neckJoint.y.toFixed(2)}) strictly between headFace.y (${headFace.y.toFixed(2)}) and chestCrossbar.y (${chestCrossbar.y.toFixed(2)}) in ${animDef.id}@${dir}`
-      );
-
-      // Waist-down hierarchy: bodyCom -> pelvisCenter -> hips -> feet
-      assert.ok(
-        pelvisCenter.y > bodyCom.y,
-        `Expected pelvisCenter.y (${pelvisCenter.y.toFixed(2)}) below bodyCom.y (${bodyCom.y.toFixed(2)}) in ${animDef.id}@${dir}`
-      );
-      assert.ok(
-        farHip.y >= pelvisCenter.y - 1 && nearHip.y >= pelvisCenter.y - 1,
-        `Expected hip joints below/at pelvisCenter in ${animDef.id}@${dir}`
-      );
-      assert.ok(
-        farHip.y <= farFoot.y + 4 && nearHip.y <= nearFoot.y + 4,
-        `Expected hip joints above/at grounded feet in ${animDef.id}@${dir}`
-      );
     }
   }
 
-  // SVG overlay includes concentric neck highlight ring and connected skeleton
+  // Spec 3: All 4 canonical isometric facing angles (NE, NW, SE, SW) render valid unclad & clad SVG sheets
   const defaultOpacity = Object.fromEntries(
     LAYER_MANIFEST.map((layer) => [layer.id, 1])
   ) as Record<CapsuleLayerId, number>;
-  const seFrame = evaluateCapsuleRig(barista, 'Idle', 0, { direction: 'SE', staticPoseOnly: true });
-  const svg = renderStyle4VectorSvgSheet({
-    cw: 360,
+  const fourAngleViews = DIRECTIONS.map((dir, idx) => ({
+    dir,
+    cx: 120 + idx * 220,
+    floorY: 280,
+    scale: 1.2,
+    frame: evaluateCapsuleRig(mannequin, 'Walk Waddle', 0.2, { direction: dir }),
+  }));
+  const uncladFourAngleSvg = renderStyle4VectorSvgSheet({
+    cw: 960,
     ch: 360,
-    views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame: seFrame }],
-    preset: barista,
+    views: fourAngleViews,
+    preset: mannequin,
     hiddenLayers: new Set(),
     soloLayers: new Set(),
     layerOpacity: defaultOpacity,
     showRig: true,
   });
-  assert.ok(svg.includes('data-overlay="skeleton"'));
-  assert.equal(svg.includes('NaN'), false);
+  assert.ok(uncladFourAngleSvg.includes('data-overlay="skeleton"'));
+  assert.equal(uncladFourAngleSvg.includes('NaN'), false);
   // Concentric cervical highlight ring uses r="9" #E8883C hollow stroke
   assert.ok(
-    svg.includes('r="9" fill="none" stroke="#E8883C"'),
+    uncladFourAngleSvg.includes('r="9" fill="none" stroke="#E8883C"'),
     'Expected cervical highlight ring in SVG skeleton overlay'
   );
+  for (const dir of DIRECTIONS) {
+    assert.ok(
+      uncladFourAngleSvg.includes(`data-direction="${dir}"`),
+      `Expected canonical isometric view data-direction="${dir}" in 4-angle SVG turnaround`
+    );
+  }
 });
 
 test('Body-shape adaptation solver scales outlines, eye spacing, and spine-following hair anchors cleanly across body archetypes', () => {
@@ -1614,5 +1716,334 @@ test('Studio Lighting & Ligne Claire unification: shader modes, lighting rigs, W
   assert.ok(svgWorld.includes('data-render-context="world_3d"'));
   assert.ok(svgWorld.includes(LIGNE_CLAIRE_INK_HEX));
   assert.equal(svgWorld.includes('NaN'), false);
+});
+
+test('Layered hairTipLag spring trails hairLag, receives impulse, settles cleanly, and drives hairTipLagRad', () => {
+  const barista = getPresetById('b1_terracotta');
+  const springs = createCapsuleSprings();
+  assert.ok(springs.hairTipLag, 'Expected hairTipLag spring channel to be initialized');
+  assert.equal(springs.hairTipLag.value, 0);
+  assert.equal(areCapsuleSpringsSettled(springs), true);
+
+  // Step under positive hairTarget: hairLag leads ahead of softer hairTipLag on initial frames
+  for (let i = 0; i < 4; i++) {
+    stepCapsuleSprings(
+      springs,
+      { hairTarget: 0.25, apronTarget: 0, crownTarget: 0 },
+      barista.physics,
+      1 / 60
+    );
+  }
+  assert.ok(
+    Math.abs(springs.hairLag.value) > Math.abs(springs.hairTipLag.value),
+    `Expected hairLag (${springs.hairLag.value.toFixed(4)}) to lead hairTipLag (${springs.hairTipLag.value.toFixed(4)})`
+  );
+  assert.equal(areCapsuleSpringsSettled(springs), false);
+
+  // Spring impulse energizes hairTipLag velocity
+  const velBefore = springs.hairTipLag.velocity;
+  applyCapsuleSpringImpulse(springs, 1.0, false);
+  assert.ok(
+    springs.hairTipLag.velocity > velBefore + 1.5,
+    'Expected applyCapsuleSpringImpulse to add positive velocity to hairTipLag'
+  );
+
+  // Returning to zero target settles all channels cleanly
+  for (let i = 0; i < 360; i++) {
+    stepCapsuleSprings(
+      springs,
+      { hairTarget: 0, apronTarget: 0, crownTarget: 0 },
+      barista.physics,
+      1 / 60
+    );
+  }
+  assert.equal(areCapsuleSpringsSettled(springs), true);
+
+  // Analytical harmonic fallback emits non-zero hairTipLagRad during Walk Waddle and 0 when staticPoseOnly
+  const liveWalk = evaluateCapsuleRig(barista, 'Walk Waddle', 0.35, { direction: 'SE' });
+  const staticWalk = evaluateCapsuleRig(barista, 'Walk Waddle', 0.35, {
+    direction: 'SE',
+    staticPoseOnly: true,
+  });
+  assert.ok(
+    typeof liveWalk.hairTipLagRad === 'number' &&
+      Number.isFinite(liveWalk.hairTipLagRad) &&
+      Math.abs(liveWalk.hairTipLagRad) > 0.005,
+    `Expected non-zero finite hairTipLagRad during Walk Waddle, got ${liveWalk.hairTipLagRad}`
+  );
+  assert.equal(staticWalk.hairTipLagRad, 0);
+});
+
+test('evaluatePuppetLightingPass propagates toonBands, roughnessScale, rimScale, and warmLampIntensity', () => {
+  const cfg = {
+    ...createDefaultStudioLightingConfig('twilight_candle', 'storybook_toon'),
+    toonBands: 4,
+    roughnessScale: 1.35,
+    rimScale: 1.65,
+    warmLampIntensity: 6.4,
+  };
+  const pass = evaluatePuppetLightingPass(cfg);
+  assert.equal(pass.toonBands, 4);
+  assert.equal(pass.roughnessScale, 1.35);
+  assert.equal(pass.rimScale, 1.65);
+  assert.equal(pass.warmLampIntensity, 6.4);
+});
+
+test('Cardigan SVG export keeps inner cream tee top flush along or below curved collarY', () => {
+  const base = getPresetById('b1_terracotta');
+  const cardiganPreset: CapsuleRigPreset = {
+    ...base,
+    wardrobe: {
+      ...base.wardrobe,
+      garmentStyle: 'cardigan',
+      apronStyle: 'none',
+      scarfOrBagStyle: 'none',
+    },
+  };
+  const m = computeCapsuleMetrics(cardiganPreset.proportions);
+  const collarY = m.chestLocalY - 7;
+  const frame = evaluateCapsuleRig(cardiganPreset, 'Idle', 0, {
+    direction: 'SE',
+    staticPoseOnly: true,
+  });
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+  const svg = renderStyle4VectorSvgSheet({
+    cw: 360,
+    ch: 360,
+    views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame }],
+    preset: cardiganPreset,
+    hiddenLayers: new Set(),
+    soloLayers: new Set(),
+    layerOpacity: defaultOpacity,
+    showRig: false,
+  });
+  assert.equal(svg.includes('NaN'), false);
+
+  const teeMatch = svg.match(/<path d="M ([-0-9.]+) ([-0-9.]+) Q [-0-9.]+ [-0-9.]+ [-0-9.]+ ([-0-9.]+)[^"]*" fill="#D9CABA"\/>/);
+  assert.ok(teeMatch, 'Expected cardigan inner cream tee path in SVG output');
+  const teeLeftY = parseFloat(teeMatch[2]);
+  const teeRightY = parseFloat(teeMatch[3]);
+  assert.ok(
+    teeLeftY >= collarY - 0.05 && teeRightY >= collarY - 0.05,
+    `Expected cardigan inner tee corners (${teeLeftY}, ${teeRightY}) >= collarY (${collarY.toFixed(2)})`
+  );
+});
+
+test('Revamped and expanded CAST_PRESETS (17 characters) keep unique IDs, synced body archetypes, and clean SE/NE SVG export', () => {
+  assert.equal(CAST_PRESETS.length, 17);
+  assert.equal(CAST_PRESETS[0].id, 'b1_terracotta');
+  assert.equal(CAST_PRESETS[CAST_PRESETS.length - 1].id, 'felted_mannequin');
+
+  const seenIds = new Set<string>();
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+
+  let withOuterwear = 0;
+  let withHairSide = 0;
+  let withHairAccessory = 0;
+  let withFootwear = 0;
+  let withLegwear = 0;
+  let withWristwear = 0;
+  let withFacialHair = 0;
+  let withFaceDetail = 0;
+  let withOffHandProp = 0;
+
+  for (const preset of CAST_PRESETS) {
+    assert.equal(seenIds.has(preset.id), false, `Duplicate preset id: ${preset.id}`);
+    seenIds.add(preset.id);
+
+    assert.equal(preset.wardrobe.bodyArchetype ?? 'classic_bean', 'classic_bean');
+    assert.deepStrictEqual(
+      preset.proportions,
+      DEFAULT_PROPORTIONS,
+      `Expected ${preset.id} proportions to use unified core DEFAULT_PROPORTIONS`
+    );
+
+    const se = evaluateCapsuleRig(preset, 'Idle', 0.2, { direction: 'SE', staticPoseOnly: true });
+    const ne = evaluateCapsuleRig(preset, 'Walk Waddle', 0.4, { direction: 'NE' });
+    for (const f of [se, ne]) {
+      for (const layer of Object.values(f.layers)) {
+        assert.equal(Number.isFinite(layer.x), true, `NaN x in ${preset.id}/${layer.layerId}`);
+        assert.equal(Number.isFinite(layer.y), true, `NaN y in ${preset.id}/${layer.layerId}`);
+      }
+    }
+
+    const svg = renderStyle4VectorSvgSheet({
+      cw: 720,
+      ch: 360,
+      views: [
+        { dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame: se },
+        { dir: 'NE', cx: 540, floorY: 280, scale: 1.2, frame: ne },
+      ],
+      preset,
+      hiddenLayers: new Set(),
+      soloLayers: new Set(),
+      layerOpacity: defaultOpacity,
+      showRig: false,
+    });
+    assert.equal(svg.includes('NaN'), false, `Unexpected NaN in SVG export for ${preset.id}`);
+
+    if (preset.wardrobe.outerwearStyle && preset.wardrobe.outerwearStyle !== 'none') withOuterwear++;
+    if (preset.wardrobe.hairSideStyle && preset.wardrobe.hairSideStyle !== 'none') withHairSide++;
+    if (preset.wardrobe.hairAccessoryStyle && preset.wardrobe.hairAccessoryStyle !== 'none') withHairAccessory++;
+    if (preset.wardrobe.footwearStyle && preset.wardrobe.footwearStyle !== 'none') withFootwear++;
+    if (preset.wardrobe.legwearStyle && preset.wardrobe.legwearStyle !== 'none') withLegwear++;
+    if (preset.wardrobe.wristwearStyle && preset.wardrobe.wristwearStyle !== 'none') withWristwear++;
+    if (preset.wardrobe.facialHairStyle && preset.wardrobe.facialHairStyle !== 'none') withFacialHair++;
+    if (preset.wardrobe.faceDetailStyle && preset.wardrobe.faceDetailStyle !== 'none') withFaceDetail++;
+    if (preset.wardrobe.offHandPropStyle && preset.wardrobe.offHandPropStyle !== 'none') withOffHandProp++;
+  }
+
+  assert.ok(withOuterwear >= 8, `Expected >=8 presets using outerwear, got ${withOuterwear}`);
+  assert.ok(withHairSide >= 7, `Expected >=7 presets using hairSide, got ${withHairSide}`);
+  assert.ok(withHairAccessory >= 6, `Expected >=6 presets using hairAccessory, got ${withHairAccessory}`);
+  assert.ok(withFootwear >= 15, `Expected >=15 presets using footwear, got ${withFootwear}`);
+  assert.ok(withLegwear >= 14, `Expected >=14 presets using legwear, got ${withLegwear}`);
+  assert.ok(withWristwear >= 12, `Expected >=12 presets using wristwear, got ${withWristwear}`);
+  assert.ok(withFacialHair >= 4, `Expected >=4 presets using facialHair, got ${withFacialHair}`);
+  assert.ok(withFaceDetail >= 10, `Expected >=10 presets using faceDetail, got ${withFaceDetail}`);
+  assert.ok(withOffHandProp >= 12, `Expected >=12 presets using offHandProp, got ${withOffHandProp}`);
+});
+
+test('hairEngine unifies skull frame, lifts hats over voluminous hair, resolves extension hat modes, and damps under-hat bangs', () => {
+  const base = getPresetById('patron_reader');
+  const m = computeCapsuleMetrics(base.proportions);
+  const frame = evaluateCapsuleRig(base, 'Walk Waddle', 0.35, { direction: 'SE' });
+
+  const rigNone = solveHairRig({
+    m,
+    wardrobe: { ...base.wardrobe, hairBackStyle: 'short_crop', hatStyle: 'pom_beanie', hairExtensionStyle: 'top_knot_bun' },
+    physics: base.physics,
+    bodyCom: frame.nodes.bodyCom,
+    headFollowX: 1.5,
+    headFollowY: -2.0,
+    faceParallaxX: frame.faceParallaxX,
+    faceParallaxY: frame.faceParallaxY,
+    waddleRollRad: frame.waddleRollRad,
+    hairLagRad: 0.18,
+    hairTipLagRad: 0.24,
+    crownLagRad: 0.05,
+    crownLagY: -2,
+    phase: 0.35,
+    isFront: true,
+  });
+  const rigAfro = solveHairRig({
+    m,
+    wardrobe: { ...base.wardrobe, hairBackStyle: 'afro_puff_big', hatStyle: 'pom_beanie', hairExtensionStyle: 'top_knot_bun' },
+    physics: base.physics,
+    bodyCom: frame.nodes.bodyCom,
+    headFollowX: 1.5,
+    headFollowY: -2.0,
+    faceParallaxX: frame.faceParallaxX,
+    faceParallaxY: frame.faceParallaxY,
+    waddleRollRad: frame.waddleRollRad,
+    hairLagRad: 0.18,
+    hairTipLagRad: 0.24,
+    crownLagRad: 0.05,
+    crownLagY: -2,
+    phase: 0.35,
+    isFront: true,
+  });
+  const rigNoHat = solveHairRig({
+    m,
+    wardrobe: { ...base.wardrobe, hairBackStyle: 'afro_puff_big', hatStyle: 'none', hairExtensionStyle: 'top_knot_bun' },
+    physics: base.physics,
+    bodyCom: frame.nodes.bodyCom,
+    headFollowX: 1.5,
+    headFollowY: -2.0,
+    faceParallaxX: frame.faceParallaxX,
+    faceParallaxY: frame.faceParallaxY,
+    waddleRollRad: frame.waddleRollRad,
+    hairLagRad: 0.18,
+    hairTipLagRad: 0.24,
+    crownLagRad: 0.05,
+    crownLagY: -2,
+    phase: 0.35,
+    isFront: true,
+  });
+
+  // Hats sit flush on the skull crown with zero floating lift gap
+  assert.equal(rigAfro.hatFit.hatLiftY, 0);
+  assert.equal(rigNone.hatFit.hatLiftY, 0);
+  assert.equal(rigNoHat.hatFit.hatLiftY, 0);
+  assert.equal(rigAfro.drawScalpBridge, false, 'Scalp bridge must stay hidden under full-crown hats');
+
+  // Extension hat modes behave physically across full-crown vs open-band hats
+  assert.equal(rigAfro.extHatMode, 'tucked');
+  const bandFit = resolveHatFitProfile('headband_ribbon', m, classifyHairVolume('soft_bob', 'neat_bangs'), true);
+  assert.equal(resolveExtensionHatMode('top_knot_bun', bandFit), 'through_open_band');
+  const flowerFit = resolveHatFitProfile('flower_crown', m, classifyHairVolume('soft_bob', 'neat_bangs'), true);
+  assert.equal(resolveExtensionHatMode('twin_mini_buns', flowerFit), 'through_open_band');
+  const beanieFit = resolveHatFitProfile('pom_beanie', m, classifyHairVolume('soft_bob', 'neat_bangs'), true);
+  assert.equal(resolveExtensionHatMode('ahoge_sprout', beanieFit), 'under_hat_peek');
+
+  // Bang shear is damped beneath full-crown hats compared to bare head
+  assert.ok(Math.abs(rigAfro.motion.bangShear) < Math.abs(rigNoHat.motion.bangShear));
+
+  // Unified SVG transform string is deterministic and free of NaN
+  const svgTx = buildHairSkullSvgTransform(rigNoHat);
+  assert.equal(svgTx.includes('NaN'), false);
+  assert.ok(svgTx.startsWith('translate(') && svgTx.includes('rotate(') && svgTx.includes('scale('));
+
+  // Sparse / balding presets never receive a thick scalp bridge cap
+  const grandpa = getPresetById('patron_grandpa');
+  const toddler = getPresetById('patron_toddler');
+  const mannequin = getPresetById('felted_mannequin');
+  for (const sparse of [grandpa, toddler, mannequin]) {
+    const sFrame = evaluateCapsuleRig(sparse, 'Idle', 0, { direction: 'SE', staticPoseOnly: true });
+    const sRig = solveHairRig({
+      m: computeCapsuleMetrics(sparse.proportions),
+      wardrobe: sparse.wardrobe,
+      physics: sparse.physics,
+      bodyCom: sFrame.nodes.bodyCom,
+      headFollowX: 0,
+      headFollowY: 0,
+      faceParallaxX: sFrame.faceParallaxX,
+      faceParallaxY: sFrame.faceParallaxY,
+      waddleRollRad: 0,
+      hairLagRad: 0,
+      phase: 0,
+      isFront: true,
+    });
+    assert.equal(sRig.drawScalpBridge, false, `Expected drawScalpBridge=false for ${sparse.id}`);
+  }
+
+  // Full-hair front SVG emits data-hair-scalp-bridge="true"; sparse presets omit it
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+  const readerSvg = renderStyle4VectorSvgSheet({
+    cw: 360,
+    ch: 360,
+    views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame }],
+    preset: base,
+    hiddenLayers: new Set(),
+    soloLayers: new Set(),
+    layerOpacity: defaultOpacity,
+    showRig: false,
+  });
+  assert.equal(readerSvg.includes('data-hair-scalp-bridge="true"'), true);
+
+  for (const sparse of [grandpa, mannequin]) {
+    const sFrame = evaluateCapsuleRig(sparse, 'Idle', 0, { direction: 'SE', staticPoseOnly: true });
+    const sSvg = renderStyle4VectorSvgSheet({
+      cw: 360,
+      ch: 360,
+      views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame: sFrame }],
+      preset: sparse,
+      hiddenLayers: new Set(),
+      soloLayers: new Set(),
+      layerOpacity: defaultOpacity,
+      showRig: false,
+    });
+    assert.equal(
+      sSvg.includes('data-hair-scalp-bridge="true"'),
+      false,
+      `Expected no scalp bridge SVG path for ${sparse.id}`
+    );
+  }
 });
 

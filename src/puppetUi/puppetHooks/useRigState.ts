@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  BODY_ARCHETYPE_BY_ID,
   CAST_PRESETS,
   DEFAULT_PHYSICS,
   DEFAULT_POSE,
@@ -188,15 +187,13 @@ export function useRigState({
   );
 
   const handleSelectBodyArchetype = useCallback(
-    (id: BodyArchetypeId) => {
-      const def = BODY_ARCHETYPE_BY_ID[id];
-      if (!def) return;
+    (_id: BodyArchetypeId) => {
       pushUndoCheckpoint();
       setActivePresetId(null);
-      setWardrobe((prev) => ({ ...prev, bodyArchetype: id }));
-      setProportions({ ...def.proportions });
+      setWardrobe((prev) => ({ ...prev, bodyArchetype: 'classic_bean' }));
+      setProportions({ ...DEFAULT_PROPORTIONS });
       onTriggerImpulse();
-      pushToast(`Applied "${def.label}" body archetype`);
+      pushToast('Using unified core body shape');
     },
     [onTriggerImpulse, pushUndoCheckpoint, pushToast]
   );

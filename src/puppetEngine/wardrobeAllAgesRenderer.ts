@@ -1856,7 +1856,7 @@ export function drawAllAgesFootwear(a: FootwearDrawArgs): boolean {
   const creamHex = finish === 'GREYSCALE_STUDY' ? '#ECEFF2' : '#F4EDE2';
   const toePull = isFront ? 10.4 : 9.8;
   const heelPull = isFront ? -8.6 : -9.2;
-  const legTopY = -18.5;
+  const legTopY = -28.0;
   const soleY = 4.5;
   const footCenter = (heelPull + toePull) * 0.5;
   const sToe = toePull + (isFront ? 1.8 : 1.2);
@@ -1880,16 +1880,14 @@ export function drawAllAgesFootwear(a: FootwearDrawArgs): boolean {
   ctx.lineWidth = lw;
 
   const isBoot = style === 'hiking_boots' || style === 'chelsea_boots';
-  if (!isBoot) {
-    ctx.fillStyle = bareFill;
-    traceUpperLeg();
-    ctx.fill();
-    a.renderLegwear?.();
-    traceUpperLeg();
-    ctx.strokeStyle = inkHex;
-    ctx.lineWidth = lw;
-    ctx.stroke();
-  }
+  ctx.fillStyle = bareFill;
+  traceUpperLeg();
+  ctx.fill();
+  if (!isBoot) a.renderLegwear?.();
+  traceUpperLeg();
+  ctx.strokeStyle = inkHex;
+  ctx.lineWidth = lw;
+  ctx.stroke();
 
   const shoeTop = isBoot ? -14.5 : -6.8;
   ctx.fillStyle = vGrad(ctx, base, shoeTop, soleY, h);

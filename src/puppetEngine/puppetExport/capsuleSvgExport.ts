@@ -2,6 +2,12 @@ import { computeBodyAdaptationFrame } from '../bodyAdaptation';
 import { buildCapsuleSvgPath, clamp, computeBentArmGeometry, computeCapsuleMetrics } from '../capsuleEngine';
 import { DIRECTION_META } from '../constants';
 import { evaluatePuppetLightingPass, getCapsuleHalfWidthAtY, shadeHex } from '../capsuleRenderer';
+import {
+  buildHairSkullSvgTransform,
+  buildUnifiedScalpBridgeSvg,
+  solveHairRig,
+  type HairRigSolution,
+} from '../hairEngine';
 import { buildLongCurtainSvg } from '../hairFlowRenderer';
 import type {
   CapsuleEvaluatedFrame,
@@ -39,11 +45,17 @@ function buildHairSideLocksSvg(
   isFront: boolean,
   hasHat: boolean,
   px: number,
-  py: number
+  py: number,
+  hairRig?: HairRigSolution
 ): string {
   if (style === 'none') return '';
-  const anchorY = m.faceLocalY - (hasHat ? 4.5 : 8.0) + py * 0.45;
-  const cheekW = getCapsuleHalfWidthAtY(m, m.faceLocalY + 4) + (hasHat ? 1.5 : 2.6);
+  const baseAnchorY = hairRig
+    ? hairRig.anchors.templeY
+    : m.faceLocalY - (hasHat ? 4.5 : 8.0) + py * 0.45;
+  const cheekW = hairRig
+    ? hairRig.anchors.templeHW
+    : getCapsuleHalfWidthAtY(m, m.faceLocalY + 4) + (hasHat ? 1.5 : 2.6);
+  const rootInset = hairRig ? hairRig.anchors.sideRootInsetPx : 0;
   const shiftX = isFront ? px * 0.25 : -4.5;
   const lw = f(sw * (isFront ? 0.88 : 0.8));
   const out: string[] = [];
@@ -52,10 +64,14 @@ function buildHairSideLocksSvg(
     const isNear = isFront ? side === -1 : side === 1;
     const widthScale = isFront ? (isNear ? 1.08 : 0.86) : isNear ? 1.02 : 0.62;
     const bx = isFront
-      ? side * (cheekW + 0.8) + shiftX * 0.35
+      ? side * Math.max(4, cheekW + 0.8 - rootInset * 0.6) + shiftX * 0.35
       : side < 0
-        ? -cheekW - 1.2 + shiftX * 0.15
-        : cheekW * 0.88 + shiftX * 0.25;
+        ? -Math.max(4, cheekW + 1.2 - rootInset * 0.6) + shiftX * 0.15
+        : Math.max(4, cheekW * 0.88 - rootInset * 0.45) + shiftX * 0.25;
+    const anchorY =
+      hairRig && (hairRig.hatFit.kind === 'full_crown' || hairRig.hatFit.kind === 'rear_wrap')
+        ? Math.max(baseAnchorY, hairRig.hatFit.rimYAtX(bx) - 2.5)
+        : baseAnchorY;
     if (style === 'ringlet_curls') {
       const coils = isFront ? 4 : 3;
       const rBase = 5.4 * widthScale;
@@ -106,19 +122,20 @@ function buildHairExtensionsSvg(
   isFront: boolean,
   hasHat: boolean,
   px: number,
-  py: number
+  py: number,
+  hairRig?: HairRigSolution
 ): string {
   if (style === 'none') return '';
-  if (hasHat && !PEEKING_HAIR_EXTENSIONS.has(style)) return '';
-  const topY = m.crownLocalY + (hasHat ? 2.5 : -0.5) + py * 0.25;
-  const yawX = isFront ? 4.2 + px * 0.4 : -9.5;
-  const domeW = getCapsuleHalfWidthAtY(m, m.crownLocalY + 18);
+  if (hairRig ? hairRig.extHatMode === 'tucked' : hasHat && !PEEKING_HAIR_EXTENSIONS.has(style)) return '';
+  const topY = hairRig ? hairRig.anchors.extRootY : m.crownLocalY + (hasHat ? 2.5 : -0.5) + py * 0.25;
+  const yawX = hairRig ? hairRig.anchors.extRootX : isFront ? 4.2 + px * 0.4 : -9.5;
+  const domeW = hairRig ? hairRig.anchors.crownHW : getCapsuleHalfWidthAtY(m, m.crownLocalY + 18);
   const lw = f(sw * 0.88);
   let inner = '';
 
   if (style === 'ahoge_sprout' || style === 'curly_cowlick') {
     const ax = isFront ? yawX * 0.7 : yawX * 0.75;
-    const ay = hasHat ? topY - 12 : topY + 2;
+    const ay = hairRig ? topY : hasHat ? topY - 12 : topY + 2;
     inner = `<path d="M ${f(ax - 3)} ${f(ay + 4)} C ${f(ax - 2)} ${f(ay - 14)} ${f(ax + 14)} ${f(ay - 20)} ${f(ax + 15.5)} ${f(ay - 11)} Q ${f(ax + 8)} ${f(ay - 13)} ${f(ax + 3.2)} ${f(ay + 4)} Z" fill="${hair}" stroke="${ink}" stroke-width="${lw}" stroke-linejoin="round"/>`;
   } else if (style === 'top_knot_bun') {
     const bx = isFront ? yawX * 0.45 : yawX * 0.85;
@@ -211,14 +228,19 @@ function buildHairAccessorySvg(
   hasHat: boolean,
   px: number,
   py: number,
-  isGrey: boolean
+  isGrey: boolean,
+  hairRig?: HairRigSolution
 ): string {
   if (style === 'none') return '';
   const cream = isGrey ? '#ECEFF2' : '#FAF3E7';
   const domeW = getCapsuleHalfWidthAtY(m, m.crownLocalY + 24);
-  const ax = isFront ? domeW * 0.56 + px * 0.35 : -domeW * 0.58;
-  const ay = m.crownLocalY + (hasHat ? 30.5 : 21.5) + py * 0.25;
-  const rotDeg = isFront ? -12.6 : 10.3;
+  const ax = hairRig ? hairRig.anchors.accPinX : isFront ? domeW * 0.56 + px * 0.35 : -domeW * 0.58;
+  const ay = hairRig
+    ? hairRig.anchors.accPinY + hairRig.motion.accBounceY
+    : m.crownLocalY + (hasHat ? 30.5 : 21.5) + py * 0.25;
+  const rotDeg = hairRig
+    ? ((hairRig.anchors.accRotRad + hairRig.motion.accFlutterRad) * 180) / Math.PI
+    : isFront ? -12.6 : 10.3;
   const lw = f(sw * 0.72);
   let inner = '';
 
@@ -279,6 +301,24 @@ function renderPuppetSvgLayers(
     frame.expression.headBob
   );
   const isFront = frame.orientation === 'FRONT_34';
+  const hairRig = solveHairRig({
+    m,
+    wardrobe,
+    physics,
+    bodyCom: frame.nodes.bodyCom,
+    headFollowX: bodyAdapt.headFollowX,
+    headFollowY: bodyAdapt.headFollowY,
+    faceParallaxX: frame.faceParallaxX,
+    faceParallaxY: frame.faceParallaxY,
+    waddleRollRad: frame.waddleRollRad,
+    hairLagRad: frame.hairLagRad,
+    hairTipLagRad: frame.hairTipLagRad,
+    crownLagRad: frame.crownLagRad,
+    crownLagY: frame.crownLagY,
+    phase: frame.phase,
+    isFront,
+  });
+  const skullTransform = buildHairSkullSvgTransform(hairRig);
   const isGrey = finish === 'GREYSCALE_STUDY';
   const ink = isGrey
     ? '#2A3136'
@@ -471,23 +511,49 @@ function renderPuppetSvgLayers(
             : ''
         )
       );
+      const buildContiguousFootD = (
+        hipWorld: { x: number; y: number },
+        footNode: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }
+      ): { d: string; heelX: number; toeX: number; legTopY: number } => {
+        const heelX = isFront ? -8.8 : -9.0;
+        const toeX = isFront ? 9.8 : 9.0;
+        const soleY = 4.2;
+        const dx = hipWorld.x - footNode.x;
+        const dy = hipWorld.y - footNode.y;
+        const cosR = Math.cos(-footNode.rotation);
+        const sinR = Math.sin(-footNode.rotation);
+        const sx = Math.max(0.25, footNode.scaleX);
+        const sy = Math.max(0.25, footNode.scaleY);
+        const hipLX = (dx * cosR - dy * sinR) / sx;
+        const hipLY = (dx * sinR + dy * cosR) / sy;
+        const legTopY = Math.min(-24.0, hipLY - 11.5);
+        const topLeftX = hipLX + heelX * 1.12;
+        const topRightX = hipLX + toeX * 0.96;
+        const d =
+          `M ${f(topLeftX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topLeftX + 1.0)} ${f(legTopY - 2.2)} ${f(topRightX - 1.0)} ${f(legTopY - 2.2)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topRightX - 0.3)} ${f(hipLY + 3.5)} ${f(toeX + 1.4)} -1.2 ${f(toeX - 0.4)} 2.4 ` +
+          `Q ${f(toeX - 1.6)} ${f(soleY)} ${f(toeX - 3.6)} ${f(soleY)} ` +
+          `L ${f(heelX + 3.2)} ${f(soleY)} ` +
+          `Q ${f(heelX + 1.1)} ${f(soleY)} ${f(heelX + 0.2)} 2.1 ` +
+          `C ${f(heelX - 0.9)} -1.8 ${f(topLeftX - 0.5)} ${f(hipLY + 3.0)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
+        return { d, heelX, toeX, legTopY };
+      };
       if (isSeamlessUnclad && visible('L02') && visible('L05')) {
         const ff = frame.nodes.farFoot;
         const nf = frame.nodes.nearFoot;
         const com = frame.nodes.bodyCom;
         const comDeg = (com.rotation * 180) / Math.PI;
-        const legTopY = -22.0;
-        const heelX = isFront ? -7.8 : -8.6;
-        const toeX = isFront ? 9.4 : 8.6;
-        const footD = `M ${f(heelX)} ${f(legTopY)} C ${f(heelX - 1.0)} ${f(legTopY + 8)} ${f(heelX - 0.8)} -1.5 ${f(heelX + 0.4)} 1.8 Q ${f(heelX + 2.2)} 4.4 ${f(heelX + 6.0)} 4.2 L ${f(toeX - 3.2)} 4.2 Q ${f(toeX + 1.4)} 4.4 ${f(toeX + 0.4)} -1.6 C ${f(toeX - 0.5)} -8.2 ${f(toeX - 1.2)} ${f(legTopY + 5.5)} ${f(toeX - 2.0)} ${f(legTopY)} Z`;
+        const farFootPath = buildContiguousFootD(frame.nodes.farHip, ff).d;
+        const nearFootPath = buildContiguousFootD(frame.nodes.nearHip, nf).d;
         const farArm = frame.layers.L04;
         const farArmDeg = (farArm.rotation * 180) / Math.PI;
         const nearArm = frame.layers.L11;
         const nearArmDeg = (nearArm.rotation * 180) / Math.PI;
         out.push(
           `<g data-layer="silhouette-ink" fill="none" stroke="${ink}" stroke-width="${f(sw * 2)}" stroke-linejoin="round" stroke-linecap="round">` +
-            `<g transform="translate(${f(ff.x)} ${f(ff.y)}) rotate(${f((ff.rotation * 180) / Math.PI)}) scale(${f(ff.scaleX)} ${f(ff.scaleY)})"><path d="${footD}"/></g>` +
-            `<g transform="translate(${f(nf.x)} ${f(nf.y)}) rotate(${f((nf.rotation * 180) / Math.PI)}) scale(${f(nf.scaleX)} ${f(nf.scaleY)})"><path d="${footD}"/></g>` +
+            `<g transform="translate(${f(ff.x)} ${f(ff.y)}) rotate(${f((ff.rotation * 180) / Math.PI)}) scale(${f(ff.scaleX)} ${f(ff.scaleY)})"><path d="${farFootPath}"/></g>` +
+            `<g transform="translate(${f(nf.x)} ${f(nf.y)}) rotate(${f((nf.rotation * 180) / Math.PI)}) scale(${f(nf.scaleX)} ${f(nf.scaleY)})"><path d="${nearFootPath}"/></g>` +
             (visible('L04')
               ? `<g transform="translate(${f(farArm.x)} ${f(farArm.y)}) rotate(${f(farArmDeg)})"><path d="${armPathOnly(frame.farElbowBendRad)}"/></g>`
               : '') +
@@ -501,40 +567,67 @@ function renderPuppetSvgLayers(
     } else if (id === 'L02') {
       const ff = frame.nodes.farFoot;
       const nf = frame.nodes.nearFoot;
-      const legTopY = -22.0;
-      const heelX = isFront ? -7.8 : -8.6;
-      const toeX = isFront ? 9.4 : 8.6;
-      const footD = `M ${f(heelX)} ${f(legTopY)} C ${f(heelX - 1.0)} ${f(legTopY + 8)} ${f(heelX - 0.8)} -1.5 ${f(heelX + 0.4)} 1.8 Q ${f(heelX + 2.2)} 4.4 ${f(heelX + 6.0)} 4.2 L ${f(toeX - 3.2)} 4.2 Q ${f(toeX + 1.4)} 4.4 ${f(toeX + 0.4)} -1.6 C ${f(toeX - 0.5)} -8.2 ${f(toeX - 1.2)} ${f(legTopY + 5.5)} ${f(toeX - 2.0)} ${f(legTopY)} Z`;
+      const heelX = isFront ? -8.8 : -9.0;
+      const toeX = isFront ? 9.8 : 9.0;
+      const buildFootGeom = (
+        hipWorld: { x: number; y: number },
+        footNode: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }
+      ) => {
+        const soleY = 4.2;
+        const dx = hipWorld.x - footNode.x;
+        const dy = hipWorld.y - footNode.y;
+        const cosR = Math.cos(-footNode.rotation);
+        const sinR = Math.sin(-footNode.rotation);
+        const sx = Math.max(0.25, footNode.scaleX);
+        const sy = Math.max(0.25, footNode.scaleY);
+        const hipLX = (dx * cosR - dy * sinR) / sx;
+        const hipLY = (dx * sinR + dy * cosR) / sy;
+        const legTopY = Math.min(-24.0, hipLY - 11.5);
+        const topLeftX = hipLX + heelX * 1.12;
+        const topRightX = hipLX + toeX * 0.96;
+        const d =
+          `M ${f(topLeftX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topLeftX + 1.0)} ${f(legTopY - 2.2)} ${f(topRightX - 1.0)} ${f(legTopY - 2.2)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topRightX - 0.3)} ${f(hipLY + 3.5)} ${f(toeX + 1.4)} -1.2 ${f(toeX - 0.4)} 2.4 ` +
+          `Q ${f(toeX - 1.6)} ${f(soleY)} ${f(toeX - 3.6)} ${f(soleY)} ` +
+          `L ${f(heelX + 3.2)} ${f(soleY)} ` +
+          `Q ${f(heelX + 1.1)} ${f(soleY)} ${f(heelX + 0.2)} 2.1 ` +
+          `C ${f(heelX - 0.9)} -1.8 ${f(topLeftX - 0.5)} ${f(hipLY + 3.0)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
+        return { d, legTopY };
+      };
       const footShadow = (node: typeof ff, bobY: number, isFar: boolean) => {
         if (bobY <= 0.6) return '';
         const liftNorm = Math.min(1, Math.max(0, bobY / 12));
-        return `<ellipse cx="${f(node.x + 1.5)}" cy="${f((isFar ? -5.5 : 0.5) + 3.2)}" rx="${f(10.5 * (1 - liftNorm * 0.25) * node.scaleX)}" ry="${f(3.4 * (1 - liftNorm * 0.25) * node.scaleY)}" fill="#0C1214" opacity="${f(0.24 * (1 - liftNorm * 0.45))}"/>`;
+        return `<ellipse cx="${f(node.x + 1.5)}" cy="${f((isFar ? -3.2 : 0.0) + 3.2)}" rx="${f(10.2 * (1 - liftNorm * 0.25) * node.scaleX)}" ry="${f(3.2 * (1 - liftNorm * 0.25) * node.scaleY)}" fill="#0C1214" opacity="${f(0.22 * (1 - liftNorm * 0.45))}"/>`;
       };
-      const legwearSvg = (color: string) =>
+      const legwearSvg = (color: string, legTopY: number) =>
         legwearStyle !== 'none'
           ? `<g data-legwear="${legwearStyle}"><rect x="${f(heelX + 0.5)}" y="${f(legTopY + 1)}" width="${f(toeX - heelX - 2.6)}" height="12.5" rx="3.2" fill="${color}" stroke="${ink}" stroke-width="${f(Math.max(1.0, sw * 0.62))}"/></g>`
           : '';
-      const footG = (node: typeof ff, color: string, sockColor: string) =>
-        `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${footD}" fill="${color}"${isSeamlessUnclad ? '' : ` stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"`}/>${legwearSvg(sockColor)}</g>`;
+      const footG = (
+        node: typeof ff,
+        hip: { x: number; y: number },
+        color: string,
+        sockColor: string
+      ) => {
+        const geom = buildFootGeom(hip, node);
+        return `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${geom.d}" fill="${color}"${isSeamlessUnclad ? '' : ` stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"`}/>${legwearSvg(sockColor, geom.legTopY)}</g>`;
+      };
       out.push(
         wrap(
           'L02',
           footShadow(ff, frame.farFootBobY, true) +
             footShadow(nf, frame.nearFootBobY, false) +
-            footG(ff, shadeHex(feet, -20), shadeHex(legwear, -18)) +
-            footG(nf, feet, legwear)
+            footG(ff, frame.nodes.farHip, shadeHex(feet, -20), shadeHex(legwear, -18)) +
+            footG(nf, frame.nodes.nearHip, feet, legwear)
         )
       );
     } else if (id === 'L03' && (wardrobe.hairBackStyle !== 'none' || (!isFront && hairSideStyle !== 'none'))) {
-      const com = frame.nodes.bodyCom;
-      const hasHat = wardrobe.hatStyle !== 'none';
+      const hasHat = hairRig.hasHat;
       const style = wardrobe.hairBackStyle;
-      const isFlowingLong = style === 'long_curtain';
-      const deg = ((frame.waddleRollRad + (isFlowingLong ? 0 : frame.hairLagRad * 0.55)) * 180) / Math.PI;
-      const topY = m.crownLocalY - (hasHat ? 0.5 : 3.8);
-      const cheekW = m.cheekHalfW + (hasHat ? 1.8 : 3.6);
-      const neckW = m.neckHalfW + (hasHat ? 2.4 : 4.0);
-      const baseW = m.baseHalfW + (hasHat ? 1.2 : 2.6);
+      const topY = hairRig.anchors.scalpTopY;
+      const cheekW = hairRig.anchors.cheekHW + (hasHat ? 0.6 : 1.0);
+      const neckW = hairRig.anchors.neckHW + 0.4;
       const rearCx = -11.0;
       const lScale = isFront ? 1.0 : 1.07;
       const rScale = isFront ? 1.0 : 0.88;
@@ -555,10 +648,12 @@ function renderPuppetSvgLayers(
           isFront,
           hasHat,
           hairLagRad: frame.hairLagRad,
+          hairTipLagRad: frame.hairTipLagRad,
           waddleRollRad: frame.waddleRollRad,
           phase: frame.phase,
           finish: preset.finish,
           shadeHex,
+          hairRig,
         });
       } else if (style === 'low_buns') {
         const hemY = m.neckLocalY + 5;
@@ -596,13 +691,14 @@ function renderPuppetSvgLayers(
             false,
             hasHat,
             frame.faceParallaxX,
-            frame.faceParallaxY
+            frame.faceParallaxY,
+            hairRig
           )
         : '';
       out.push(
         wrap(
           'L03',
-          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(frame.squashX)} ${f(frame.squashY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${rearSidePeek}${bunsSvg}${backHairPath}</g>`
+          `<g transform="${skullTransform}">${rearSidePeek}${bunsSvg}${backHairPath}</g>`
         )
       );
     } else if (id === 'L04') {
@@ -638,13 +734,22 @@ function renderPuppetSvgLayers(
       const rollDrop = isFront ? 10 : -3.5;
       const cardiganOpenHW = clamp(collarHW * 0.42, 12.0, 16.0);
       const cardiganTeeFill = finish === 'GREYSCALE_STUDY' ? '#C4CBD2' : '#D9CABA';
-      const cardiganScoopY = collarY - 1.5;
+      const neckSpanW = Math.max(1, m.baseHalfW + 8);
+      const neckYAtX = (x: number) => {
+        const t = (clamp(x / neckSpanW, -1, 1) + 1) * 0.5;
+        return collarY + 2 * (1 - t) * t * collarDrop;
+      };
+      const cLeftX = cx - cardiganOpenHW - 1.8;
+      const cRightX = cx + cardiganOpenHW + 1.8;
+      const cLeftY = neckYAtX(cLeftX);
+      const cRightY = neckYAtX(cRightX);
+      const cScoopLowY = Math.max(cLeftY, cRightY) + 12.0;
       const innerGarment = hasGarment
         ? `<path d="M ${f(-m.baseHalfW - 8)} ${f(collarY)} Q ${f(cx)} ${f(collarY + collarDrop)} ${f(m.baseHalfW + 8)} ${f(collarY)} L ${f(m.baseHalfW + 8)} ${f(hemY)} L ${f(-m.baseHalfW - 8)} ${f(hemY)} Z" fill="${garment}"/>` +
           (style === 'cardigan' && isFront
-            ? `<path d="M ${f(cx - cardiganOpenHW - 2.0)} ${f(cardiganScoopY - 1)} Q ${f(cx)} ${f(cardiganScoopY + 12.5)} ${f(cx + cardiganOpenHW + 2.0)} ${f(cardiganScoopY - 1)} Q ${f(cx + cardiganOpenHW * 0.80 + 2.2)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)} L ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} Q ${f(cx - cardiganOpenHW * 0.80 - 2.2)} ${f(m.chestLocalY + 26)} ${f(cx - cardiganOpenHW - 2.0)} ${f(cardiganScoopY - 1)} Z" fill="${cardiganTeeFill}"/>` +
-              `<path d="M ${f(cx - cardiganOpenHW - 1.2)} ${f(cardiganScoopY + 0.5)} Q ${f(cx)} ${f(cardiganScoopY + 13.5)} ${f(cx + cardiganOpenHW + 1.2)} ${f(cardiganScoopY + 0.5)}" fill="none" stroke="${shadeHex(cardiganTeeFill, -32)}" stroke-width="${f(Math.max(1.25, sw * 0.6))}"/>` +
-              `<path d="M ${f(cx - cardiganOpenHW - 1.8)} ${f(cardiganScoopY + 0.5)} Q ${f(cx - cardiganOpenHW * 0.80 - 1.6)} ${f(m.chestLocalY + 26)} ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} M ${f(cx + cardiganOpenHW + 1.8)} ${f(cardiganScoopY + 0.5)} Q ${f(cx + cardiganOpenHW * 0.80 + 1.6)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.2, sw * 0.66))}"/>`
+            ? `<path d="M ${f(cLeftX)} ${f(cLeftY)} Q ${f(cx)} ${f(cScoopLowY)} ${f(cRightX)} ${f(cRightY)} Q ${f(cx + cardiganOpenHW * 0.80 + 2.0)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)} L ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} Q ${f(cx - cardiganOpenHW * 0.80 - 2.0)} ${f(m.chestLocalY + 26)} ${f(cLeftX)} ${f(cLeftY)} Z" fill="${cardiganTeeFill}"/>` +
+              `<path d="M ${f(cLeftX + 0.6)} ${f(cLeftY + 1.0)} Q ${f(cx)} ${f(cScoopLowY + 1.2)} ${f(cRightX - 0.6)} ${f(cRightY + 1.0)}" fill="none" stroke="${shadeHex(cardiganTeeFill, -32)}" stroke-width="${f(Math.max(1.25, sw * 0.6))}"/>` +
+              `<path d="M ${f(cLeftX)} ${f(cLeftY + 0.5)} Q ${f(cx - cardiganOpenHW * 0.80 - 1.6)} ${f(m.chestLocalY + 26)} ${f(cx - cardiganOpenHW * 0.56)} ${f(hemY)} M ${f(cRightX)} ${f(cRightY + 0.5)} Q ${f(cx + cardiganOpenHW * 0.80 + 1.6)} ${f(m.chestLocalY + 26)} ${f(cx + cardiganOpenHW * 0.56)} ${f(hemY)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.2, sw * 0.66))}"/>`
             : `<path d="M ${f(-collarHW - 1)} ${f(collarY + 0.5)} Q ${f(cx)} ${f(collarY + collarDrop * 0.68)} ${f(collarHW + 1)} ${f(collarY + 0.5)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.25, sw * 0.62))}"/>`)
         : '';
       const collarDetail =
@@ -1054,14 +1159,16 @@ function renderPuppetSvgLayers(
       isFront &&
       (wardrobe.hairFrontStyle !== 'none' || hairSideStyle !== 'none' || hairExtensionStyle !== 'none')
     ) {
-      const com = frame.nodes.bodyCom;
-      const deg = ((com.rotation + frame.hairLagRad * 0.22) * 180) / Math.PI;
-      const hasHat = wardrobe.hatStyle !== 'none';
-      const topY = m.crownLocalY - (hasHat ? 0.5 : 2.2);
-      const edgeY = m.faceLocalY - 10.8 + frame.faceParallaxY * 0.25;
-      const domeW = getCapsuleHalfWidthAtY(m, edgeY + 2) + (hasHat ? 1.8 : 3.2);
+      const hasHat = hairRig.hasHat;
+      const topY = hairRig.anchors.scalpTopY;
+      const edgeY = hairRig.anchors.browEdgeY;
+      const domeW =
+        getCapsuleHalfWidthAtY(m, edgeY + 2) +
+        (hasHat ? 1.8 : 3.2) +
+        hairRig.hatFit.hairWidthDelta * 0.4;
       const px = frame.faceParallaxX * 0.45;
-      const partShiftX = 5.5 + px * 0.85;
+      const partShiftX = hairRig.anchors.partX;
+      const scalpBridgeSvg = buildUnifiedScalpBridgeSvg(hairRig, hair, ink, sw, shadeHex);
       const extSvg = buildHairExtensionsSvg(
         hairExtensionStyle,
         m,
@@ -1072,7 +1179,8 @@ function renderPuppetSvgLayers(
         true,
         hasHat,
         frame.faceParallaxX,
-        frame.faceParallaxY
+        frame.faceParallaxY,
+        hairRig
       );
       const sideSvg = buildHairSideLocksSvg(
         hairSideStyle,
@@ -1084,7 +1192,8 @@ function renderPuppetSvgLayers(
         true,
         hasHat,
         frame.faceParallaxX,
-        frame.faceParallaxY
+        frame.faceParallaxY,
+        hairRig
       );
       let hairFrontSvg = '';
       if (wardrobe.hairFrontStyle === 'tuft_curl') {
@@ -1103,7 +1212,7 @@ function renderPuppetSvgLayers(
       out.push(
         wrap(
           'L09',
-          `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${extSvg}${sideSvg}${hairFrontSvg}</g>`
+          `<g transform="${skullTransform}">${scalpBridgeSvg}${extSvg}${sideSvg}${hairFrontSvg}</g>`
         )
       );
     } else if (
@@ -1111,12 +1220,10 @@ function renderPuppetSvgLayers(
       (wardrobe.hatStyle !== 'none' || hairAccessoryStyle !== 'none' || (!isFront && hairExtensionStyle !== 'none'))
     ) {
       const crown = frame.nodes.crownAnchor;
-      const deg = (crown.rotation * 180) / Math.PI;
-      const hasHat = wardrobe.hatStyle !== 'none';
-      const com = frame.nodes.bodyCom;
-      const comDeg = ((com.rotation + frame.hairLagRad * 0.22) * 180) / Math.PI;
+      const deg = ((crown.rotation - frame.waddleRollRad * 0.04) * 180) / Math.PI;
+      const hasHat = hairRig.hasHat;
       const rearExtSvg = !isFront
-        ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${buildHairExtensionsSvg(hairExtensionStyle, m, hair, hairAccent, ink, sw, false, hasHat, frame.faceParallaxX, frame.faceParallaxY)}</g>`
+        ? `<g transform="${skullTransform}">${buildHairExtensionsSvg(hairExtensionStyle, m, hair, hairAccent, ink, sw, false, hasHat, frame.faceParallaxX, frame.faceParallaxY, hairRig)}</g>`
         : '';
       let hatSvg = '';
       if (hasHat) {
@@ -1143,11 +1250,11 @@ function renderPuppetSvgLayers(
               : !isFront && isVisorHat
                 ? `<rect x="${f(crownBiasX * 0.9 - 12)}" y="-0.5" width="24" height="5.2" rx="2.6" fill="${shadeHex(hat, -16)}" stroke="${ink}" stroke-width="${f(sw)}"/>`
                 : '';
-        hatSvg = `<g transform="translate(${f(crown.x)} ${f(crown.y + 8)}) rotate(${f(deg)}) scale(${f(crown.scaleX)} ${f(crown.scaleY)})">${rearPeekBill}${pomSvg}<path d="M ${f(-w * 0.96)} 5.5 C ${f(-w * 0.96 + apexX * 0.25)} -23 ${f(w * 0.96 + apexX * 0.45)} -23 ${f(w * 0.96)} 5.5 Q ${f(crownBiasX * 0.9)} ${f(cuffDrop + 2)} ${f(-w * 0.96)} 5.5 Z" fill="${hat}" stroke="${ink}" stroke-width="${f(sw)}"/>${cuffSvg}</g>`;
+        hatSvg = `<g transform="translate(${f(crown.x)} ${f(crown.y + 8 + hairRig.hatFit.hatLiftY)}) rotate(${f(deg)}) scale(${f(crown.scaleX)} ${f(crown.scaleY)})">${rearPeekBill}${pomSvg}<path d="M ${f(-w * 0.96)} 5.5 C ${f(-w * 0.96 + apexX * 0.25)} -23 ${f(w * 0.96 + apexX * 0.45)} -23 ${f(w * 0.96)} 5.5 Q ${f(crownBiasX * 0.9)} ${f(cuffDrop + 2)} ${f(-w * 0.96)} 5.5 Z" fill="${hat}" stroke="${ink}" stroke-width="${f(sw)}"/>${cuffSvg}</g>`;
       }
       const accSvg =
         hairAccessoryStyle !== 'none'
-          ? `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(comDeg)}) scale(${f(com.scaleX)} ${f(com.scaleY)}) translate(${f(bodyAdapt.headFollowX)} ${f(bodyAdapt.headFollowY)})">${buildHairAccessorySvg(hairAccessoryStyle, m, hairAccessory, ink, sw, isFront, hasHat, frame.faceParallaxX, frame.faceParallaxY, isGrey)}</g>`
+          ? `<g transform="${skullTransform}">${buildHairAccessorySvg(hairAccessoryStyle, m, hairAccessory, ink, sw, isFront, hasHat, frame.faceParallaxX, frame.faceParallaxY, isGrey, hairRig)}</g>`
           : '';
       out.push(wrap('L10', `${rearExtSvg}${hatSvg}${accSvg}`));
     } else if (id === 'L11') {

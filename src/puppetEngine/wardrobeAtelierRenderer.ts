@@ -70,7 +70,7 @@ export function drawFootwearOverlay(a: FootwearDrawArgs): boolean {
   // Exact match to Style 4 bare vertical wool stub leg metrics in capsuleRenderer.ts
   const toePull = isFront ? 10.4 : 9.8;
   const heelPull = isFront ? -8.6 : -9.2;
-  const legTopY = -18.5;
+  const legTopY = -28.0;
   const soleY = 4.5;
   const footCenter = (heelPull + toePull) * 0.5;
   const bareFill = isFar ? h.shadeHex(feetHex, -18) : feetHex;

@@ -8,6 +8,7 @@
  */
 
 import { clamp, type CapsuleGeometryMetrics } from './capsuleEngine';
+import type { HairRigSolution } from './hairEngine';
 import type { MannequinFinishId } from './types';
 
 export interface LayeredLongHairOptions {
@@ -18,10 +19,30 @@ export interface LayeredLongHairOptions {
   isFront: boolean;
   hasHat: boolean;
   hairLagRad: number;
+  hairTipLagRad?: number;
   waddleRollRad?: number;
   phase?: number;
   finish: MannequinFinishId;
   shadeHex: (hex: string, delta: number) => string;
+  hairRig?: HairRigSolution;
+}
+
+/**
+ * Applies a crown-anchored horizontal shear & subtle vertical tip bounce so ANY hair
+ * style keeps its roots locked tightly to the skull while lower locks whip and sway
+ * organically instead of rotating like a single rigid brick.
+ */
+export function applyCrownAnchoredHairShear(
+  ctx: CanvasRenderingContext2D,
+  crownPivotY: number,
+  shearX: number,
+  bounceY = 0
+): void {
+  const safeShear = clamp(shearX, -0.34, 0.34);
+  const safeStretchY = 1 + clamp(bounceY * 0.012, -0.06, 0.08);
+  ctx.translate(0, crownPivotY);
+  ctx.transform(1, 0, safeShear, safeStretchY, 0, 0);
+  ctx.translate(0, -crownPivotY);
 }
 
 interface TipNode {
@@ -76,9 +97,11 @@ const REAR_HEM_SPEC: readonly TipNode[] = [
 ];
 
 function computeHairCurtainGeom(opts: LayeredLongHairOptions): HairCurtainGeom {
-  const { m, isFront, hasHat, hairLagRad, waddleRollRad = 0, phase = 0 } = opts;
+  const { m, isFront, hasHat, hairLagRad, hairTipLagRad, waddleRollRad = 0, phase = 0, hairRig } = opts;
 
-  const topY = m.crownLocalY - (hasHat ? 0.5 : 3.8);
+  const topY = hairRig
+    ? hairRig.anchors.scalpTopY
+    : m.crownLocalY - (hasHat ? 0.5 : 3.8);
   // Generous crown half-width guarantees ZERO cream head sliver peeks out in NE/NW
   const crownHW = Math.max(m.topHalfW, m.cheekHalfW) + (hasHat ? 3.2 : 4.8);
   const midHW = Math.max(m.cheekHalfW, m.midHalfW) + (hasHat ? 3.6 : 5.2);
@@ -91,9 +114,15 @@ function computeHairCurtainGeom(opts: LayeredLongHairOptions): HairCurtainGeom {
   const lScale = isFront ? 1.0 : 1.05;
   const rScale = isFront ? 1.0 : 0.99;
 
-  const idleBreath = Math.sin(phase * Math.PI * 2) * 1.4;
-  const lagBase = clamp(hairLagRad * 46 - waddleRollRad * 20, -16, 16);
-  const swayMid = lagBase * 0.36 + idleBreath * 0.35;
+  const idleBreath = (hairRig ? hairRig.motion.breathWave : Math.sin(phase * Math.PI * 2)) * 1.4;
+  const effectiveTip = hairTipLagRad ?? hairLagRad * 1.25;
+  const lagMid = hairRig
+    ? clamp(-hairRig.motion.backMidShear * 52, -16, 16)
+    : clamp(hairLagRad * 42 - waddleRollRad * 16, -14, 14);
+  const lagBase = hairRig
+    ? clamp(-hairRig.motion.backTipShear * 58, -22, 22)
+    : clamp(effectiveTip * 48 - waddleRollRad * 22, -20, 20);
+  const swayMid = lagMid * 0.48 + idleBreath * 0.35;
   const swayTip = lagBase + idleBreath;
 
   const hemNodes = REAR_HEM_SPEC.map((n) => {

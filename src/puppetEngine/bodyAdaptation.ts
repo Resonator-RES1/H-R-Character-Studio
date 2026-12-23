@@ -71,8 +71,8 @@ export interface BodyAdaptationFrame {
 }
 
 const BASE_BODY_HEIGHT = 124;
-const BASE_CHEEK_HALF_W = 33.0;
-const BASE_BELLY_HALF_W = 39.2;
+const BASE_CHEEK_HALF_W = 33.2;
+const BASE_BELLY_HALF_W = 36.4;
 
 export function computeBodyAdaptationFrame(
   m: CapsuleGeometryMetrics,
@@ -85,19 +85,19 @@ export function computeBodyAdaptationFrame(
   const botY = m.bottomLocalY;
   const h = Math.max(1, m.bodyHeight);
 
-  const cheekY = topY + h * 0.285;
-  const foreheadY = topY + h * 0.145;
+  const cheekY = topY + h * 0.255;
+  const foreheadY = topY + h * 0.13;
   const collarBandY = m.neckLocalY;
   const chestBandY = m.chestLocalY;
   const waistBandY = topY + h * 0.67;
-  const bellyY = topY + h * 0.74;
-  const hipBandY = botY - h * 0.095;
+  const bellyY = topY + h * 0.77;
+  const hipBandY = botY - h * 0.05;
 
   const rTop = m.topHalfW;
   const rCheek = m.cheekHalfW * (1 + chestPuff * 0.018);
   const rNeck = m.neckHalfW * (1 + chestPuff * 0.024);
-  const rBelly = m.baseHalfW * (1 + chestPuff * 0.04);
-  const rHip = m.baseHalfW * 0.86;
+  const rBelly = m.baseHalfW * (1 + chestPuff * 0.036);
+  const rHip = m.baseHalfW * 0.90;
 
   // Exact match to computeCapsuleContour() quadratic spine bend
   const spineShiftAtY = (localY: number): number => {
@@ -105,11 +105,11 @@ export function computeBodyAdaptationFrame(
     return spineBend * 13.5 * u * u;
   };
 
-  // Smooth continuous egg-capsule contour width sampler across all Y landmarks
+  // Smooth chibi humanoid contour width sampler across all Y landmarks
   const halfWidthAtY = (localY: number): number => {
     const y = clamp(localY, topY, botY);
     if (y <= topY + h * 0.12) {
-      // Smooth rounded egg crown dome cap
+      // Smooth rounded spherical head crown dome cap
       const t = clamp((y - topY) / (h * 0.12), 0, 1);
       const domeArc = Math.sqrt(Math.max(0.08, 1 - (1 - t) * (1 - t)));
       return rTop * domeArc;
@@ -135,7 +135,7 @@ export function computeBodyAdaptationFrame(
       return lerp(rBelly, rHip, s);
     }
     const t = clamp((y - hipBandY) / Math.max(1, botY - hipBandY), 0, 1);
-    return rHip * Math.sqrt(Math.max(0.12, 1 - t * t * 0.85));
+    return rHip * Math.sqrt(Math.max(0.45, 1 - t * t * 0.35));
   };
 
   const bandAt = (localY: number): BodyBandSample => {
@@ -158,8 +158,8 @@ export function computeBodyAdaptationFrame(
   const headWeight = clamp(0.65 * headScaleX + 0.35 * proportions.headScale, 0.78, 1.28);
   const faceScale = clamp(headWeight * 0.62 + headScaleY * 0.38, 0.8, 1.22);
 
-  // Inter-ocular spread keeps classic 12.6px at default cheekHalfW=33.0, scales harmoniously on wider/slimmer heads
-  const eyeSpread = clamp(m.cheekHalfW * 0.382, 9.8, 15.8);
+  // Inter-ocular spread harmonizes cleanly inside the wide spherical chibi head
+  const eyeSpread = clamp(m.cheekHalfW * 0.355, 10.2, 16.5);
 
   // Maximum safe upward brow height in face-local coordinates before touching bangs/forehead band
   const foreheadClearance = Math.max(10.0, (m.faceLocalY - foreheadY) / Math.max(0.78, faceScale));

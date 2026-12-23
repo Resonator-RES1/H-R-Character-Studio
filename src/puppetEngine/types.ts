@@ -983,6 +983,8 @@ export interface CapsuleSpringChannel {
 
 export interface CapsuleSpringRigState {
   hairLag: CapsuleSpringChannel;
+  /** Secondary softer tip-follow-through spring trailing hairLag for organic whip & settle */
+  hairTipLag?: CapsuleSpringChannel;
   apronLag: CapsuleSpringChannel;
   crownLag: CapsuleSpringChannel;
   hopTurn: CapsuleSpringChannel;
@@ -1005,12 +1007,21 @@ export interface CapsuleEvaluatedFrame {
   faceParallaxX: number;
   faceParallaxY: number;
   hairLagRad: number;
+  /** Secondary tip-follow-through lag angle (radians) trailing hairLagRad */
+  hairTipLagRad?: number;
   apronLagRad: number;
   crownLagY: number;
   crownLagRad: number;
   farFootBobY: number;
   nearFootBobY: number;
   footForwardTuckX: number;
+  /** Contiguous hip-to-foot bone rotation angles (radians) driving attached stubby feet */
+  farLegBoneAngleRad: number;
+  nearLegBoneAngleRad: number;
+  /** Effective contiguous hip-to-foot bone length synced to Torso Core Y-spring */
+  effectiveLegBoneLength: number;
+  /** Exact Euclidean separation error between hip sockets and attached foot roots (guaranteed === 0) */
+  legSeparationDistance: number;
   /** Curved spine C-bend (-1 back arch .. +1 forward curve) for organic plush torso */
   spineBend: number;
   /** Ribcage swell / puff from breathing & posture */
@@ -1197,6 +1208,14 @@ export interface PuppetLightingPassResult {
   ambientAlpha: number;
   /** Exposure brightness multiplier clamped safely */
   exposureGain: number;
+  /** Stepped cel band count (2..5) synced with Buildings & Props ToonMaterial */
+  toonBands: number;
+  /** Surface roughness multiplier (0.35..1.6) synced with PBR/Gouache modes */
+  roughnessScale: number;
+  /** Rim highlight intensity multiplier (0..2.0) */
+  rimScale: number;
+  /** Warm sconce/hearth bounce intensity matching room lamps */
+  warmLampIntensity: number;
   /** Whether outlines should be drawn */
   showInkLines: boolean;
 }

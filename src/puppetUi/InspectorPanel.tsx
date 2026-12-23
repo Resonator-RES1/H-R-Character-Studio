@@ -8,7 +8,6 @@ import {
   Wind,
 } from 'lucide-react';
 import {
-  BODY_ARCHETYPE_BY_ID,
   DEFAULT_PHYSICS,
   DEFAULT_POSE,
   DEFAULT_PROPORTIONS,
@@ -79,9 +78,6 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const activeArchetypeLabel =
-    BODY_ARCHETYPE_BY_ID[activeArchetypeId ?? 'classic_bean']?.label ?? 'Classic Bean';
-
   const tabs: { id: TechnicalSubTab; label: string }[] = layersSlot
     ? [
         { id: 'SCULPT', label: 'Shape' },
@@ -99,7 +95,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.07] space-y-2.5">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-[13px] font-semibold text-[#F7F1E5]">Body &amp; Pose</h2>
-        <span className="text-[11px] text-[#F7F1E5]/48 truncate">{activeArchetypeLabel}</span>
+        <span className="text-[11px] text-[#F7F1E5]/48 truncate">Core Rig</span>
       </div>
       <div
         role="tablist"

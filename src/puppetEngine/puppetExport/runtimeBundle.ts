@@ -15,6 +15,7 @@ import expressionEngineRaw from '../expressionEngine.ts?raw';
 import expressionInferenceRaw from '../expressionInference.ts?raw';
 import expressionPresetsCatalogRaw from '../expressionPresetsCatalog.ts?raw';
 import expressionRendererRaw from '../expressionRenderer.ts?raw';
+import hairEngineRaw from '../hairEngine.ts?raw';
 import hairFlowRendererRaw from '../hairFlowRenderer.ts?raw';
 import hairLayerRendererRaw from '../hairLayerRenderer.ts?raw';
 import typesRaw from '../types.ts?raw';
@@ -47,6 +48,7 @@ const LIVE_SOURCES = {
   expressionRendererTs: expressionRendererRaw,
   capsuleEngineTs: capsuleEngineRaw,
   capsuleRendererTs: capsuleRendererRaw,
+  hairEngineTs: hairEngineRaw,
   hairFlowRendererTs: hairFlowRendererRaw,
   hairLayerRendererTs: hairLayerRendererRaw,
   wardrobeExtendedRendererTs: wardrobeExtendedRendererRaw,

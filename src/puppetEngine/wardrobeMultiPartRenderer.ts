@@ -740,14 +740,22 @@ export function drawOuterwear(a: OuterwearDrawArgs): boolean {
     case 'open_cardigan': {
       if (isFront) {
         const gap = 11.5;
+        const neckDrop = 4.2;
         for (const side of [-1, 1]) {
           const innerX = cx + side * gap;
           const outerX = side * (hemW + 8);
+          const lapelTopX = cx + side * (gap + 3);
           ctx.beginPath();
-          ctx.moveTo(cx + side * (gap + 3), topY - 4);
+          ctx.moveTo(lapelTopX, topY + neckDrop);
           ctx.quadraticCurveTo(innerX - side * 2, topY + 26, innerX, botY + 8);
           ctx.lineTo(outerX, botY + 8);
-          ctx.lineTo(side * (shoulderW + 8), topY - 4);
+          ctx.lineTo(side * (shoulderW + 8), topY + 0.5);
+          ctx.quadraticCurveTo(
+            (side * (shoulderW + 8) + lapelTopX) * 0.5,
+            topY + neckDrop * 0.55,
+            lapelTopX,
+            topY + neckDrop
+          );
           ctx.closePath();
           fillOuter();
           ctx.strokeStyle = inkHex;
@@ -755,9 +763,9 @@ export function drawOuterwear(a: OuterwearDrawArgs): boolean {
           ctx.stroke();
 
           ctx.strokeStyle = light;
-          ctx.lineWidth = 2.6;
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.moveTo(cx + side * (gap + 3), topY);
+          ctx.moveTo(lapelTopX, topY + neckDrop + 0.8);
           ctx.quadraticCurveTo(innerX - side * 1.4, topY + 26, innerX, botY + 4);
           ctx.stroke();
         }

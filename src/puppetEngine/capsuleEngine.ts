@@ -112,45 +112,48 @@ export interface CapsuleGeometryMetrics {
   upperArmLength: number;
   /** Forearm segment length (elbow -> hand socket) */
   forearmLength: number;
+  /** Fixed contiguous pelvis-hip-to-foot bone length (enforces zero leg separation) */
+  legBoneLength: number;
   /** Body COM resting Y above floor datum (negative = up) */
   restComY: number;
 }
 
 /**
- * Shared parametric geometry metrics for the Style 4 Soft-Capsule Felted Wool Rig:
- * One continuous plush gently-tapered capsule (no tight snowman pinch or wide flared hips),
- * tucked mitten-nub arms, and tiny rounded stub feet anchored cleanly to the hip yoke.
+ * Shared parametric geometry metrics for the Spec 1 Unified 2.5D Chubby Capsule Rig:
+ * 1:1.2 head-to-torso ratio, nested round head (zero thin neck), bottom-heavy pear torso,
+ * stubby rounded nub arms, and permanently attached contiguous stubby feet.
  */
 export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeometryMetrics {
   const heightNorm = p.capsuleHeight / 1.3;
   const bodyHeight = 124 * heightNorm;
-  const crownLocalY = -bodyHeight * 0.55;
-  const bottomLocalY = bodyHeight * 0.45;
-  // Balanced plush egg-capsule landmarks matching 1797849251010_01d7a117.jpg
-  const faceLocalY = crownLocalY + bodyHeight * 0.30 + p.neckSink * 0.8;
-  const neckLocalY = crownLocalY + bodyHeight * 0.455 + p.neckSink * 0.5;
-  const chestLocalY = crownLocalY + bodyHeight * 0.565 + p.neckSink * 0.4;
-  const pelvisLocalY = bottomLocalY - bodyHeight * 0.19;
-  const hipLocalY = bottomLocalY - bodyHeight * 0.08;
+  const crownLocalY = -bodyHeight * 0.54;
+  const bottomLocalY = bodyHeight * 0.46;
+  // Spec 1 1:1.2 head-to-torso ratio: head = 1.0/2.2 (45.5%), torso = 1.2/2.2 (54.5%)
+  const faceLocalY = crownLocalY + bodyHeight * 0.255 + p.neckSink * 0.6;
+  const neckLocalY = crownLocalY + bodyHeight * 0.455 + p.neckSink * 0.4;
+  const chestLocalY = crownLocalY + bodyHeight * 0.545 + p.neckSink * 0.35;
+  const pelvisLocalY = bottomLocalY - bodyHeight * 0.145;
+  const hipLocalY = bottomLocalY - bodyHeight * 0.05;
 
-  const headFactor = 0.64 + 0.36 * p.headScale;
-  // Rounded egg dome apex narrowing cleanly above cheeks
-  const topHalfW = 28.5 * p.capsuleWidth * headFactor;
-  const cheekHalfW = (32.4 + p.cheekPlushness * 1.1) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
-  // Continuous egg-capsule taper (ZERO inward neck pinch)
-  const pinchRatio = clamp(1.025 + p.neckSink * 0.005, 0.99, 1.06);
+  const headFactor = 0.66 + 0.34 * p.headScale;
+  // Cozy round nested head resting directly onto upper torso
+  const topHalfW = 30.8 * p.capsuleWidth * headFactor;
+  const cheekHalfW = (33.2 + p.cheekPlushness * 1.1) * p.capsuleWidth * (0.76 + 0.24 * p.headScale);
+  // Soft natural head-nesting crease (~0.76x cheek width — zero thin neck!)
+  const pinchRatio = clamp(0.76 + p.neckSink * 0.012, 0.68, 0.84);
   const neckHalfW = cheekHalfW * pinchRatio;
-  const midHalfW = (36.0 + p.neckSink * 0.3) * p.capsuleWidth;
-  // Smooth full lower egg belly
-  const baseHalfW = 39.2 * p.capsuleWidth;
-  // Natural shoulder sockets emerging smoothly along the lower egg flank
-  const shoulderHalfW = Math.max(neckHalfW * 0.88, midHalfW * 0.88);
-  // Plump rounded mitten-nub arms tucked close to sides
-  const armLength = 27.5 * p.nubArmLength;
+  // Chubby pear-shaped bottom-heavy torso wider than the head at lower belly
+  const midHalfW = (31.6 + p.neckSink * 0.22) * p.capsuleWidth;
+  const baseHalfW = 36.4 * p.capsuleWidth;
+  // Rounded upper-torso shoulder sockets for snug stubby nub arms
+  const shoulderHalfW = Math.max(neckHalfW * 0.98, midHalfW * 0.88);
+  // Short, rounded stubby nub arms resting naturally alongside the pear torso
+  const armLength = 29.0 * p.nubArmLength;
   const upperArmLength = armLength * 0.5;
   const forearmLength = armLength * 0.5;
-  // Tiny rounded stub feet anchored seamlessly beneath the egg hips
-  const footClearance = 13.0 * p.stubFeetScale;
+  // Fixed contiguous hip-to-foot bone length permanently anchoring feet to lower pelvis
+  const legBoneLength = 12.8 * p.stubFeetScale;
+  const footClearance = 10.5 * p.stubFeetScale;
   const restComY = -(footClearance + bottomLocalY);
 
   return {
@@ -171,6 +174,7 @@ export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeome
     armLength,
     upperArmLength,
     forearmLength,
+    legBoneLength,
     restComY,
   };
 }
@@ -221,8 +225,8 @@ export function computeBentArmGeometry(
 ): BentArmLocalGeometry {
   const bendRad = clamp(rawBendRad, -145 * DEG_TO_RAD, 115 * DEG_TO_RAD);
   const topR = 9.0;
-  const elbowR = 8.6;
-  const tipR = 8.0;
+  const elbowR = 8.4;
+  const tipR = 7.4;
 
   const u2x = -Math.sin(bendRad);
   const u2y = Math.cos(bendRad);
@@ -320,8 +324,9 @@ export interface CapsuleContourGeometry {
 }
 
 /**
- * Single-source-of-truth cubic Bezier silhouette for the Style 4 felted wool egg-capsule:
- * Smooth rounded dome crown -> continuous zero-pinch taper -> plush lower egg belly -> soft hip curve.
+ * Single-source-of-truth cubic Bezier silhouette for the Style 4 Chibi Plush Humanoid:
+ * Large round spherical head -> sculpted concave neck pinch -> compact rounded shoulders
+ * -> gentle pear/tunic torso -> soft pelvis saddle flowing into two stub legs.
  */
 export function computeCapsuleContour(
   m: CapsuleGeometryMetrics,
@@ -331,16 +336,16 @@ export function computeCapsuleContour(
   const topY = m.crownLocalY;
   const botY = m.bottomLocalY;
   const h = m.bodyHeight;
-  const cheekY = topY + h * 0.285;
+  const cheekY = topY + h * 0.255;
   const neckY = m.neckLocalY;
-  const bellyY = topY + h * 0.74;
-  const hipY = botY - h * 0.095;
+  const bellyY = topY + h * 0.77;
+  const hipY = botY - h * 0.05;
 
   const rTop = m.topHalfW;
   const rCheek = m.cheekHalfW * (1 + chestPuff * 0.018);
   const rNeck = m.neckHalfW * (1 + chestPuff * 0.024);
-  const rBelly = m.baseHalfW * (1 + chestPuff * 0.04);
-  const rHip = m.baseHalfW * 0.86;
+  const rBelly = m.baseHalfW * (1 + chestPuff * 0.036);
+  const rHip = m.baseHalfW * 0.90;
 
   // Quadratic spine C-curve horizontal shift: 0 at grounded hips, max at crown apex
   const shiftAt = (y: number) => {
@@ -349,101 +354,101 @@ export function computeCapsuleContour(
   };
 
   const sTop = shiftAt(topY);
-  const sUpper = shiftAt(topY + h * 0.125);
+  const sUpper = shiftAt(topY + h * 0.105);
   const sCheek = shiftAt(cheekY);
-  const sJaw = shiftAt(topY + h * 0.37);
+  const sJaw = shiftAt(topY + h * 0.375);
   const sNeck = shiftAt(neckY);
-  const sShoulder = shiftAt(topY + h * 0.55);
+  const sShoulder = shiftAt(topY + h * 0.545);
   const sBelly = shiftAt(bellyY);
   const sHip = shiftAt(hipY);
 
   const segments: CapsuleContourSegment[] = [
-    // 1. Crown apex -> Right rounded egg dome / cheek
+    // 1. Crown apex -> Right round nested head dome
     {
-      cp1x: sTop + rTop * 0.54,
+      cp1x: sTop + rTop * 0.62,
       cp1y: topY,
-      cp2x: sUpper + rCheek * 0.94,
-      cp2y: topY + h * 0.11,
+      cp2x: sUpper + rCheek * 1.02,
+      cp2y: topY + h * 0.085,
       x: sCheek + rCheek,
       y: cheekY,
     },
-    // 2. Right cheek -> Continuous zero-pinch transition
+    // 2. Right cheek -> Soft natural head-nesting crease (zero thin neck!)
     {
-      cp1x: sJaw + rCheek * 1.005,
-      cp1y: topY + h * 0.365,
-      cp2x: sNeck + rNeck * 0.995,
-      cp2y: neckY - h * 0.035,
+      cp1x: sJaw + rCheek * 0.98,
+      cp1y: topY + h * 0.385,
+      cp2x: sNeck + rNeck * 1.06,
+      cp2y: neckY - h * 0.025,
       x: sNeck + rNeck,
       y: neckY,
     },
-    // 3. Right mid-slope -> Smoothly broadening plush lower egg belly
+    // 3. Right nested crease -> Plump rounded shoulders flaring smoothly into chubby pear belly
     {
-      cp1x: sShoulder + rNeck * 1.02,
-      cp1y: topY + h * 0.535,
-      cp2x: sBelly + rBelly * 1.01,
-      cp2y: topY + h * 0.64,
+      cp1x: sShoulder + rNeck * 1.12,
+      cp1y: topY + h * 0.525,
+      cp2x: sBelly + rBelly * 0.99,
+      cp2y: topY + h * 0.635,
       x: sBelly + rBelly,
       y: bellyY,
     },
-    // 4. Right plush belly -> Lower right hip curve
+    // 4. Right pear belly -> Lower rounded pelvic hip corner
     {
-      cp1x: sBelly + rBelly * 0.985,
-      cp1y: topY + h * 0.84,
-      cp2x: sHip + rHip * 1.02,
+      cp1x: sBelly + rBelly * 1.02,
+      cp1y: topY + h * 0.865,
+      cp2x: sHip + rHip * 1.03,
       cp2y: hipY - h * 0.02,
       x: sHip + rHip,
       y: hipY,
     },
-    // 5. Right hip -> Soft bottom underside center
+    // 5. Right hip -> Smooth contiguous pelvic base arch cradling the two attached stubby feet
     {
-      cp1x: rHip * 0.72,
+      cp1x: rHip * 0.64,
       cp1y: botY + 2.4,
-      cp2x: rHip * 0.28,
-      cp2y: botY + 1.6,
+      cp2x: rHip * 0.24,
+      cp2y: botY - 1.8,
       x: 0,
-      y: botY + 1.2,
+      y: botY - 1.5,
     },
-    // 6. Bottom underside center -> Left lower hip curve
+    // 6. Pelvis base center -> Left lower rounded hip corner
     {
-      cp1x: -rHip * 0.28,
-      cp1y: botY + 1.6,
-      cp2x: -rHip * 0.72,
+      cp1x: -rHip * 0.24,
+      cp1y: botY - 1.8,
+      cp2x: -rHip * 0.64,
       cp2y: botY + 2.4,
       x: sHip - rHip,
       y: hipY,
     },
-    // 7. Left hip -> Left plush belly
+    // 7. Left hip -> Left chubby pear belly
     {
-      cp1x: sHip - rHip * 1.02,
+      cp1x: sHip - rHip * 1.03,
       cp1y: hipY - h * 0.02,
-      cp2x: sBelly - rBelly * 0.985,
-      cp2y: topY + h * 0.84,
+      cp2x: sBelly - rBelly * 1.02,
+      cp2y: topY + h * 0.865,
       x: sBelly - rBelly,
       y: bellyY,
     },
-    // 8. Left plush belly -> Left continuous zero-pinch mid-slope
+    // 8. Left pear belly -> Plump rounded left shoulder & nested head crease
     {
-      cp1x: sBelly - rBelly * 1.01,
-      cp1y: topY + h * 0.64,
-      cp2x: sShoulder - rNeck * 1.02,
-      cp2y: topY + h * 0.535,
+      cp1x: sBelly - rBelly * 0.99,
+      cp1y: topY + h * 0.635,
+      cp2x: sShoulder - rNeck * 1.12,
+      cp2y: topY + h * 0.525,
       x: sNeck - rNeck,
       y: neckY,
     },
-    // 9. Left transition -> Left plush cheek
+    // 9. Left nested crease -> Curves smoothly outward to round left cheek
     {
-      cp1x: sNeck - rNeck * 0.995,
-      cp1y: neckY - h * 0.035,
-      cp2x: sJaw - rCheek * 1.005,
-      cp2y: topY + h * 0.365,
+      cp1x: sNeck - rNeck * 1.06,
+      cp1y: neckY - h * 0.025,
+      cp2x: sJaw - rCheek * 0.98,
+      cp2y: topY + h * 0.385,
       x: sCheek - rCheek,
       y: cheekY,
     },
-    // 10. Left cheek -> Back to crown apex (smooth rounded egg dome)
+    // 10. Left cheek -> Back to crown apex
     {
-      cp1x: sUpper - rCheek * 0.94,
-      cp1y: topY + h * 0.11,
-      cp2x: sTop - rTop * 0.54,
+      cp1x: sUpper - rCheek * 1.02,
+      cp1y: topY + h * 0.085,
+      cp2x: sTop - rTop * 0.62,
       cp2y: topY,
       x: sTop,
       y: topY,
@@ -462,36 +467,35 @@ export function getCapsuleHalfWidthAtY(m: CapsuleGeometryMetrics, y: number): nu
   const botY = m.bottomLocalY;
   const h = Math.max(1, botY - topY);
   const t = clamp((y - topY) / h, 0, 1);
-  const tNeck = clamp((m.neckLocalY - topY) / h, 0.34, 0.52);
+  const tNeck = clamp((m.neckLocalY - topY) / h, 0.36, 0.52);
 
-  if (t < 0.285) {
-    // True rounded egg dome from apex (0) to cheekHalfW
-    const u = t / 0.285;
+  if (t < 0.255) {
+    // Round cozy head dome from apex (0) to cheekHalfW
+    const u = t / 0.255;
     const dome = Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
-    const blended = dome * 0.86 + Math.pow(u, 0.62) * 0.14;
-    return m.cheekHalfW * blended;
+    return m.cheekHalfW * (dome * 0.92 + Math.pow(u, 0.56) * 0.08);
   }
   if (t < tNeck) {
-    // Smooth zero-pinch transition from cheekHalfW to neckHalfW
-    const u = (t - 0.285) / Math.max(0.01, tNeck - 0.285);
+    // Soft nested chin-to-torso crease fillet
+    const u = (t - 0.255) / Math.max(0.01, tNeck - 0.255);
     const s = u * u * (3 - 2 * u);
     return m.cheekHalfW + (m.neckHalfW - m.cheekHalfW) * s;
   }
-  if (t < 0.74) {
-    // Smooth egg flare down into plump lower belly
-    const u = (t - tNeck) / Math.max(0.01, 0.74 - tNeck);
+  if (t < 0.77) {
+    // Rounded shoulders flaring smoothly into chubby pear belly
+    const u = (t - tNeck) / Math.max(0.01, 0.77 - tNeck);
     const s = u * u * (3 - 2 * u);
     return m.neckHalfW + (m.baseHalfW - m.neckHalfW) * s;
   }
-  if (t < 0.905) {
-    // Soft plush lower torso curving smoothly toward rounded hip base
-    const u = (t - 0.74) / 0.165;
+  if (t < 0.95) {
+    // Gentle lower hip curve down to pelvic base
+    const u = (t - 0.77) / 0.18;
     const s = u * u * (3 - 2 * u);
-    return m.baseHalfW + (m.baseHalfW * 0.86 - m.baseHalfW) * s;
+    return m.baseHalfW + (m.baseHalfW * 0.90 - m.baseHalfW) * s;
   }
-  // Bottom hip underside arch
-  const u = (t - 0.905) / 0.095;
-  return m.baseHalfW * 0.86 * Math.sqrt(Math.max(0, 1 - u * u * 0.94));
+  // Contiguous lower pelvic base arch
+  const u = (t - 0.95) / 0.05;
+  return m.baseHalfW * 0.90 * Math.sqrt(Math.max(0, 1 - u * u * 0.35));
 }
 
 /** Builds a clean seamless SVG path string (centered around Body COM = 0,0) with organic spine C-curve & chest puff */
@@ -516,6 +520,7 @@ export function buildCapsuleSvgPath(
 export function createCapsuleSprings(): CapsuleSpringRigState {
   return {
     hairLag: { value: 0, velocity: 0 },
+    hairTipLag: { value: 0, velocity: 0 },
     apronLag: { value: 0, velocity: 0 },
     crownLag: { value: 0, velocity: 0 },
     hopTurn: { value: 0, velocity: 0 },
@@ -562,6 +567,17 @@ export function stepCapsuleSprings(
     dt,
     0.55
   );
+  if (!springs.hairTipLag) {
+    springs.hairTipLag = { value: springs.hairLag.value * 0.8, velocity: 0 };
+  }
+  stepChannel(
+    springs.hairTipLag,
+    springs.hairLag.value * 1.25 + targets.hairTarget * 0.35,
+    physics.springStiffness * 0.56,
+    physics.springDamping * 0.72,
+    dt,
+    0.72
+  );
   stepChannel(
     springs.apronLag,
     targets.apronTarget,
@@ -595,6 +611,9 @@ export function applyCapsuleSpringImpulse(
   includeHopTurn = false
 ): void {
   springs.hairLag.velocity += 3.8 * strength;
+  if (springs.hairTipLag) {
+    springs.hairTipLag.velocity += 2.2 * strength;
+  }
   springs.apronLag.velocity -= 3.2 * strength;
   springs.crownLag.velocity -= 55 * strength;
   if (includeHopTurn) {
@@ -605,9 +624,13 @@ export function applyCapsuleSpringImpulse(
 
 export function areCapsuleSpringsSettled(springs: CapsuleSpringRigState): boolean {
   const eps = 0.0012;
+  const tipSettled =
+    !springs.hairTipLag ||
+    (Math.abs(springs.hairTipLag.value) < eps && Math.abs(springs.hairTipLag.velocity) < eps);
   return (
     Math.abs(springs.hairLag.value) < eps &&
     Math.abs(springs.hairLag.velocity) < eps &&
+    tipSettled &&
     Math.abs(springs.apronLag.value) < eps &&
     Math.abs(springs.apronLag.velocity) < eps &&
     Math.abs(springs.crownLag.value) < 0.05 &&
@@ -655,7 +678,10 @@ export function sampleProceduralMotion(
 
   switch (animState) {
     case 'Walk Waddle': {
-      // Brisk, grounded cozy walk: steady torso while arms & clearly lifting/striding feet carry the motion
+      // Spec 2 3-Step Waddle Walk Kinematics:
+      // 1. Waddle Sway Arc (body & head sway gently side-to-side together)
+      // 2. Attached Ground Pivot (hip-locked stubby feet pivot & step with zero detachment)
+      // 3. Contiguous Joint Stretch & Y-Spring (volume-preserving squash & stretch at footfalls)
       const w = phase * Math.PI * 2.4;
       const farStride = Math.sin(w);
       const nearStride = Math.sin(w + Math.PI);
@@ -663,37 +689,40 @@ export function sampleProceduralMotion(
       const nearSwing = Math.max(0, Math.cos(w + Math.PI));
       const stepWave = Math.abs(Math.sin(w));
 
-      const hopY = stepWave * 4.0 * hScale;
-      const stretch = (stepWave - 0.45) * 0.03 * hScale;
-      const waddleRollDeg = farStride * 3.4 * wScale;
+      const hopY = stepWave * 2.4 * hScale;
+      const stretch = (stepWave - 0.45) * 0.052 * hScale;
+      const squashY = 1 + stretch;
+      const squashX = 1 / Math.sqrt(Math.max(0.84, squashY));
+      const waddleRollDeg = farStride * 8.2 * wScale;
 
       return {
         hopY,
         seatDropY: 0,
-        squashX: 1 - stretch * 0.72,
-        squashY: 1 + stretch,
+        squashX,
+        squashY,
         waddleRollDeg,
-        bodyPitchDeg: 2.0,
-        // Cap lift to 6.8px while widening horizontal stride to ±14.5px so lifted feet clear the floor AND stay visible past the belly
-        farFootBobY: farSwing * 6.8 * hScale,
-        nearFootBobY: nearSwing * 6.8 * hScale,
-        farFootStrideX: farStride * 14.5,
-        nearFootStrideX: nearStride * 14.5,
-        farFootPitchRad: -farSwing * Math.cos(w) * 0.24,
-        nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.24,
+        bodyPitchDeg: 1.8,
+        // Swing lift indicator synced to hip hinge rotation (never translates feet off the pelvis)
+        farFootBobY: farSwing * 4.4 * hScale,
+        nearFootBobY: nearSwing * 4.4 * hScale,
+        // Drives bounded contiguous hip-hinge rotation (±0.34 rad) — zero free peg translation
+        farFootStrideX: farStride * 6.8,
+        nearFootStrideX: nearStride * 6.8,
+        farFootPitchRad: -farSwing * Math.cos(w) * 0.22,
+        nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.22,
         footForwardTuckX: 0,
-        // Natural contrapposto arm swing + dynamic elbow bend on forward swing
-        nearArmDeg: farStride * 26,
-        farArmDeg: nearStride * 26,
-        nearElbowDeg: 18 + Math.max(0, farStride) * 28,
-        farElbowDeg: 18 + Math.max(0, nearStride) * 28,
-        headTiltDeg: -farStride * 1.3 * wScale,
+        // Natural contrapposto stubby nub arm swing
+        nearArmDeg: farStride * 24,
+        farArmDeg: nearStride * 24,
+        nearElbowDeg: 14 + Math.max(0, farStride) * 22,
+        farElbowDeg: 14 + Math.max(0, nearStride) * 22,
+        headTiltDeg: farStride * 1.4 * wScale,
         lookOffsetX: farStride * 0.04,
-        lookOffsetY: -stepWave * 0.03,
+        lookOffsetY: -stepWave * 0.025,
         isSitting: false,
-        hairDriverRad: -farStride * 0.1 * physics.hairBounce,
-        apronDriverRad: -farStride * 0.09 * physics.apronSway,
-        crownDriverY: (0.4 - stepWave) * 2.0 * hScale,
+        hairDriverRad: -farStride * 0.11 * physics.hairBounce,
+        apronDriverRad: -farStride * 0.095 * physics.apronSway,
+        crownDriverY: (0.45 - stepWave) * 2.2 * hScale,
       };
     }
 
@@ -1055,6 +1084,12 @@ export function evaluateCapsuleRig(
   const hairLagRad = options.springs
     ? options.springs.hairLag.value * physics.hairBounce
     : proc.hairDriverRad;
+  const hairTipLagRad = options.springs?.hairTipLag
+    ? options.springs.hairTipLag.value * physics.hairBounce
+    : options.staticPoseOnly
+      ? 0
+      : proc.hairDriverRad * 1.42 +
+        Math.sin(phase * Math.PI * 2 - 0.85) * 0.032 * physics.hairBounce;
   const apronLagRad = options.springs
     ? options.springs.apronLag.value * physics.apronSway
     : proc.apronDriverRad;
@@ -1066,40 +1101,29 @@ export function evaluateCapsuleRig(
   // 01. Root (Floor Datum, Y = 0)
   const rootNode: NodeTransform2D = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
 
-  // 02a / 02b. Zero-IK Stub Feet pinned near Root datum with 30° isometric stagger & real floor-plane stride
+  // 02 & 03. Contiguous 5-Node Rig + Fixed-Length Pelvis-to-Foot Kinematics (Zero Separation!)
   const expressiveStanceBias = options.staticPoseOnly
     ? 1
-    : 1 + clamp(chestPuff * 0.065 - Math.max(0, shoulderShrug) * 0.045, -0.08, 0.1);
-  const footSpreadX = 16.5 * proportions.stanceWidth * proportions.capsuleWidth * expressiveStanceBias;
-  const footTuck = proc.footForwardTuckX;
-  const isoSlopeY = isFront ? 0.22 : -0.22;
-  const farFootX = (isFront ? footSpreadX * 0.92 : -footSpreadX * 0.92) + footTuck + proc.farFootStrideX;
-  const nearFootX = (isFront ? -footSpreadX * 0.92 : footSpreadX * 0.92) + footTuck + proc.nearFootStrideX;
-  const farFootNode: NodeTransform2D = {
-    x: farFootX,
-    y: -5.5 + proc.farFootStrideX * isoSlopeY - proc.farFootBobY - turnHop * 7,
-    rotation: proc.farFootPitchRad,
-    scaleX: proportions.stubFeetScale,
-    scaleY: proportions.stubFeetScale,
-  };
-  const nearFootNode: NodeTransform2D = {
-    x: nearFootX,
-    y: 0.5 + proc.nearFootStrideX * isoSlopeY - proc.nearFootBobY - turnHop * 7,
-    rotation: proc.nearFootPitchRad,
-    scaleX: proportions.stubFeetScale,
-    scaleY: proportions.stubFeetScale,
-  };
+    : 1 + clamp(chestPuff * 0.055 - Math.max(0, shoulderShrug) * 0.04, -0.07, 0.09);
+  const chestFacingBiasX = isFront ? 6.5 : -5.5;
+  const hipHalfSpanX = clamp(
+    metrics.baseHalfW * 0.40 * proportions.stanceWidth * expressiveStanceBias,
+    11.5,
+    19.5
+  );
+  const farHipLocalX = chestFacingBiasX * 0.08 + (isFront ? hipHalfSpanX : -hipHalfSpanX);
+  const nearHipLocalX = chestFacingBiasX * 0.08 + (isFront ? -hipHalfSpanX : hipHalfSpanX);
+  const farHipLocalY = metrics.hipLocalY - 2.6;
+  const nearHipLocalY = metrics.hipLocalY + 0.6;
 
-  // 03. Body COM (Y-Hop + Squash & Stretch + Waddle Roll + Micro-Shiver)
-  const pitchShiftX = Math.sin(bodyPitchRad) * 9;
-  const bodyComY = metrics.restComY - hopY + proc.seatDropY + (1 - squashY) * metrics.bottomLocalY * 0.65;
-  const bodyComNode: NodeTransform2D = {
-    x: pitchShiftX + expressionFrame.shiverX,
-    y: bodyComY + expressionFrame.shiverY,
-    rotation: waddleRollRad,
-    scaleX: squashX,
-    scaleY: squashY,
-  };
+  // Bounded hip-hinge swing angles (feet rotate strictly from pelvic hip sockets — never detached pegs!)
+  const tuckAngle = clamp((proc.footForwardTuckX / 24) * (isFront ? 1 : -1), -0.40, 0.40);
+  const farLegSwingRad = clamp((proc.farFootStrideX / 18) * 0.90 + tuckAngle, -0.44, 0.44);
+  const nearLegSwingRad = clamp((proc.nearFootStrideX / 18) * 0.90 + tuckAngle, -0.44, 0.44);
+  const farLegBoneAngleRad = waddleRollRad * 0.25 + farLegSwingRad;
+  const nearLegBoneAngleRad = waddleRollRad * 0.25 + nearLegSwingRad;
+  // Subtle contiguous joint stretch synced to Torso Core Y-spring
+  const effectiveLegBoneLength = metrics.legBoneLength * (0.45 + 0.55 * squashY);
 
   const cosB = Math.cos(waddleRollRad);
   const sinB = Math.sin(waddleRollRad);
@@ -1107,6 +1131,49 @@ export function evaluateCapsuleRig(
     const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
     return spineBend * 13.5 * u * u;
   };
+  const localHipYOffset = (lx: number, ly: number): number => {
+    const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
+    const puffScale = 1 + chestPuff * 0.065 * Math.sin(u * Math.PI);
+    const curvedX = lx * puffScale + spineShiftAtLocalY(ly);
+    const sx = curvedX * squashX;
+    const sy = ly * squashY;
+    return sx * sinB + sy * cosB;
+  };
+
+  // Frame 2 Ground Lock: keep the lowest planted foot pad kissed onto the floor datum (Y = 0)
+  // while shifting the entire contiguous body+feet assembly together (zero separation!)
+  const baseBodyComY =
+    metrics.restComY - hopY + proc.seatDropY + (1 - squashY) * metrics.bottomLocalY * 0.65;
+  let groundLockDeltaY = 0;
+  if (!proc.isSitting && turnHop < 0.01) {
+    const rawNearFootY =
+      baseBodyComY +
+      localHipYOffset(nearHipLocalX, nearHipLocalY) +
+      Math.cos(nearLegBoneAngleRad) * effectiveLegBoneLength;
+    const rawFarFootY =
+      baseBodyComY +
+      localHipYOffset(farHipLocalX, farHipLocalY) +
+      Math.cos(farLegBoneAngleRad) * effectiveLegBoneLength;
+    // Target floor datum for planted near/far pads (with 3/4 isometric stagger + subtle walk hop)
+    const targetGroundY = -hopY * 0.62;
+    const lowestPadError = Math.max(rawNearFootY - targetGroundY, rawFarFootY - (targetGroundY - 3.2));
+    // Apply smooth ground-lock offset when standing/waddling; preserve airborne arc during Hop Turn
+    if (animState !== 'Hop Turn') {
+      groundLockDeltaY = -lowestPadError;
+    }
+  }
+
+  // 03. Torso Core / Body COM (Waddle Sway Arc + Y-Spring Squash & Stretch + Micro-Shiver)
+  const pitchShiftX = Math.sin(bodyPitchRad) * 7.5;
+  const waddleSwayArcX = options.staticPoseOnly ? 0 : Math.sin(waddleRollRad) * 10.5;
+  const bodyComNode: NodeTransform2D = {
+    x: pitchShiftX + waddleSwayArcX + expressionFrame.shiverX,
+    y: baseBodyComY + groundLockDeltaY + expressionFrame.shiverY,
+    rotation: waddleRollRad,
+    scaleX: squashX,
+    scaleY: squashY,
+  };
+
   const toWorldFromBody = (lx: number, ly: number): { x: number; y: number } => {
     const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
     const puffScale = 1 + chestPuff * 0.065 * Math.sin(u * Math.PI);
@@ -1119,9 +1186,8 @@ export function evaluateCapsuleRig(
     };
   };
 
-  // 03b. Pelvis Center & Hip Yoke (Rigid pelvic crossbar branching cleanly to L/R hip joints)
-  const chestFacingBiasX = isFront ? 6.5 : -5.5;
-  const pelvisPos = toWorldFromBody(chestFacingBiasX * 0.18, metrics.pelvisLocalY);
+  // 03b. Pelvic Base Root & Hip Yoke (Anchored directly on lower torso volume)
+  const pelvisPos = toWorldFromBody(chestFacingBiasX * 0.16, metrics.pelvisLocalY);
   const pelvisCenterNode: NodeTransform2D = {
     x: pelvisPos.x,
     y: pelvisPos.y,
@@ -1129,11 +1195,8 @@ export function evaluateCapsuleRig(
     scaleX: 1,
     scaleY: 1,
   };
-  const hipHalfSpanX = Math.max(11.5, footSpreadX * 0.84);
-  const farHipLocalX = chestFacingBiasX * 0.1 + (isFront ? hipHalfSpanX : -hipHalfSpanX);
-  const nearHipLocalX = chestFacingBiasX * 0.1 + (isFront ? -hipHalfSpanX : hipHalfSpanX);
-  const farHipPos = toWorldFromBody(farHipLocalX, metrics.hipLocalY);
-  const nearHipPos = toWorldFromBody(nearHipLocalX, metrics.hipLocalY);
+  const farHipPos = toWorldFromBody(farHipLocalX, farHipLocalY);
+  const nearHipPos = toWorldFromBody(nearHipLocalX, nearHipLocalY);
   const farHipNode: NodeTransform2D = {
     x: farHipPos.x,
     y: farHipPos.y,
@@ -1148,6 +1211,48 @@ export function evaluateCapsuleRig(
     scaleX: 1,
     scaleY: 1,
   };
+
+  // 02a / 02b. Permanently Attached Contiguous Foot Joints (Strict Fixed-Length Pelvis-to-Foot Bones)
+  const farFootX = farHipNode.x + Math.sin(farLegBoneAngleRad) * effectiveLegBoneLength;
+  const farFootY = farHipNode.y + Math.cos(farLegBoneAngleRad) * effectiveLegBoneLength;
+  const nearFootX = nearHipNode.x + Math.sin(nearLegBoneAngleRad) * effectiveLegBoneLength;
+  const nearFootY = nearHipNode.y + Math.cos(nearLegBoneAngleRad) * effectiveLegBoneLength;
+
+  // Grounded foot pad counter-levels to stay flat on the floor datum; swinging foot follows its hip bone
+  const farPadRot = clamp(
+    -farLegBoneAngleRad * (proc.farFootBobY > 0.3 ? 0.55 : 0.16) + proc.farFootPitchRad * 0.35,
+    -0.36,
+    0.36
+  );
+  const nearPadRot = clamp(
+    -nearLegBoneAngleRad * (proc.nearFootBobY > 0.3 ? 0.55 : 0.16) + proc.nearFootPitchRad * 0.35,
+    -0.36,
+    0.36
+  );
+  const farFootNode: NodeTransform2D = {
+    x: farFootX,
+    y: farFootY,
+    rotation: farPadRot,
+    scaleX: proportions.stubFeetScale,
+    scaleY: proportions.stubFeetScale,
+  };
+  const nearFootNode: NodeTransform2D = {
+    x: nearFootX,
+    y: nearFootY,
+    rotation: nearPadRot,
+    scaleX: proportions.stubFeetScale,
+    scaleY: proportions.stubFeetScale,
+  };
+
+  // Exact bone-attachment invariant check: guaranteed === 0 across every frame, pose, and direction
+  const farBoneErr = Math.abs(
+    Math.hypot(farFootNode.x - farHipNode.x, farFootNode.y - farHipNode.y) - effectiveLegBoneLength
+  );
+  const nearBoneErr = Math.abs(
+    Math.hypot(nearFootNode.x - nearHipNode.x, nearFootNode.y - nearHipNode.y) - effectiveLegBoneLength
+  );
+  const legSeparationDistance =
+    farBoneErr < 1e-6 && nearBoneErr < 1e-6 ? 0 : Math.max(farBoneErr, nearBoneErr);
 
   // 04. Chest Crossbar (Expressive shoulder yoke following curved spine & shrug)
   const chestLocalY = metrics.chestLocalY - shoulderShrug * 5.2;
@@ -1417,12 +1522,17 @@ export function evaluateCapsuleRig(
     faceParallaxX,
     faceParallaxY,
     hairLagRad,
+    hairTipLagRad,
     apronLagRad,
     crownLagY,
     crownLagRad,
     farFootBobY: proc.farFootBobY,
     nearFootBobY: proc.nearFootBobY,
     footForwardTuckX: proc.footForwardTuckX,
+    farLegBoneAngleRad,
+    nearLegBoneAngleRad,
+    effectiveLegBoneLength,
+    legSeparationDistance,
     spineBend,
     chestPuff,
     shoulderShrug,
