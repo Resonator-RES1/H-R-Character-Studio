@@ -811,28 +811,28 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         } else if (session.nodeId === 'nearFoot') {
           const nearFootStrideX = clamp(
             +(m.nearFootStrideX + dx / Math.max(0.7, scale)).toFixed(1),
-            -28,
-            28
+            -14,
+            14
           );
-          const nearFootBobY = clamp(+(m.nearFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 24);
+          const nearFootBobY = clamp(+(m.nearFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 14);
           cfg.onSculptMotion({ nearFootStrideX, nearFootBobY });
           cfg.onDragFeedback({
             nodeId: 'nearFoot',
-            label: 'Front Foot',
-            readout: `Step ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
+            label: 'Front Foot (Locked)',
+            readout: `Pivot ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
           });
         } else if (session.nodeId === 'farFoot') {
           const farFootStrideX = clamp(
             +(m.farFootStrideX + dx / Math.max(0.7, scale)).toFixed(1),
-            -28,
-            28
+            -14,
+            14
           );
-          const farFootBobY = clamp(+(m.farFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 24);
+          const farFootBobY = clamp(+(m.farFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 14);
           cfg.onSculptMotion({ farFootStrideX, farFootBobY });
           cfg.onDragFeedback({
             nodeId: 'farFoot',
-            label: 'Back Foot',
-            readout: `Step ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
+            label: 'Back Foot (Locked)',
+            readout: `Pivot ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
           });
         }
         return;

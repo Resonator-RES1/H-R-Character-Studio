@@ -298,10 +298,10 @@ export const DEFAULT_PHYSICS: CapsulePhysicsConfig = {
 export const UNCLAD_WARDROBE: CapsuleWardrobeConfig = {
   bodyArchetype: 'classic_bean',
   colorMedium: 'felted_wool',
-  woolBaseHex: '#EFE0CA',
+  woolBaseHex: '#F3E6D1',
   inkHex: '#2B1B17',
   inkWidth: 2.15,
-  feetTintHex: '#E0CEB5',
+  feetTintHex: '#ECDCBF',
   footwearStyle: 'none',
   footwearHex: '#5C4334',
   footwearPattern: 'flat_matte',
@@ -2206,7 +2206,7 @@ export const CAST_PRESETS: CapsuleRigPreset[] = [
     proportions: { ...DEFAULT_PROPORTIONS },
     physics: { ...DEFAULT_PHYSICS },
     pose: { ...DEFAULT_POSE },
-    wardrobe: { ...UNCLAD_WARDROBE },
+    wardrobe: { ...UNCLAD_WARDROBE, faceStyle: 'cozy_smile' },
   },
 ];
 

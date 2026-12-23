@@ -690,8 +690,12 @@ export function PuppetWorkbench({
                   </div>
                 ) : (
                   <>
-                    <span className="hidden sm:inline text-[11px] text-[#F7F1E5]/65 whitespace-nowrap">
-                      Drag the dots on your character to pose
+                    <span className="hidden sm:inline text-[11px] text-[#8AE0D4] font-medium whitespace-nowrap">
+                      Connected Rig · 0px gap
+                    </span>
+                    <span aria-hidden="true" className="hidden sm:inline h-3 w-px bg-white/[0.12]" />
+                    <span className="hidden md:inline text-[11px] text-[#F7F1E5]/65 whitespace-nowrap">
+                      Drag nodes to pose
                     </span>
                     <button
                       type="button"

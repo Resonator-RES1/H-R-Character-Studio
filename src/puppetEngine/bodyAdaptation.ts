@@ -71,8 +71,8 @@ export interface BodyAdaptationFrame {
 }
 
 const BASE_BODY_HEIGHT = 124;
-const BASE_CHEEK_HALF_W = 33.2;
-const BASE_BELLY_HALF_W = 36.4;
+const BASE_CHEEK_HALF_W = 35.4;
+const BASE_BELLY_HALF_W = 39.6;
 
 export function computeBodyAdaptationFrame(
   m: CapsuleGeometryMetrics,
@@ -85,19 +85,19 @@ export function computeBodyAdaptationFrame(
   const botY = m.bottomLocalY;
   const h = Math.max(1, m.bodyHeight);
 
-  const cheekY = topY + h * 0.255;
-  const foreheadY = topY + h * 0.13;
+  const cheekY = topY + h * 0.245;
+  const foreheadY = topY + h * 0.125;
   const collarBandY = m.neckLocalY;
   const chestBandY = m.chestLocalY;
   const waistBandY = topY + h * 0.67;
-  const bellyY = topY + h * 0.77;
-  const hipBandY = botY - h * 0.05;
+  const bellyY = topY + h * 0.76;
+  const hipBandY = botY - h * 0.085;
 
   const rTop = m.topHalfW;
   const rCheek = m.cheekHalfW * (1 + chestPuff * 0.018);
   const rNeck = m.neckHalfW * (1 + chestPuff * 0.024);
   const rBelly = m.baseHalfW * (1 + chestPuff * 0.036);
-  const rHip = m.baseHalfW * 0.90;
+  const rHip = m.baseHalfW * 0.88;
 
   // Exact match to computeCapsuleContour() quadratic spine bend
   const spineShiftAtY = (localY: number): number => {

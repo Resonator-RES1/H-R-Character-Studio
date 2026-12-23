@@ -1,5 +1,11 @@
 import { computeBodyAdaptationFrame } from '../bodyAdaptation';
-import { buildCapsuleSvgPath, clamp, computeBentArmGeometry, computeCapsuleMetrics } from '../capsuleEngine';
+import {
+  buildCapsuleSvgPath,
+  clamp,
+  computeBentArmGeometry,
+  computeCapsuleMetrics,
+  computeStubFootLocalGeometry,
+} from '../capsuleEngine';
 import { DIRECTION_META } from '../constants';
 import { evaluatePuppetLightingPass, getCapsuleHalfWidthAtY, shadeHex } from '../capsuleRenderer';
 import {
@@ -386,17 +392,17 @@ function renderPuppetSvgLayers(
     const { topR, elbowR, tipR } = g;
     let d = `M ${f(-topR)} 0 `;
     if (g.bendRad <= -0.005) {
-      d += `L ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `Q ${f(-elbowR * 1.04)} ${f(g.elbowY * 0.5)} ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} Q ${f((g.wristLeftX + g.elbowLeftX) * 0.5)} ${f((g.wristLeftY + g.elbowLeftY) * 0.5)} ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
       d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      d += `L ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} L ${f(topR)} 0 `;
+      d += `Q ${f((g.innerForearmX + g.wristRightX) * 0.5)} ${f((g.innerForearmY + g.wristRightY) * 0.5)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f((g.innerUpperX + topR) * 0.5)} ${f(g.innerUpperY * 0.5)} ${f(topR)} 0 `;
     } else if (g.bendRad >= 0.005) {
-      d += `L ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `Q ${f(-topR * 0.96)} ${f(g.elbowY * 0.45)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f((g.innerForearmX + g.wristLeftX) * 0.5)} ${f((g.innerForearmY + g.wristLeftY) * 0.5)} ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
       d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      d += `L ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
+      d += `Q ${f((g.elbowRightX + g.wristRightX) * 0.5)} ${f((g.elbowRightY + g.wristRightY) * 0.5)} ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} Q ${f(elbowR * 1.04)} ${f(g.elbowY * 0.5)} ${f(topR)} 0 `;
     } else {
-      d += `L ${f(-elbowR)} ${f(g.elbowY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
+      d += `Q ${f(-elbowR * 1.05)} ${f(g.elbowY * 0.5)} ${f(-elbowR)} ${f(g.elbowY)} Q ${f((-elbowR + g.wristLeftX) * 0.5)} ${f((g.elbowY + g.wristLeftY) * 0.5)} ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
       d += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      d += `L ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
+      d += `Q ${f((elbowR + g.wristRightX) * 0.5)} ${f((g.elbowY + g.wristRightY) * 0.5)} ${f(elbowR)} ${f(g.elbowY)} Q ${f(elbowR * 1.05)} ${f(g.elbowY * 0.5)} ${f(topR)} 0 `;
     }
     return `${d}A ${f(topR)} ${f(topR)} 0 0 0 ${f(-topR)} 0 Z`;
   };
@@ -410,54 +416,39 @@ function renderPuppetSvgLayers(
     seamlessShoulder = false
   ) => {
     const deg = (rotRad * 180) / Math.PI;
-    const fill = isFar ? shadeHex(armFill, -16) : armFill;
+    const fill = isFar ? shadeHex(armFill, seamlessShoulder ? -10 : -16) : armFill;
     const handFill = isFar ? shadeHex(wool, -18) : wool;
     const g = computeBentArmGeometry(m.upperArmLength, m.forearmLength, bendRad);
     const { topR, elbowR, tipR } = g;
     const wristBendDeg = (g.bendRad * 180) / Math.PI;
-
-    let armPathD = `M ${f(-topR)} 0 `;
-    if (g.bendRad <= -0.005) {
-      armPathD += `L ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
-      armPathD += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      armPathD += `L ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} L ${f(topR)} 0 `;
-    } else if (g.bendRad >= 0.005) {
-      armPathD += `L ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
-      armPathD += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      armPathD += `L ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
-    } else {
-      armPathD += `L ${f(-elbowR)} ${f(g.elbowY)} L ${f(g.wristLeftX)} ${f(g.wristLeftY)} `;
-      armPathD += `A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
-      armPathD += `L ${f(elbowR)} ${f(g.elbowY)} L ${f(topR)} 0 `;
-    }
-    armPathD += `A ${f(topR)} ${f(topR)} 0 0 0 ${f(-topR)} 0 Z`;
+    const armPathD = armPathOnly(bendRad);
 
     let innerSeamSvg = '';
     if (!noStroke && seamlessShoulder && !isFar) {
-      const creaseTopY = Math.min(8.2, Math.max(4.8, g.elbowY * 0.44));
+      const creaseTopY = Math.min(9.5, Math.max(6.2, g.elbowY * 0.56));
       let seamD = '';
       if (isFront) {
         seamD = `M ${f(g.wristLeftX)} ${f(g.wristLeftY)} A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)} `;
         if (g.bendRad <= -0.005) {
-          seamD += `L ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} `;
+          seamD += `Q ${f((g.innerForearmX + g.wristRightX) * 0.5)} ${f((g.innerForearmY + g.wristRightY) * 0.5)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} `;
         } else if (g.bendRad >= 0.005) {
-          seamD += `L ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} `;
+          seamD += `Q ${f((g.elbowRightX + g.wristRightX) * 0.5)} ${f((g.elbowRightY + g.wristRightY) * 0.5)} ${f(g.elbowRightX)} ${f(g.elbowRightY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(elbowR)} ${f(g.elbowY)} `;
         } else {
-          seamD += `L ${f(elbowR)} ${f(g.elbowY)} `;
+          seamD += `Q ${f((elbowR + g.wristRightX) * 0.5)} ${f((g.elbowY + g.wristRightY) * 0.5)} ${f(elbowR)} ${f(g.elbowY)} `;
         }
-        seamD += `L ${f(topR)} ${f(creaseTopY)}`;
+        seamD += `Q ${f(topR * 1.02)} ${f((g.elbowY + creaseTopY) * 0.5)} ${f(topR * 0.86)} ${f(creaseTopY)}`;
       } else {
-        seamD = `M ${f(-topR)} ${f(creaseTopY)} `;
+        seamD = `M ${f(-topR * 0.86)} ${f(creaseTopY)} `;
         if (g.bendRad <= -0.005) {
-          seamD += `L ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} `;
+          seamD += `Q ${f(-topR * 1.02)} ${f((g.elbowY + creaseTopY) * 0.5)} ${f(-elbowR)} ${f(g.elbowY)} A ${f(elbowR)} ${f(elbowR)} 0 0 0 ${f(g.elbowLeftX)} ${f(g.elbowLeftY)} `;
         } else if (g.bendRad >= 0.005) {
-          seamD += `L ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} `;
+          seamD += `Q ${f(-topR * 0.96)} ${f(g.elbowY * 0.5)} ${f(g.innerUpperX)} ${f(g.innerUpperY)} Q ${f(g.innerCornerX)} ${f(g.innerCornerY)} ${f(g.innerForearmX)} ${f(g.innerForearmY)} `;
         } else {
-          seamD += `L ${f(-elbowR)} ${f(g.elbowY)} `;
+          seamD += `Q ${f(-topR * 1.02)} ${f((g.elbowY + creaseTopY) * 0.5)} ${f(-elbowR)} ${f(g.elbowY)} `;
         }
-        seamD += `L ${f(g.wristLeftX)} ${f(g.wristLeftY)} A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)}`;
+        seamD += `Q ${f((-elbowR + g.wristLeftX) * 0.5)} ${f((g.elbowY + g.wristLeftY) * 0.5)} ${f(g.wristLeftX)} ${f(g.wristLeftY)} A ${f(tipR)} ${f(tipR)} 0 0 0 ${f(g.wristRightX)} ${f(g.wristRightY)}`;
       }
-      innerSeamSvg = `<path d="${seamD}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.35, sw * 0.92))}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      innerSeamSvg = `<path d="${seamD}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.25, sw * 0.82))}" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
 
     const cuffY = -tipR * 0.9;
@@ -514,30 +505,18 @@ function renderPuppetSvgLayers(
       const buildContiguousFootD = (
         hipWorld: { x: number; y: number },
         footNode: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }
-      ): { d: string; heelX: number; toeX: number; legTopY: number } => {
-        const heelX = isFront ? -8.8 : -9.0;
-        const toeX = isFront ? 9.8 : 9.0;
-        const soleY = 4.2;
-        const dx = hipWorld.x - footNode.x;
-        const dy = hipWorld.y - footNode.y;
-        const cosR = Math.cos(-footNode.rotation);
-        const sinR = Math.sin(-footNode.rotation);
-        const sx = Math.max(0.25, footNode.scaleX);
-        const sy = Math.max(0.25, footNode.scaleY);
-        const hipLX = (dx * cosR - dy * sinR) / sx;
-        const hipLY = (dx * sinR + dy * cosR) / sy;
-        const legTopY = Math.min(-24.0, hipLY - 11.5);
-        const topLeftX = hipLX + heelX * 1.12;
-        const topRightX = hipLX + toeX * 0.96;
+      ): { d: string; heelX: number; toeX: number; legTopY: number; hipLX: number; hipLY: number; soleY: number } => {
+        const g = computeStubFootLocalGeometry(hipWorld, footNode, isFront);
+        const { topLeftX, topRightX, legTopY, hipLX, hipLY, toeX, heelX, soleY, toeTipY, heelCornerY } = g;
         const d =
           `M ${f(topLeftX)} ${f(legTopY + 3.0)} ` +
-          `C ${f(topLeftX + 1.0)} ${f(legTopY - 2.2)} ${f(topRightX - 1.0)} ${f(legTopY - 2.2)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
-          `C ${f(topRightX - 0.3)} ${f(hipLY + 3.5)} ${f(toeX + 1.4)} -1.2 ${f(toeX - 0.4)} 2.4 ` +
-          `Q ${f(toeX - 1.6)} ${f(soleY)} ${f(toeX - 3.6)} ${f(soleY)} ` +
-          `L ${f(heelX + 3.2)} ${f(soleY)} ` +
-          `Q ${f(heelX + 1.1)} ${f(soleY)} ${f(heelX + 0.2)} 2.1 ` +
-          `C ${f(heelX - 0.9)} -1.8 ${f(topLeftX - 0.5)} ${f(hipLY + 3.0)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
-        return { d, heelX, toeX, legTopY };
+          `C ${f(topLeftX + 1.4)} ${f(legTopY - 2.0)} ${f(topRightX - 1.4)} ${f(legTopY - 2.0)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topRightX - 0.6)} ${f(hipLY + 4.0)} ${f(toeX + 1.8)} -2.6 ${f(toeX - 0.2)} ${f(toeTipY)} ` +
+          `Q ${f(toeX - 1.2)} ${f(soleY)} ${f(toeX - 3.4)} ${f(soleY)} ` +
+          `L ${f(heelX + 3.0)} ${f(soleY)} ` +
+          `Q ${f(heelX + 1.0)} ${f(soleY)} ${f(heelX + 0.3)} ${f(heelCornerY)} ` +
+          `C ${f(heelX - 1.0)} -2.4 ${f(topLeftX + 0.4)} ${f(hipLY + 3.8)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
+        return { d, heelX, toeX, legTopY, hipLX, hipLY, soleY };
       };
       if (isSeamlessUnclad && visible('L02') && visible('L05')) {
         const ff = frame.nodes.farFoot;
@@ -567,42 +546,30 @@ function renderPuppetSvgLayers(
     } else if (id === 'L02') {
       const ff = frame.nodes.farFoot;
       const nf = frame.nodes.nearFoot;
-      const heelX = isFront ? -8.8 : -9.0;
-      const toeX = isFront ? 9.8 : 9.0;
       const buildFootGeom = (
         hipWorld: { x: number; y: number },
         footNode: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }
       ) => {
-        const soleY = 4.2;
-        const dx = hipWorld.x - footNode.x;
-        const dy = hipWorld.y - footNode.y;
-        const cosR = Math.cos(-footNode.rotation);
-        const sinR = Math.sin(-footNode.rotation);
-        const sx = Math.max(0.25, footNode.scaleX);
-        const sy = Math.max(0.25, footNode.scaleY);
-        const hipLX = (dx * cosR - dy * sinR) / sx;
-        const hipLY = (dx * sinR + dy * cosR) / sy;
-        const legTopY = Math.min(-24.0, hipLY - 11.5);
-        const topLeftX = hipLX + heelX * 1.12;
-        const topRightX = hipLX + toeX * 0.96;
+        const g = computeStubFootLocalGeometry(hipWorld, footNode, isFront);
+        const { topLeftX, topRightX, legTopY, hipLY, toeX, heelX, soleY, toeTipY, heelCornerY } = g;
         const d =
           `M ${f(topLeftX)} ${f(legTopY + 3.0)} ` +
-          `C ${f(topLeftX + 1.0)} ${f(legTopY - 2.2)} ${f(topRightX - 1.0)} ${f(legTopY - 2.2)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
-          `C ${f(topRightX - 0.3)} ${f(hipLY + 3.5)} ${f(toeX + 1.4)} -1.2 ${f(toeX - 0.4)} 2.4 ` +
-          `Q ${f(toeX - 1.6)} ${f(soleY)} ${f(toeX - 3.6)} ${f(soleY)} ` +
-          `L ${f(heelX + 3.2)} ${f(soleY)} ` +
-          `Q ${f(heelX + 1.1)} ${f(soleY)} ${f(heelX + 0.2)} 2.1 ` +
-          `C ${f(heelX - 0.9)} -1.8 ${f(topLeftX - 0.5)} ${f(hipLY + 3.0)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
-        return { d, legTopY };
+          `C ${f(topLeftX + 1.4)} ${f(legTopY - 2.0)} ${f(topRightX - 1.4)} ${f(legTopY - 2.0)} ${f(topRightX)} ${f(legTopY + 3.0)} ` +
+          `C ${f(topRightX - 0.6)} ${f(hipLY + 4.0)} ${f(toeX + 1.8)} -2.6 ${f(toeX - 0.2)} ${f(toeTipY)} ` +
+          `Q ${f(toeX - 1.2)} ${f(soleY)} ${f(toeX - 3.4)} ${f(soleY)} ` +
+          `L ${f(heelX + 3.0)} ${f(soleY)} ` +
+          `Q ${f(heelX + 1.0)} ${f(soleY)} ${f(heelX + 0.3)} ${f(heelCornerY)} ` +
+          `C ${f(heelX - 1.0)} -2.4 ${f(topLeftX + 0.4)} ${f(hipLY + 3.8)} ${f(topLeftX)} ${f(legTopY + 3.0)} Z`;
+        return { d, legTopY, heelX, toeX };
       };
       const footShadow = (node: typeof ff, bobY: number, isFar: boolean) => {
         if (bobY <= 0.6) return '';
         const liftNorm = Math.min(1, Math.max(0, bobY / 12));
-        return `<ellipse cx="${f(node.x + 1.5)}" cy="${f((isFar ? -3.2 : 0.0) + 3.2)}" rx="${f(10.2 * (1 - liftNorm * 0.25) * node.scaleX)}" ry="${f(3.2 * (1 - liftNorm * 0.25) * node.scaleY)}" fill="#0C1214" opacity="${f(0.22 * (1 - liftNorm * 0.45))}"/>`;
+        return `<ellipse cx="${f(node.x + 1.5)}" cy="${f((isFar ? -3.0 : 0.0) + 3.2)}" rx="${f(9.2 * (1 - liftNorm * 0.25) * node.scaleX)}" ry="${f(3.0 * (1 - liftNorm * 0.25) * node.scaleY)}" fill="#0C1214" opacity="${f(0.20 * (1 - liftNorm * 0.45))}"/>`;
       };
-      const legwearSvg = (color: string, legTopY: number) =>
+      const legwearSvg = (color: string, geom: ReturnType<typeof buildFootGeom>) =>
         legwearStyle !== 'none'
-          ? `<g data-legwear="${legwearStyle}"><rect x="${f(heelX + 0.5)}" y="${f(legTopY + 1)}" width="${f(toeX - heelX - 2.6)}" height="12.5" rx="3.2" fill="${color}" stroke="${ink}" stroke-width="${f(Math.max(1.0, sw * 0.62))}"/></g>`
+          ? `<g data-legwear="${legwearStyle}"><rect x="${f(geom.heelX + 0.5)}" y="${f(geom.legTopY + 1)}" width="${f(geom.toeX - geom.heelX - 1.6)}" height="12.5" rx="3.2" fill="${color}" stroke="${ink}" stroke-width="${f(Math.max(1.0, sw * 0.62))}"/></g>`
           : '';
       const footG = (
         node: typeof ff,
@@ -611,15 +578,15 @@ function renderPuppetSvgLayers(
         sockColor: string
       ) => {
         const geom = buildFootGeom(hip, node);
-        return `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${geom.d}" fill="${color}"${isSeamlessUnclad ? '' : ` stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"`}/>${legwearSvg(sockColor, geom.legTopY)}</g>`;
+        return `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${geom.d}" fill="${color}"${isSeamlessUnclad ? '' : ` stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"`}/>${legwearSvg(sockColor, geom)}</g>`;
       };
       out.push(
         wrap(
           'L02',
           footShadow(ff, frame.farFootBobY, true) +
             footShadow(nf, frame.nearFootBobY, false) +
-            footG(ff, frame.nodes.farHip, shadeHex(feet, -20), shadeHex(legwear, -18)) +
-            footG(nf, frame.nodes.nearHip, feet, legwear)
+            footG(ff, frame.nodes.farHip, isSeamlessUnclad ? shadeHex(feet, -10) : shadeHex(feet, -16), shadeHex(legwear, -18)) +
+            footG(nf, frame.nodes.nearHip, isSeamlessUnclad ? wool : feet, legwear)
         )
       );
     } else if (id === 'L03' && (wardrobe.hairBackStyle !== 'none' || (!isFront && hairSideStyle !== 'none'))) {
@@ -708,17 +675,36 @@ function renderPuppetSvgLayers(
       const com = frame.nodes.bodyCom;
       const deg = (com.rotation * 180) / Math.PI;
       const neckY = m.neckLocalY;
+      const nf = frame.nodes.nearFoot;
+      const nfg = computeStubFootLocalGeometry(frame.nodes.nearHip, nf, isFront);
+      const nearFootSvgD =
+        `M ${f(nfg.topLeftX)} ${f(nfg.legTopY + 3.0)} ` +
+        `C ${f(nfg.topLeftX + 1.4)} ${f(nfg.legTopY - 2.0)} ${f(nfg.topRightX - 1.4)} ${f(nfg.legTopY - 2.0)} ${f(nfg.topRightX)} ${f(nfg.legTopY + 3.0)} ` +
+        `C ${f(nfg.topRightX - 0.6)} ${f(nfg.hipLY + 4.0)} ${f(nfg.toeX + 1.8)} -2.6 ${f(nfg.toeX - 0.2)} ${f(nfg.toeTipY)} ` +
+        `Q ${f(nfg.toeX - 1.2)} ${f(nfg.soleY)} ${f(nfg.toeX - 3.4)} ${f(nfg.soleY)} ` +
+        `L ${f(nfg.heelX + 3.0)} ${f(nfg.soleY)} ` +
+        `Q ${f(nfg.heelX + 1.0)} ${f(nfg.soleY)} ${f(nfg.heelX + 0.3)} ${f(nfg.heelCornerY)} ` +
+        `C ${f(nfg.heelX - 1.0)} -2.4 ${f(nfg.topLeftX + 0.4)} ${f(nfg.hipLY + 3.8)} ${f(nfg.topLeftX)} ${f(nfg.legTopY + 3.0)} Z`;
+      const nearHipBlendSvg =
+        isSeamlessUnclad && visible('L02')
+          ? `<g transform="translate(${f(nf.x)} ${f(nf.y)}) rotate(${f((nf.rotation * 180) / Math.PI)}) scale(${f(nf.scaleX)} ${f(nf.scaleY)})">` +
+            `<path d="${nearFootSvgD}" fill="${wool}"/>` +
+            `<path d="M ${f(nfg.hipLX + (isFront ? 7.2 : -7.2))} ${f(nfg.hipLY + 1.6)} Q ${f(nfg.hipLX + (isFront ? 1.0 : -1.0))} ${f(nfg.hipLY + 4.8)} ${f(nfg.hipLX + (isFront ? -6.0 : 6.0))} ${f(nfg.hipLY + 2.6)}" fill="none" stroke="${ink}" stroke-width="${f(Math.max(1.2, sw * 0.54))}" stroke-linecap="round" opacity="0.46"/>` +
+            `</g>`
+          : '';
       out.push(
         wrap(
           'L05',
           `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f(deg)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">
             <path d="${capsulePath}" fill="${wool}"/>
             <g clip-path="url(#${clipId})">
-              <ellipse cx="0" cy="${f(neckY + 2)}" rx="${f(m.neckHalfW * 0.88)}" ry="4.4" fill="${shadeHex(wool, -18)}" opacity="${isSeamlessUnclad ? '0.04' : '0.12'}"/>
-              <ellipse cx="0" cy="${f(m.bottomLocalY + 5)}" rx="${f(m.baseHalfW * 0.92)}" ry="14" fill="${shadeHex(wool, -20)}" opacity="0.11"/>
+              <ellipse cx="${f(isFront ? m.topHalfW * 0.24 : -m.topHalfW * 0.24)}" cy="${f(m.crownLocalY + m.bodyHeight * 0.16)}" rx="${f(m.cheekHalfW * 0.72)}" ry="${f(m.bodyHeight * 0.14)}" fill="#FFFDF7" opacity="0.28"/>
+              <ellipse cx="${f(isFront ? -m.baseHalfW * 0.96 : m.baseHalfW * 0.96)}" cy="${f(m.crownLocalY + m.bodyHeight * 0.56)}" rx="${f(m.baseHalfW * 0.42)}" ry="${f(m.bodyHeight * 0.58)}" fill="${shadeHex(wool, -24)}" opacity="0.18"/>
+              <ellipse cx="0" cy="${f(neckY + 2)}" rx="${f(m.neckHalfW * 0.85)}" ry="3.8" fill="${shadeHex(wool, -18)}" opacity="${isSeamlessUnclad ? '0.05' : '0.11'}"/>
+              <ellipse cx="0" cy="${f(m.bottomLocalY + 6)}" rx="${f(m.baseHalfW * 0.92)}" ry="12" fill="${shadeHex(wool, -20)}" opacity="0.12"/>
             </g>
             ${isSeamlessUnclad ? '' : `<path d="${capsulePath}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>`}
-          </g>`
+          </g>${nearHipBlendSvg}`
         )
       );
     } else if (id === 'L06' && (hasGarment || outerwearStyle !== 'none')) {
@@ -1280,9 +1266,31 @@ function renderPuppetSvgLayers(
     const farSh = frame.layers.L04;
     const nearSh = frame.layers.L11;
     const a = frame.orientationArrow;
+    const adx = a.tipX - a.originX;
+    const ady = a.tipY - a.originY;
+    const alen = Math.hypot(adx, ady) || 1;
+    const aux = adx / alen;
+    const auy = ady / alen;
+    const apx = -auy;
+    const apy = aux;
+    const shaftEnd = Math.max(4, alen - 8.5);
+    const arrowPoly =
+      `${f(a.originX + apx * 2.1)},${f(a.originY + apy * 2.1)} ` +
+      `${f(a.originX + aux * shaftEnd + apx * 2.1)},${f(a.originY + auy * shaftEnd + apy * 2.1)} ` +
+      `${f(a.originX + aux * shaftEnd + apx * 5.4)},${f(a.originY + auy * shaftEnd + apy * 5.4)} ` +
+      `${f(a.tipX)},${f(a.tipY)} ` +
+      `${f(a.originX + aux * shaftEnd - apx * 5.4)},${f(a.originY + auy * shaftEnd - apy * 5.4)} ` +
+      `${f(a.originX + aux * shaftEnd - apx * 2.1)},${f(a.originY + auy * shaftEnd - apy * 2.1)} ` +
+      `${f(a.originX - apx * 2.1)},${f(a.originY - apy * 2.1)}`;
+    const cy = n.bodyCom.y;
+    const cx = n.bodyCom.x;
+    const ySpringSvg =
+      `<path d="M ${f(cx - 12)} ${f(cy - 6)} Q ${f(cx - 16)} ${f(cy)} ${f(cx - 12)} ${f(cy + 6)} ` +
+      `M ${f(cx + 12)} ${f(cy - 6)} Q ${f(cx + 16)} ${f(cy)} ${f(cx + 12)} ${f(cy + 6)}" ` +
+      `fill="none" stroke="#5FD1C4" stroke-width="1.6" opacity="0.72"/>`;
     out.push(
       `<g data-overlay="skeleton" stroke-linecap="round">
-        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.root.x)}" y2="${f(n.root.y)}" stroke="#5FD1C4" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.5"/>
+        <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.root.x)}" y2="${f(n.root.y)}" stroke="#5FD1C4" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.45"/>
         <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.farHip.x)}" y2="${f(n.farHip.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(n.pelvisCenter.x)}" y1="${f(n.pelvisCenter.y)}" x2="${f(n.nearHip.x)}" y2="${f(n.nearHip.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(n.farHip.x)}" y1="${f(n.farHip.y)}" x2="${f(n.farFoot.x)}" y2="${f(n.farFoot.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
@@ -1298,25 +1306,26 @@ function renderPuppetSvgLayers(
         <line x1="${f(n.farElbow.x)}" y1="${f(n.farElbow.y)}" x2="${f(n.farHand.x)}" y2="${f(n.farHand.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(nearSh.x)}" y1="${f(nearSh.y)}" x2="${f(n.nearElbow.x)}" y2="${f(n.nearElbow.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
         <line x1="${f(n.nearElbow.x)}" y1="${f(n.nearElbow.y)}" x2="${f(n.nearHand.x)}" y2="${f(n.nearHand.y)}" stroke="#5FD1C4" stroke-width="2.2"/>
-        <line x1="${f(a.originX)}" y1="${f(a.originY)}" x2="${f(a.tipX)}" y2="${f(a.tipY)}" stroke="#7DF0E2" stroke-width="5"/>
-        <circle cx="${f(n.root.x)}" cy="${f(n.root.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.farFoot.x)}" cy="${f(n.farFoot.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.nearFoot.x)}" cy="${f(n.nearFoot.y)}" r="4.6" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.farHip.x)}" cy="${f(n.farHip.y)}" r="4.2" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.nearHip.x)}" cy="${f(n.nearHip.y)}" r="4.6" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.pelvisCenter.x)}" cy="${f(n.pelvisCenter.y)}" r="5" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
-        <circle cx="${f(n.bodyCom.x)}" cy="${f(n.bodyCom.y)}" r="5.8" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
-        <circle cx="${f(n.chestCrossbar.x)}" cy="${f(n.chestCrossbar.y)}" r="4.8" fill="#5FD1C4" stroke="#182426" stroke-width="1.5"/>
+        ${ySpringSvg}
+        <polygon points="${arrowPoly}" fill="#7DF0E2" stroke="#142628" stroke-width="1.5" stroke-linejoin="round"/>
+        <circle cx="${f(n.root.x)}" cy="${f(n.root.y)}" r="3.4" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.farFoot.x)}" cy="${f(n.farFoot.y)}" r="3.8" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.nearFoot.x)}" cy="${f(n.nearFoot.y)}" r="4.1" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.farHip.x)}" cy="${f(n.farHip.y)}" r="3.6" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.nearHip.x)}" cy="${f(n.nearHip.y)}" r="3.9" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.pelvisCenter.x)}" cy="${f(n.pelvisCenter.y)}" r="4.6" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.bodyCom.x)}" cy="${f(n.bodyCom.y)}" r="5" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.chestCrossbar.x)}" cy="${f(n.chestCrossbar.y)}" r="4.1" fill="#5FD1C4" stroke="#182426" stroke-width="1.4"/>
         <circle cx="${f(n.neckJoint.x)}" cy="${f(n.neckJoint.y)}" r="9" fill="none" stroke="#E8883C" stroke-width="1.5" opacity="0.72"/>
-        <circle cx="${f(n.neckJoint.x)}" cy="${f(n.neckJoint.y)}" r="5.2" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
-        <circle cx="${f(farSh.x)}" cy="${f(farSh.y)}" r="4.4" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(nearSh.x)}" cy="${f(nearSh.y)}" r="4.8" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.farElbow.x)}" cy="${f(n.farElbow.y)}" r="4.5" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.nearElbow.x)}" cy="${f(n.nearElbow.y)}" r="4.9" fill="#7DD4C8" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.farHand.x)}" cy="${f(n.farHand.y)}" r="5.0" fill="#E3B261" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.nearHand.x)}" cy="${f(n.nearHand.y)}" r="5.4" fill="#E3B261" stroke="#182426" stroke-width="1.5"/>
-        <circle cx="${f(n.headFace.x)}" cy="${f(n.headFace.y)}" r="6" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
-        <circle cx="${f(n.crownAnchor.x)}" cy="${f(n.crownAnchor.y)}" r="5" fill="#E8883C" stroke="#182426" stroke-width="1.6"/>
+        <circle cx="${f(n.neckJoint.x)}" cy="${f(n.neckJoint.y)}" r="4.3" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(farSh.x)}" cy="${f(farSh.y)}" r="3.8" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(nearSh.x)}" cy="${f(nearSh.y)}" r="4.1" fill="#E8883C" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.farElbow.x)}" cy="${f(n.farElbow.y)}" r="3.4" fill="#7DD4C8" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.nearElbow.x)}" cy="${f(n.nearElbow.y)}" r="3.6" fill="#7DD4C8" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.farHand.x)}" cy="${f(n.farHand.y)}" r="4.0" fill="#E3B261" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.nearHand.x)}" cy="${f(n.nearHand.y)}" r="4.3" fill="#E3B261" stroke="#182426" stroke-width="1.4"/>
+        <circle cx="${f(n.headFace.x)}" cy="${f(n.headFace.y)}" r="4.8" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
+        <circle cx="${f(n.crownAnchor.x)}" cy="${f(n.crownAnchor.y)}" r="3.9" fill="#E8883C" stroke="#182426" stroke-width="1.5"/>
       </g>`
     );
   }
@@ -1363,12 +1372,42 @@ export function renderStyle4VectorSvgSheet(params: {
         showRig,
         lightingConfig
       );
+      const rx = 56 * v.scale;
+      const ry = 18 * v.scale;
+      const hx = v.cx + meta.headingVec.x * rx * 1.24;
+      const hy = v.floorY + meta.headingVec.y * ry * 1.32;
+      const bx = v.cx + meta.headingVec.x * rx * 0.72;
+      const by = v.floorY + meta.headingVec.y * ry * 0.76;
+      const adx = hx - bx;
+      const ady = hy - by;
+      const alen = Math.hypot(adx, ady) || 1;
+      const aux = adx / alen;
+      const auy = ady / alen;
+      const apx = -auy;
+      const apy = aux;
+      const headLen = Math.max(5.5, 6.8 * Math.min(1.2, v.scale));
+      const headHalfW = Math.max(3.2, 4.0 * Math.min(1.2, v.scale));
+      const chevronPts =
+        `${f(hx)},${f(hy)} ` +
+        `${f(hx - aux * headLen + apx * headHalfW)},${f(hy - auy * headLen + apy * headHalfW)} ` +
+        `${f(hx - aux * headLen - apx * headHalfW)},${f(hy - auy * headLen - apy * headHalfW)}`;
+      const angleName =
+        v.dir === 'NE'
+          ? 'Rear-Right'
+          : v.dir === 'NW'
+            ? 'Rear-Left'
+            : v.dir === 'SE'
+              ? 'Front-Right'
+              : 'Front-Left';
       return `<g data-direction="${v.dir}">
-        <ellipse cx="${f(v.cx)}" cy="${f(v.floorY)}" rx="${f(54 * v.scale)}" ry="${f(18 * v.scale)}" fill="none" stroke="#52B3A6" stroke-opacity="0.3"/>
+        <ellipse cx="${f(v.cx)}" cy="${f(v.floorY)}" rx="${f(rx)}" ry="${f(ry)}" fill="none" stroke="#52B3A6" stroke-opacity="0.34"/>
+        <ellipse cx="${f(v.cx)}" cy="${f(v.floorY)}" rx="${f(rx * 0.72)}" ry="${f(ry * 0.72)}" fill="none" stroke="#82E0CE" stroke-opacity="0.18" stroke-dasharray="3 4"/>
+        <line x1="${f(bx)}" y1="${f(by)}" x2="${f(hx - aux * headLen * 0.65)}" y2="${f(hy - auy * headLen * 0.65)}" stroke="${meta.accentHex}" stroke-width="1.9" stroke-linecap="round"/>
+        <polygon points="${chevronPts}" fill="${meta.accentHex}"/>
         <g transform="translate(${f(v.cx)} ${f(v.floorY)}) scale(${f(v.scale * mirror)} ${f(v.scale)})">
           ${body}
         </g>
-        <text x="${f(v.cx)}" y="${f(v.floorY + 18 * v.scale + 18)}" text-anchor="middle" fill="#F7F1E5" font-family="monospace" font-size="11">${meta.code}</text>
+        <text x="${f(v.cx)}" y="${f(v.floorY + ry + 20)}" text-anchor="middle" fill="#F7F1E5" font-family="sans-serif" font-size="11" font-weight="600">${meta.code} · ${angleName}</text>
       </g>`;
     })
     .join('\n');

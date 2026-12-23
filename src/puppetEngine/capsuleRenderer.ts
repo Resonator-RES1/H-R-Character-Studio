@@ -4,6 +4,7 @@ import {
   computeBentArmGeometry,
   computeCapsuleContour,
   computeCapsuleMetrics,
+  computeStubFootLocalGeometry,
   getCapsuleHalfWidthAtY,
   type CapsuleGeometryMetrics,
 } from './capsuleEngine';
@@ -601,14 +602,14 @@ function applyUnifiedCharacterShaderPass(
   ctx.globalCompositeOperation = 'source-atop';
 
   if (pass.shaderMode === 'ligne_claire') {
-    // Clean matte 2-band Ligne Claire cel relief matching Hearth & Roast target look:
-    // crisp warm sunlit edge + subtle flat cool-slate shadow flank (zero muddy blur).
+    // Cozy Ligne Claire lighting wrap matching Hearth & Roast café & Spec 1/3:
+    // gentle sunlit warm cream highlight on the key side + soft warm-taupe shadow rim on the away flank.
     const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-    grad.addColorStop(0.0, hexToRgba(pass.rimHex, clamp(pass.rimAlpha * 0.55, 0.04, 0.2)));
-    grad.addColorStop(0.24, hexToRgba(pass.rimHex, 0));
-    grad.addColorStop(0.64, hexToRgba(pass.shadeHex, 0));
-    grad.addColorStop(0.70, hexToRgba(pass.shadeHex, clamp(pass.shadeAlpha * 0.95, 0.08, 0.22)));
-    grad.addColorStop(1.0, hexToRgba(pass.shadeHex, clamp(pass.shadeAlpha * 1.15, 0.1, 0.26)));
+    grad.addColorStop(0.0, hexToRgba(pass.rimHex, clamp(pass.rimAlpha * 0.42, 0.03, 0.14)));
+    grad.addColorStop(0.32, hexToRgba(pass.rimHex, 0));
+    grad.addColorStop(0.66, hexToRgba(pass.shadeHex, 0));
+    grad.addColorStop(0.84, hexToRgba(pass.shadeHex, clamp(pass.shadeAlpha * 0.48, 0.04, 0.12)));
+    grad.addColorStop(1.0, hexToRgba(pass.shadeHex, clamp(pass.shadeAlpha * 0.78, 0.07, 0.18)));
     ctx.fillStyle = grad;
     ctx.fillRect(-halfW * 2.2, topY - 40, halfW * 4.4, botY - topY + 80);
   } else if (pass.shaderMode === 'storybook_toon') {
@@ -1108,35 +1109,56 @@ export function createStageStaticBackdrop(params: {
     ctx.lineTo(rx * 0.88, -ry * 0.5);
     ctx.stroke();
 
-    // Small crisp ground facing tick arrow
-    const hx = meta.headingVec.x * rx * 1.1;
-    const hy = meta.headingVec.y * ry * 1.18;
-    const bx = meta.headingVec.x * rx * 0.76;
-    const by = meta.headingVec.y * ry * 0.82;
+    // Crisp Spec 3 ground facing chevron arrow aligned to 1x1 tile heading
+    const hx = meta.headingVec.x * rx * 1.24;
+    const hy = meta.headingVec.y * ry * 1.32;
+    const bx = meta.headingVec.x * rx * 0.72;
+    const by = meta.headingVec.y * ry * 0.76;
+    const adx = hx - bx;
+    const ady = hy - by;
+    const alen = Math.hypot(adx, ady) || 1;
+    const aux = adx / alen;
+    const auy = ady / alen;
+    const apx = -auy;
+    const apy = aux;
+    const headLen = Math.max(5.5, 6.8 * Math.min(1.2, v.scale));
+    const headHalfW = Math.max(3.2, 4.0 * Math.min(1.2, v.scale));
     ctx.strokeStyle = meta.accentHex;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(bx, by);
-    ctx.lineTo(hx, hy);
+    ctx.lineTo(hx - aux * (headLen * 0.65), hy - auy * (headLen * 0.65));
     ctx.stroke();
     ctx.fillStyle = meta.accentHex;
     ctx.beginPath();
-    ctx.arc(hx, hy, 2.2, 0, Math.PI * 2);
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx - aux * headLen + apx * headHalfW, hy - auy * headLen + apy * headHalfW);
+    ctx.lineTo(hx - aux * headLen - apx * headHalfW, hy - auy * headLen - apy * headHalfW);
+    ctx.closePath();
     ctx.fill();
 
-    // Friendly angle label below plinth
+    // Canonical Spec 3 angle label below plinth
+    const codeLabel =
+      v.dir === 'NE'
+        ? '01 · NE'
+        : v.dir === 'NW'
+          ? '02 · NW'
+          : v.dir === 'SE'
+            ? '03 · SE'
+            : '04 · SW';
     const friendlyAngle =
       v.dir === 'NE'
-        ? 'Back Right'
+        ? 'Rear-Right'
         : v.dir === 'NW'
-          ? 'Back Left'
+          ? 'Rear-Left'
           : v.dir === 'SE'
-            ? 'Front Right'
-            : 'Front Left';
+            ? 'Front-Right'
+            : 'Front-Left';
     ctx.textAlign = 'center';
-    ctx.font = '600 11.5px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = isFocused ? '#F7F1E5' : 'rgba(247, 241, 229, 0.86)';
-    ctx.fillText(friendlyAngle, 0, ry + 22);
+    ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = isFocused ? '#F7F1E5' : 'rgba(247, 241, 229, 0.90)';
+    ctx.fillText(`${codeLabel} · ${friendlyAngle}`, 0, ry + 22);
 
     ctx.restore();
   }
@@ -1204,32 +1226,67 @@ function drawNubArm(
       ctx.moveTo(-topR, 0);
     }
 
-    const innerEndY = openShoulderCap && torsoIsRight ? (seamlessShoulder ? 6.2 : 4.6) : 0;
-    const innerEndX = topR * (openShoulderCap && torsoIsRight && seamlessShoulder ? 0.88 : 1);
+    const innerEndY = openShoulderCap && torsoIsRight ? (seamlessShoulder ? 7.8 : 4.6) : 0;
+    const innerEndX = topR * (openShoulderCap && torsoIsRight && seamlessShoulder ? 0.86 : 1);
     if (g.bendRad <= -0.005) {
-      // Forward flex: outer convex arc on left (-X), crisp rounded crook on right (+X)
-      ctx.lineTo(-elbowR, g.elbowY);
+      // Forward flex: soft rounded convex outer arc on left (-X), gentle crook on right (+X)
+      ctx.quadraticCurveTo(-elbowR * 1.04, g.elbowY * 0.5, -elbowR, g.elbowY);
       ctx.arc(0, g.elbowY, elbowR, Math.PI, Math.PI + g.bendRad, true);
-      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.quadraticCurveTo(
+        (g.wristLeftX - elbowR) * 0.5,
+        (g.wristLeftY + g.elbowY) * 0.5,
+        g.wristLeftX,
+        g.wristLeftY
+      );
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
-      ctx.lineTo(g.innerForearmX, g.innerForearmY);
+      ctx.quadraticCurveTo(
+        (g.innerForearmX + g.wristRightX) * 0.5,
+        (g.innerForearmY + g.wristRightY) * 0.5,
+        g.innerForearmX,
+        g.innerForearmY
+      );
       ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerUpperX, g.innerUpperY);
-      ctx.lineTo(innerEndX, innerEndY);
+      ctx.quadraticCurveTo(
+        (g.innerUpperX + innerEndX) * 0.5,
+        (g.innerUpperY + innerEndY) * 0.5,
+        innerEndX,
+        innerEndY
+      );
     } else if (g.bendRad >= 0.005) {
-      // Backward flex: crisp rounded crook on left (-X), outer convex arc on right (+X)
-      ctx.lineTo(g.innerUpperX, g.innerUpperY);
+      // Backward flex: gentle crook on left (-X), soft rounded convex outer arc on right (+X)
+      ctx.quadraticCurveTo(-topR * 0.96, g.elbowY * 0.45, g.innerUpperX, g.innerUpperY);
       ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerForearmX, g.innerForearmY);
-      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.quadraticCurveTo(
+        (g.innerForearmX + g.wristLeftX) * 0.5,
+        (g.innerForearmY + g.wristLeftY) * 0.5,
+        g.wristLeftX,
+        g.wristLeftY
+      );
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
-      ctx.lineTo(g.elbowRightX, g.elbowRightY);
+      ctx.quadraticCurveTo(
+        (g.elbowRightX + g.wristRightX) * 0.5,
+        (g.elbowRightY + g.wristRightY) * 0.5,
+        g.elbowRightX,
+        g.elbowRightY
+      );
       ctx.arc(0, g.elbowY, elbowR, g.bendRad, 0, true);
-      ctx.lineTo(innerEndX, innerEndY);
+      ctx.quadraticCurveTo(elbowR * 1.04, g.elbowY * 0.5, innerEndX, innerEndY);
     } else {
-      ctx.lineTo(-elbowR, g.elbowY);
-      ctx.lineTo(g.wristLeftX, g.wristLeftY);
+      ctx.quadraticCurveTo(-elbowR * 1.05, g.elbowY * 0.5, -elbowR, g.elbowY);
+      ctx.quadraticCurveTo(
+        (-elbowR + g.wristLeftX) * 0.5,
+        (g.elbowY + g.wristLeftY) * 0.5,
+        g.wristLeftX,
+        g.wristLeftY
+      );
       ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
-      ctx.lineTo(elbowR, g.elbowY);
-      ctx.lineTo(innerEndX, innerEndY);
+      ctx.quadraticCurveTo(
+        (elbowR + g.wristRightX) * 0.5,
+        (g.elbowY + g.wristRightY) * 0.5,
+        elbowR,
+        g.elbowY
+      );
+      ctx.quadraticCurveTo(elbowR * 1.05, g.elbowY * 0.5, innerEndX, innerEndY);
     }
 
     if (!openShoulderCap) {
@@ -1250,18 +1307,23 @@ function drawNubArm(
 
   traceArmOutline(false);
 
-  // Soft painterly top-left key light & toasted-almond underside shading matching Anchor 2
-  const grad = ctx.createLinearGradient(
-    -topR * 1.1,
-    -topR * 0.4,
-    Math.max(topR, g.tipCx + tipR),
-    Math.max(g.elbowY, g.tipCy + tipR)
-  );
-  grad.addColorStop(0, shadeHex(baseFill, seamlessShoulder ? 2 : 16));
-  grad.addColorStop(0.5, baseFill);
-  grad.addColorStop(1, shadeHex(baseFill, seamlessShoulder ? -14 : -22));
-  ctx.fillStyle = grad;
-  ctx.fill();
+  // Soft warm cream Ligne Claire fill (zero harsh seam striping on unclad stubby arms)
+  if (seamlessShoulder && activeLightingPass?.flattenMicroNoise) {
+    ctx.fillStyle = isFar ? shadeHex(fillHex, -10) : baseFill;
+    ctx.fill();
+  } else {
+    const grad = ctx.createLinearGradient(
+      -topR * 1.05,
+      -topR * 0.4,
+      Math.max(topR, g.tipCx + tipR),
+      Math.max(g.elbowY, g.tipCy + tipR)
+    );
+    grad.addColorStop(0, shadeHex(baseFill, seamlessShoulder ? 4 : 16));
+    grad.addColorStop(0.54, baseFill);
+    grad.addColorStop(1, shadeHex(baseFill, seamlessShoulder ? -11 : -22));
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
 
   ctx.save();
   ctx.clip();
@@ -1281,21 +1343,21 @@ function drawNubArm(
     ctx.stroke();
   }
 
-  // Gentle under-arm warm wool crease shadow near inner torso tuck
+  // Gentle warm shadow tucked strictly inside the armpit crease on near arm
   if (!isFar) {
     const tuckGrad = ctx.createRadialGradient(
       torsoIsRight ? topR * 0.85 : -topR * 0.85,
-      7.5,
+      8.2,
       1,
       torsoIsRight ? topR * 0.85 : -topR * 0.85,
-      7.5,
-      topR * 1.0
+      8.2,
+      topR * 0.92
     );
-    tuckGrad.addColorStop(0, seamlessShoulder ? 'rgba(84, 56, 36, 0.11)' : 'rgba(84, 56, 36, 0.16)');
+    tuckGrad.addColorStop(0, seamlessShoulder ? 'rgba(92, 62, 38, 0.10)' : 'rgba(84, 56, 36, 0.15)');
     tuckGrad.addColorStop(1, 'rgba(84, 56, 36, 0)');
     ctx.fillStyle = tuckGrad;
     ctx.beginPath();
-    ctx.arc(torsoIsRight ? topR * 0.85 : -topR * 0.85, 7.5, topR * 1.0, 0, Math.PI * 2);
+    ctx.arc(torsoIsRight ? topR * 0.85 : -topR * 0.85, 8.2, topR * 0.92, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1346,38 +1408,58 @@ function drawNubArm(
 
   if (!suppressStroke) {
     if (seamlessShoulder && !isFar) {
-      // Unclad near arm: Pass 0 owns the unbroken outer espresso contour; draw only the inner
-      // torso-facing tuck crease + rounded tip so there is zero outer notch or shoulder bump
-      const creaseTopY = Math.min(8.2, Math.max(4.8, g.elbowY * 0.44));
+      // Unclad near arm: Pass 0 owns the unbroken outer espresso contour; draw only the delicate
+      // rounded tip + gentle torso-side inner crease matching Spec 1 & Spec 3!
+      const creaseTopY = Math.min(9.5, Math.max(6.2, g.elbowY * 0.56));
       ctx.beginPath();
       if (torsoIsRight) {
         ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
         if (g.bendRad <= -0.005) {
-          ctx.lineTo(g.innerForearmX, g.innerForearmY);
+          ctx.quadraticCurveTo(
+            (g.innerForearmX + g.wristRightX) * 0.5,
+            (g.innerForearmY + g.wristRightY) * 0.5,
+            g.innerForearmX,
+            g.innerForearmY
+          );
           ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerUpperX, g.innerUpperY);
         } else if (g.bendRad >= 0.005) {
-          ctx.lineTo(g.elbowRightX, g.elbowRightY);
+          ctx.quadraticCurveTo(
+            (g.elbowRightX + g.wristRightX) * 0.5,
+            (g.elbowRightY + g.wristRightY) * 0.5,
+            g.elbowRightX,
+            g.elbowRightY
+          );
           ctx.arc(0, g.elbowY, elbowR, g.bendRad, 0, true);
         } else {
-          ctx.lineTo(elbowR, g.elbowY);
+          ctx.quadraticCurveTo(
+            (elbowR + g.wristRightX) * 0.5,
+            (g.elbowY + g.wristRightY) * 0.5,
+            elbowR,
+            g.elbowY
+          );
         }
-        ctx.lineTo(topR, creaseTopY);
+        ctx.quadraticCurveTo(topR * 1.02, (g.elbowY + creaseTopY) * 0.5, topR * 0.86, creaseTopY);
       } else {
-        ctx.moveTo(-topR, creaseTopY);
+        ctx.moveTo(-topR * 0.86, creaseTopY);
         if (g.bendRad <= -0.005) {
-          ctx.lineTo(-elbowR, g.elbowY);
+          ctx.quadraticCurveTo(-topR * 1.02, (g.elbowY + creaseTopY) * 0.5, -elbowR, g.elbowY);
           ctx.arc(0, g.elbowY, elbowR, Math.PI, Math.PI + g.bendRad, true);
         } else if (g.bendRad >= 0.005) {
-          ctx.lineTo(g.innerUpperX, g.innerUpperY);
+          ctx.quadraticCurveTo(-topR * 0.96, g.elbowY * 0.5, g.innerUpperX, g.innerUpperY);
           ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerForearmX, g.innerForearmY);
         } else {
-          ctx.lineTo(-elbowR, g.elbowY);
+          ctx.quadraticCurveTo(-topR * 1.02, (g.elbowY + creaseTopY) * 0.5, -elbowR, g.elbowY);
         }
-        ctx.lineTo(g.wristLeftX, g.wristLeftY);
+        ctx.quadraticCurveTo(
+          (-elbowR + g.wristLeftX) * 0.5,
+          (g.elbowY + g.wristLeftY) * 0.5,
+          g.wristLeftX,
+          g.wristLeftY
+        );
         ctx.arc(g.tipCx, g.tipCy, tipR, Math.PI + g.bendRad, g.bendRad, true);
       }
       ctx.strokeStyle = inkHex;
-      ctx.lineWidth = Math.max(1.35, inkWidth * 0.92);
+      ctx.lineWidth = Math.max(1.25, inkWidth * 0.82);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -2021,61 +2103,42 @@ function drawCapsulePuppetCore(
     hipWorld?: { x: number; y: number },
     footNode?: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }
   ) => {
-    const toePull = isFront ? 9.8 : 9.0;
-    const heelPull = isFront ? -8.8 : -9.0;
-    const soleY = 4.2;
-
-    // Project parent hip socket into foot-local space so the stubby foot fillet is 100% locked to the pelvis!
-    let hipLX = 0;
-    let hipLY = -13.0;
-    if (hipWorld && footNode) {
-      const dx = hipWorld.x - footNode.x;
-      const dy = hipWorld.y - footNode.y;
-      const cosR = Math.cos(-footNode.rotation);
-      const sinR = Math.sin(-footNode.rotation);
-      const sx = Math.max(0.25, footNode.scaleX);
-      const sy = Math.max(0.25, footNode.scaleY);
-      hipLX = (dx * cosR - dy * sinR) / sx;
-      hipLY = (dx * sinR + dy * cosR) / sy;
-    }
-
-    const legTopY = Math.min(-24.0, hipLY - 11.5);
-    const topLeftX = hipLX + heelPull * 1.12;
-    const topRightX = hipLX + toePull * 0.96;
+    const g = computeStubFootLocalGeometry(hipWorld, footNode, isFront);
+    const { toeX, heelX, soleY, legTopY, topLeftX, topRightX, hipLX, hipLY, toeTipY, heelCornerY } = g;
 
     targetCtx.beginPath();
     targetCtx.moveTo(topLeftX, legTopY + 3.0);
     targetCtx.bezierCurveTo(
-      topLeftX + 1.0,
-      legTopY - 2.2,
-      topRightX - 1.0,
-      legTopY - 2.2,
+      topLeftX + 1.4,
+      legTopY - 2.0,
+      topRightX - 1.4,
+      legTopY - 2.0,
       topRightX,
       legTopY + 3.0
     );
-    // Smooth organic fillet curving down from pelvic socket into cozy rounded toe & flat ground pad
+    // Soft pear-tapered curve flowing from pelvic root into cute rounded toe bump
     targetCtx.bezierCurveTo(
-      topRightX - 0.3,
-      hipLY + 3.5,
-      toePull + 1.4,
-      -1.2,
-      toePull - 0.4,
-      2.4
+      topRightX - 0.6,
+      hipLY + 4.0,
+      toeX + 1.8,
+      -2.6,
+      toeX - 0.2,
+      toeTipY
     );
-    targetCtx.quadraticCurveTo(toePull - 1.6, soleY, toePull - 3.6, soleY);
-    // Flat ground contact pad (Spec 1 #05) sitting snugly on floor datum
-    targetCtx.lineTo(heelPull + 3.2, soleY);
-    targetCtx.quadraticCurveTo(heelPull + 1.1, soleY, heelPull + 0.2, 2.1);
+    targetCtx.quadraticCurveTo(toeX - 1.2, soleY, toeX - 3.4, soleY);
+    // Flat ground-contact pad (Spec 1 #05) sitting cleanly on floor datum
+    targetCtx.lineTo(heelX + 3.0, soleY);
+    targetCtx.quadraticCurveTo(heelX + 1.0, soleY, heelX + 0.3, heelCornerY);
     targetCtx.bezierCurveTo(
-      heelPull - 0.9,
-      -1.8,
-      topLeftX - 0.5,
-      hipLY + 3.0,
+      heelX - 1.0,
+      -2.4,
+      topLeftX + 0.4,
+      hipLY + 3.8,
       topLeftX,
       legTopY + 3.0
     );
     targetCtx.closePath();
-    return { toePull, heelPull, legTopY, hipLX, hipLY };
+    return { toePull: toeX, heelPull: heelX, legTopY, hipLX, hipLY, soleY };
   };
 
   const strokeUnifiedUncladSilhouette = () => {
@@ -2102,27 +2165,62 @@ function drawCapsulePuppetCore(
       ctx.beginPath();
       ctx.moveTo(-g.topR, 0);
       if (g.bendRad <= -0.005) {
-        ctx.lineTo(-g.elbowR, g.elbowY);
+        ctx.quadraticCurveTo(-g.elbowR * 1.04, g.elbowY * 0.5, -g.elbowR, g.elbowY);
         ctx.arc(0, g.elbowY, g.elbowR, Math.PI, Math.PI + g.bendRad, true);
-        ctx.lineTo(g.wristLeftX, g.wristLeftY);
+        ctx.quadraticCurveTo(
+          (g.wristLeftX - g.elbowR) * 0.5,
+          (g.wristLeftY + g.elbowY) * 0.5,
+          g.wristLeftX,
+          g.wristLeftY
+        );
         ctx.arc(g.tipCx, g.tipCy, g.tipR, Math.PI + g.bendRad, g.bendRad, true);
-        ctx.lineTo(g.innerForearmX, g.innerForearmY);
+        ctx.quadraticCurveTo(
+          (g.innerForearmX + g.wristRightX) * 0.5,
+          (g.innerForearmY + g.wristRightY) * 0.5,
+          g.innerForearmX,
+          g.innerForearmY
+        );
         ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerUpperX, g.innerUpperY);
-        ctx.lineTo(g.topR, 0);
+        ctx.quadraticCurveTo(
+          (g.innerUpperX + g.topR) * 0.5,
+          g.innerUpperY * 0.5,
+          g.topR,
+          0
+        );
       } else if (g.bendRad >= 0.005) {
-        ctx.lineTo(g.innerUpperX, g.innerUpperY);
+        ctx.quadraticCurveTo(-g.topR * 0.96, g.elbowY * 0.45, g.innerUpperX, g.innerUpperY);
         ctx.quadraticCurveTo(g.innerCornerX, g.innerCornerY, g.innerForearmX, g.innerForearmY);
-        ctx.lineTo(g.wristLeftX, g.wristLeftY);
+        ctx.quadraticCurveTo(
+          (g.innerForearmX + g.wristLeftX) * 0.5,
+          (g.innerForearmY + g.wristLeftY) * 0.5,
+          g.wristLeftX,
+          g.wristLeftY
+        );
         ctx.arc(g.tipCx, g.tipCy, g.tipR, Math.PI + g.bendRad, g.bendRad, true);
-        ctx.lineTo(g.elbowRightX, g.elbowRightY);
+        ctx.quadraticCurveTo(
+          (g.elbowRightX + g.wristRightX) * 0.5,
+          (g.elbowRightY + g.wristRightY) * 0.5,
+          g.elbowRightX,
+          g.elbowRightY
+        );
         ctx.arc(0, g.elbowY, g.elbowR, g.bendRad, 0, true);
-        ctx.lineTo(g.topR, 0);
+        ctx.quadraticCurveTo(g.elbowR * 1.04, g.elbowY * 0.5, g.topR, 0);
       } else {
-        ctx.lineTo(-g.elbowR, g.elbowY);
-        ctx.lineTo(g.wristLeftX, g.wristLeftY);
+        ctx.quadraticCurveTo(-g.elbowR * 1.05, g.elbowY * 0.5, -g.elbowR, g.elbowY);
+        ctx.quadraticCurveTo(
+          (-g.elbowR + g.wristLeftX) * 0.5,
+          (g.elbowY + g.wristLeftY) * 0.5,
+          g.wristLeftX,
+          g.wristLeftY
+        );
         ctx.arc(g.tipCx, g.tipCy, g.tipR, Math.PI + g.bendRad, g.bendRad, true);
-        ctx.lineTo(g.elbowR, g.elbowY);
-        ctx.lineTo(g.topR, 0);
+        ctx.quadraticCurveTo(
+          (g.elbowR + g.wristRightX) * 0.5,
+          (g.elbowY + g.wristRightY) * 0.5,
+          g.elbowR,
+          g.elbowY
+        );
+        ctx.quadraticCurveTo(g.elbowR * 1.05, g.elbowY * 0.5, g.topR, 0);
       }
       ctx.arc(0, 0, g.topR, 0, Math.PI, true);
       ctx.closePath();
@@ -2161,56 +2259,53 @@ function drawCapsulePuppetCore(
     ctx.translate(node.x, node.y);
     ctx.rotate(node.rotation);
     ctx.scale(node.scaleX, node.scaleY);
-    const fill = isFar ? shadeHex(feetHex, -12) : feetHex;
-    const grad = ctx.createRadialGradient(1.8, -11.5, 2.0, 0.5, -5.0, 21.0);
-    grad.addColorStop(0, shadeHex(fill, 14));
-    grad.addColorStop(0.55, fill);
-    grad.addColorStop(1, shadeHex(fill, -20));
-    ctx.fillStyle = grad;
-    const { toePull, heelPull, legTopY, hipLX, hipLY } = traceBareStubLegPath(ctx, hip, node);
+    const fill = isFar ? shadeHex(feetHex, -10) : woolHex;
+    const { toePull, heelPull, legTopY, hipLX, hipLY, soleY } = traceBareStubLegPath(ctx, hip, node);
     if (!softTopBlend) {
+      const grad = ctx.createLinearGradient(0, legTopY, 0, soleY);
+      grad.addColorStop(0, shadeHex(fill, 6));
+      grad.addColorStop(0.65, fill);
+      grad.addColorStop(1, shadeHex(fill, -14));
+      ctx.fillStyle = grad;
       ctx.fill();
     } else {
-      // Soft feather transition across hip root using exact fill RGB so every skin tone blends seamlessly
-      const cleanHex = fill.replace('#', '');
-      const fullHex = cleanHex.length === 3 ? cleanHex.split('').map((c) => c + c).join('') : cleanHex;
-      const r = parseInt(fullHex.slice(0, 2), 16) || 240;
-      const g = parseInt(fullHex.slice(2, 4), 16) || 228;
-      const b = parseInt(fullHex.slice(4, 6), 16) || 210;
-      const hipFill = ctx.createLinearGradient(0, legTopY + 2, 0, -1.5);
-      hipFill.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-      hipFill.addColorStop(0.36, `rgba(${r}, ${g}, ${b}, 0.88)`);
-      hipFill.addColorStop(0.72, fill);
-      hipFill.addColorStop(1, shadeHex(fill, -18));
+      // Seamless lower-pelvis blend: clip cleanly below hip socket & feather narrowly with exact wool tone
+      // so the legs never cast ghosted rectangular columns up onto the stomach!
+      const [fr, fg, fb] = parseRgbHex(fill);
+      const blendTopY = hipLY - 1.5;
+      const blendBotY = hipLY + 6.5;
+      const hipFill = ctx.createLinearGradient(0, blendTopY, 0, soleY);
+      hipFill.addColorStop(0, `rgba(${fr}, ${fg}, ${fb}, 0)`);
+      const midStop = clamp((blendBotY - blendTopY) / Math.max(1, soleY - blendTopY), 0.12, 0.45);
+      hipFill.addColorStop(midStop, fill);
+      hipFill.addColorStop(0.84, isFar ? shadeHex(fill, -4) : fill);
+      hipFill.addColorStop(1, shadeHex(fill, isFar ? -18 : -12));
       ctx.fillStyle = hipFill;
       ctx.fill();
     }
     ctx.save();
     ctx.clip();
-    // Clean untextured bare stub leg surface (pure color + subtle grounding shade)
-    if (!softTopBlend) {
-      const legAoGrad = ctx.createLinearGradient(0, legTopY + 4, 0, -4.0);
-      legAoGrad.addColorStop(0, 'rgba(62, 38, 24, 0.18)');
-      legAoGrad.addColorStop(0.55, 'rgba(62, 38, 24, 0.05)');
-      legAoGrad.addColorStop(1, 'rgba(62, 38, 24, 0)');
-      ctx.fillStyle = legAoGrad;
-      ctx.fillRect(heelPull - 4, legTopY, toePull - heelPull + 9, 18);
-    }
-    const soleGrad = ctx.createLinearGradient(0, 0.6, 0, 4.5);
+    // Subtle warm ground-contact pad shading right along the flat sole
+    const soleGrad = ctx.createLinearGradient(0, soleY - 3.6, 0, soleY + 0.4);
     soleGrad.addColorStop(0, 'rgba(62, 38, 24, 0)');
-    soleGrad.addColorStop(1, 'rgba(62, 38, 24, 0.18)');
+    soleGrad.addColorStop(1, isFar ? 'rgba(62, 38, 24, 0.18)' : 'rgba(62, 38, 24, 0.12)');
     ctx.fillStyle = soleGrad;
-    ctx.fillRect(heelPull - 4, 0.6, toePull - heelPull + 9, 4.5);
+    ctx.fillRect(heelPull - 4, soleY - 3.6, toePull - heelPull + 9, 4.4);
     ctx.restore();
 
-    // Spec 1 subtle fixed-joint fillet crease on near unclad hip seam (zero hard peg cutoff)
+    // Spec 1 delicate fixed-joint hip fold seam on near unclad leg (zero detached peg cutoff!)
     if (softTopBlend && !isFar) {
-      ctx.strokeStyle = hexToRgba(inkHex, 0.28);
-      ctx.lineWidth = Math.max(1.0, inkW * 0.45);
+      ctx.strokeStyle = hexToRgba(inkHex, 0.46);
+      ctx.lineWidth = Math.max(1.2, inkW * 0.54);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(hipLX + (isFront ? 5.6 : -5.6), hipLY + 2.4);
-      ctx.quadraticCurveTo(hipLX + (isFront ? 1.0 : -1.0), hipLY + 4.8, hipLX + (isFront ? -4.2 : 4.2), hipLY + 3.2);
+      ctx.moveTo(hipLX + (isFront ? 7.2 : -7.2), hipLY + 1.6);
+      ctx.quadraticCurveTo(
+        hipLX + (isFront ? 1.0 : -1.0),
+        hipLY + 4.8,
+        hipLX + (isFront ? -6.0 : 6.0),
+        hipLY + 2.6
+      );
       ctx.stroke();
     }
     ctx.restore();
@@ -2335,29 +2430,41 @@ function drawCapsulePuppetCore(
               }
             }
 
-            const { toePull, heelPull, legTopY } = traceBareStubLegPath(ctx, hip, node);
-            const fill = isFar ? shadeHex(feetHex, isSeamlessUnclad ? -12 : -18) : feetHex;
-            const grad = ctx.createRadialGradient(1.8, -11.5, 2.0, 0.5, -5.0, 21.0);
-            grad.addColorStop(0, shadeHex(fill, isSeamlessUnclad ? 14 : 18));
-            grad.addColorStop(0.58, fill);
-            grad.addColorStop(1, shadeHex(fill, -22));
-            ctx.fillStyle = grad;
+            const { toePull, heelPull, legTopY, soleY } = traceBareStubLegPath(ctx, hip, node);
+            const fill = isSeamlessUnclad
+              ? isFar
+                ? shadeHex(feetHex, -10)
+                : woolHex
+              : isFar
+                ? shadeHex(feetHex, -16)
+                : feetHex;
+            if (isSeamlessUnclad && lightingPass?.flattenMicroNoise) {
+              ctx.fillStyle = fill;
+            } else {
+              const grad = ctx.createLinearGradient(0, legTopY, 0, soleY);
+              grad.addColorStop(0, shadeHex(fill, 6));
+              grad.addColorStop(0.65, fill);
+              grad.addColorStop(1, shadeHex(fill, -16));
+              ctx.fillStyle = grad;
+            }
             ctx.strokeStyle = inkHex;
             ctx.lineWidth = inkW;
             ctx.fill();
             ctx.save();
             ctx.clip();
-            const legAoGrad = ctx.createLinearGradient(0, legTopY + 3, 0, -3.2);
-            legAoGrad.addColorStop(0, isSeamlessUnclad ? 'rgba(62, 38, 24, 0.14)' : 'rgba(62, 38, 24, 0.26)');
-            legAoGrad.addColorStop(0.58, 'rgba(62, 38, 24, 0.06)');
-            legAoGrad.addColorStop(1, 'rgba(62, 38, 24, 0)');
-            ctx.fillStyle = legAoGrad;
-            ctx.fillRect(heelPull - 4, legTopY, toePull - heelPull + 9, 19);
-            const soleGrad = ctx.createLinearGradient(0, 0.6, 0, 4.4);
+            if (!isSeamlessUnclad) {
+              const legAoGrad = ctx.createLinearGradient(0, legTopY + 3, 0, -3.0);
+              legAoGrad.addColorStop(0, 'rgba(62, 38, 24, 0.20)');
+              legAoGrad.addColorStop(0.62, 'rgba(62, 38, 24, 0.04)');
+              legAoGrad.addColorStop(1, 'rgba(62, 38, 24, 0)');
+              ctx.fillStyle = legAoGrad;
+              ctx.fillRect(heelPull - 4, legTopY, toePull - heelPull + 9, 19);
+            }
+            const soleGrad = ctx.createLinearGradient(0, soleY - 3.6, 0, soleY + 0.4);
             soleGrad.addColorStop(0, 'rgba(62, 38, 24, 0)');
-            soleGrad.addColorStop(1, 'rgba(62, 38, 24, 0.20)');
+            soleGrad.addColorStop(1, isFar ? 'rgba(62, 38, 24, 0.18)' : 'rgba(62, 38, 24, 0.12)');
             ctx.fillStyle = soleGrad;
-            ctx.fillRect(heelPull - 4, 0.6, toePull - heelPull + 9, 4.5);
+            ctx.fillRect(heelPull - 4, soleY - 3.6, toePull - heelPull + 9, 4.4);
             ctx.restore();
             if (legwearStyle !== 'none') {
               drawLegwearOverlay({
@@ -2794,14 +2901,36 @@ function drawCapsulePuppetCore(
             ctx.restore();
           }
 
-          // Soft under-chin shadow toned way down on seamless zero-pinch egg-capsule
+          // Subtle warm cream highlight crescent on upper-front crown dome (Spec 1 / Spec 3)
+          if (lightingPass?.shaderMode === 'ligne_claire' || !lightingPass) {
+            ctx.save();
+            const hlSign = sunLocalX >= 0 ? 1 : -1;
+            const hlGrad = ctx.createRadialGradient(
+              hlSign * m.topHalfW * 0.28,
+              m.crownLocalY + m.bodyHeight * 0.14,
+              2,
+              hlSign * m.topHalfW * 0.24,
+              m.crownLocalY + m.bodyHeight * 0.18,
+              m.cheekHalfW * 0.96
+            );
+            hlGrad.addColorStop(0, 'rgba(255, 252, 244, 0.34)');
+            hlGrad.addColorStop(0.55, 'rgba(255, 252, 244, 0.10)');
+            hlGrad.addColorStop(1, 'rgba(255, 252, 244, 0)');
+            ctx.fillStyle = hlGrad;
+            ctx.beginPath();
+            ctx.arc(hlSign * m.topHalfW * 0.24, m.crownLocalY + m.bodyHeight * 0.18, m.cheekHalfW * 0.96, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Soft under-chin shadow toned gently on seamless zero-pinch capsule
           ctx.save();
-          ctx.translate(isFront ? 3.2 : -3.2, m.neckLocalY + 3.0);
-          ctx.scale(1, 0.36);
-          const neckR = m.neckHalfW * 1.18;
+          ctx.translate(isFront ? 2.4 : -2.4, m.neckLocalY + 2.8);
+          ctx.scale(1, 0.32);
+          const neckR = m.neckHalfW * 1.12;
           const neckShade = ctx.createRadialGradient(0, 0, neckR * 0.08, 0, 0, neckR);
-          neckShade.addColorStop(0, isSeamlessUnclad ? 'rgba(92, 62, 38, 0.07)' : 'rgba(92, 62, 38, 0.20)');
-          neckShade.addColorStop(0.55, isSeamlessUnclad ? 'rgba(92, 62, 38, 0.03)' : 'rgba(92, 62, 38, 0.09)');
+          neckShade.addColorStop(0, isSeamlessUnclad ? 'rgba(116, 82, 54, 0.08)' : 'rgba(92, 62, 38, 0.18)');
+          neckShade.addColorStop(0.55, isSeamlessUnclad ? 'rgba(116, 82, 54, 0.03)' : 'rgba(92, 62, 38, 0.08)');
           neckShade.addColorStop(1, 'rgba(92, 62, 38, 0)');
           ctx.fillStyle = neckShade;
           ctx.beginPath();
@@ -2809,19 +2938,35 @@ function drawCapsulePuppetCore(
           ctx.fill();
           ctx.restore();
 
-          // Directional inner tonal / cel shadow on opposite side of Studio sun vector
+          // Soft sculpted curved shadow band hugging lower belly & away silhouette rim (no harsh diagonal slice!)
           ctx.save();
           const shadowSideSign = sunLocalX >= 0 ? -1 : 1;
-          if (lightingPass?.shaderMode === 'ligne_claire' || lightingPass?.shaderMode === 'storybook_toon') {
-            // Crisp cel shadow flank driven by active Studio sun angle
-            ctx.fillStyle = hexToRgba(lightingPass.shadeHex, lightingPass.shadeAlpha);
+          const rimShHex = lightingPass?.shadeHex ?? '#6B4E37';
+          if (lightingPass?.shaderMode === 'ligne_claire' || !lightingPass) {
+            const softRimA = lightingPass ? clamp(lightingPass.shadeAlpha * 0.68, 0.07, 0.14) : 0.11;
+            const bellyRim = ctx.createRadialGradient(
+              -shadowSideSign * m.baseHalfW * 0.22,
+              m.crownLocalY + m.bodyHeight * 0.36,
+              m.baseHalfW * 0.56,
+              shadowSideSign * m.baseHalfW * 0.12,
+              m.crownLocalY + m.bodyHeight * 0.44,
+              m.bodyHeight * 0.68
+            );
+            bellyRim.addColorStop(0, hexToRgba(rimShHex, 0));
+            bellyRim.addColorStop(0.66, hexToRgba(rimShHex, 0));
+            bellyRim.addColorStop(0.84, hexToRgba(rimShHex, softRimA * 0.85));
+            bellyRim.addColorStop(1, hexToRgba(rimShHex, softRimA * 1.25));
+            ctx.fillStyle = bellyRim;
+            ctx.fillRect(-m.baseHalfW * 1.6, m.crownLocalY - 12, m.baseHalfW * 3.2, m.bodyHeight + 28);
+          } else if (lightingPass.shaderMode === 'storybook_toon') {
+            ctx.fillStyle = hexToRgba(lightingPass.shadeHex, clamp(lightingPass.shadeAlpha * 0.72, 0.08, 0.18));
             ctx.beginPath();
             ctx.ellipse(
-              shadowSideSign * m.baseHalfW * 0.72,
+              shadowSideSign * m.baseHalfW * 0.88,
               m.crownLocalY + m.bodyHeight * 0.58,
-              m.baseHalfW * 0.62,
+              m.baseHalfW * 0.52,
               m.bodyHeight * 0.58,
-              shadowSideSign * -0.08,
+              shadowSideSign * -0.05,
               0,
               Math.PI * 2
             );
@@ -2831,8 +2976,8 @@ function drawCapsulePuppetCore(
             ctx.scale(1, 0.72);
             const bellyR = m.baseHalfW * 1.28;
             const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.12, 0, 0, bellyR);
-            const shHex = lightingPass?.shadeHex ?? '#543622';
-            const shA = lightingPass?.shadeAlpha ?? 0.22;
+            const shHex = lightingPass.shadeHex;
+            const shA = lightingPass.shadeAlpha;
             bellyShade.addColorStop(0, hexToRgba(shHex, shA));
             bellyShade.addColorStop(0.58, hexToRgba(shHex, shA * 0.42));
             bellyShade.addColorStop(1, hexToRgba(shHex, 0));
@@ -2857,9 +3002,9 @@ function drawCapsulePuppetCore(
 
           ctx.restore();
 
-          // Seamless hip-to-leg contiguous blend for unclad bodies (removes horizontal belly cut across legs)
+          // Seamless hip-to-leg contiguous blend for unclad bodies:
+          // farFoot stays softly behind the rounded belly arch; nearFoot blends cleanly at its hip fold!
           if (isSeamlessUnclad && isLayerVisible('L02')) {
-            drawBareLegFill(frame.nodes.farFoot, frame.nodes.farHip, true, true);
             drawBareLegFill(frame.nodes.nearFoot, frame.nodes.nearHip, false, true);
           }
         });
@@ -5238,10 +5383,26 @@ function drawSkeletonOverlay(
   ctx.stroke();
 
   ctx.strokeStyle = '#5FD1C4';
-  ctx.lineWidth = 2.3;
+  ctx.lineWidth = 2.2;
   ctx.stroke();
 
-  // 2. Forward Orientation Arrow projecting from Head Pivot along active heading
+  // Subtle curved Y-Spring motion arcs hugging Torso Core (Spec 2)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(95, 209, 196, 0.72)';
+  ctx.lineWidth = 1.6;
+  const cx = n.bodyCom.x;
+  const cy = n.bodyCom.y;
+  for (const side of [-1, 1] as const) {
+    ctx.beginPath();
+    ctx.arc(cx + side * 6.5, cy, 8.5, side > 0 ? -0.78 : Math.PI - 0.78, side > 0 ? 0.78 : Math.PI + 0.78);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + side * 11.5, cy, 10.5, side > 0 ? -0.62 : Math.PI - 0.62, side > 0 ? 0.62 : Math.PI + 0.62);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Sleek Forward Orientation Arrow projecting from Head Pivot along active heading
   const arrow = frame.orientationArrow;
   const dx = arrow.tipX - arrow.originX;
   const dy = arrow.tipY - arrow.originY;
@@ -5251,9 +5412,9 @@ function drawSkeletonOverlay(
   const px = -uy;
   const py = ux;
 
-  const shaftEnd = len - 13;
-  const shaftW = 3.8;
-  const headW = 9.5;
+  const shaftEnd = Math.max(4, len - 8.5);
+  const shaftW = 2.1;
+  const headW = 5.4;
 
   ctx.beginPath();
   ctx.moveTo(arrow.originX + px * shaftW, arrow.originY + py * shaftW);
@@ -5271,10 +5432,10 @@ function drawSkeletonOverlay(
   ctx.fillStyle = aGrad;
   ctx.fill();
   ctx.strokeStyle = '#142628';
-  ctx.lineWidth = 2.0;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // 3. Connected Joint Nodes (with concentric highlight ring on Cervical Neck Joint)
+  // 3. Connected Joint Nodes (Spec 2 crisp compact hierarchy)
   const joints: {
     id: CapsuleNodeId | 'shoulder';
     x: number;
@@ -5283,23 +5444,23 @@ function drawSkeletonOverlay(
     fill: string;
     ring?: boolean;
   }[] = [
-    { id: 'root', x: n.root.x, y: n.root.y, r: 4.2, fill: '#E8883C' },
-    { id: 'farFoot', x: n.farFoot.x, y: n.farFoot.y, r: 4.2, fill: '#E8883C' },
-    { id: 'nearFoot', x: n.nearFoot.x, y: n.nearFoot.y, r: 4.6, fill: '#E8883C' },
-    { id: 'farHip', x: n.farHip.x, y: n.farHip.y, r: 4.2, fill: '#E8883C' },
-    { id: 'nearHip', x: n.nearHip.x, y: n.nearHip.y, r: 4.6, fill: '#E8883C' },
-    { id: 'pelvisCenter', x: n.pelvisCenter.x, y: n.pelvisCenter.y, r: 5.0, fill: '#E8883C' },
-    { id: 'bodyCom', x: n.bodyCom.x, y: n.bodyCom.y, r: 5.8, fill: '#E8883C' },
-    { id: 'chestCrossbar', x: n.chestCrossbar.x, y: n.chestCrossbar.y, r: 4.8, fill: '#5FD1C4' },
-    { id: 'neckJoint', x: n.neckJoint.x, y: n.neckJoint.y, r: 5.2, fill: '#E8883C', ring: true },
-    { id: 'shoulder', x: farShoulder.x, y: farShoulder.y, r: 4.4, fill: '#E8883C' },
-    { id: 'shoulder', x: nearShoulder.x, y: nearShoulder.y, r: 4.8, fill: '#E8883C' },
-    { id: 'farElbow', x: n.farElbow.x, y: n.farElbow.y, r: 4.5, fill: '#7DD4C8' },
-    { id: 'nearElbow', x: n.nearElbow.x, y: n.nearElbow.y, r: 4.9, fill: '#7DD4C8' },
-    { id: 'farHand', x: n.farHand.x, y: n.farHand.y, r: 5.2, fill: '#E3B261' },
-    { id: 'nearHand', x: n.nearHand.x, y: n.nearHand.y, r: 5.6, fill: '#E3B261' },
-    { id: 'headFace', x: n.headFace.x, y: n.headFace.y, r: 6.0, fill: '#E8883C' },
-    { id: 'crownAnchor', x: n.crownAnchor.x, y: n.crownAnchor.y, r: 5.0, fill: '#E8883C' },
+    { id: 'root', x: n.root.x, y: n.root.y, r: 3.4, fill: '#E8883C' },
+    { id: 'farFoot', x: n.farFoot.x, y: n.farFoot.y, r: 3.8, fill: '#E8883C' },
+    { id: 'nearFoot', x: n.nearFoot.x, y: n.nearFoot.y, r: 4.1, fill: '#E8883C' },
+    { id: 'farHip', x: n.farHip.x, y: n.farHip.y, r: 3.6, fill: '#E8883C' },
+    { id: 'nearHip', x: n.nearHip.x, y: n.nearHip.y, r: 3.9, fill: '#E8883C' },
+    { id: 'pelvisCenter', x: n.pelvisCenter.x, y: n.pelvisCenter.y, r: 4.6, fill: '#E8883C' },
+    { id: 'bodyCom', x: n.bodyCom.x, y: n.bodyCom.y, r: 5.0, fill: '#E8883C' },
+    { id: 'chestCrossbar', x: n.chestCrossbar.x, y: n.chestCrossbar.y, r: 4.1, fill: '#5FD1C4' },
+    { id: 'neckJoint', x: n.neckJoint.x, y: n.neckJoint.y, r: 4.3, fill: '#E8883C', ring: true },
+    { id: 'shoulder', x: farShoulder.x, y: farShoulder.y, r: 3.8, fill: '#E8883C' },
+    { id: 'shoulder', x: nearShoulder.x, y: nearShoulder.y, r: 4.1, fill: '#E8883C' },
+    { id: 'farElbow', x: n.farElbow.x, y: n.farElbow.y, r: 3.4, fill: '#7DD4C8' },
+    { id: 'nearElbow', x: n.nearElbow.x, y: n.nearElbow.y, r: 3.6, fill: '#7DD4C8' },
+    { id: 'farHand', x: n.farHand.x, y: n.farHand.y, r: 4.0, fill: '#E3B261' },
+    { id: 'nearHand', x: n.nearHand.x, y: n.nearHand.y, r: 4.3, fill: '#E3B261' },
+    { id: 'headFace', x: n.headFace.x, y: n.headFace.y, r: 4.8, fill: '#E8883C' },
+    { id: 'crownAnchor', x: n.crownAnchor.x, y: n.crownAnchor.y, r: 3.9, fill: '#E8883C' },
   ];
 
   for (const j of joints) {
