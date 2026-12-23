@@ -33,6 +33,10 @@ import { useRigState } from './puppetHooks/useRigState';
 import { useStudioExports } from './puppetHooks/useStudioExports';
 import type { StageRenderMode } from '../shell/stage/dioramaMath';
 import { playStudioSfx, setStudioAudioMuted, unlockStudioAudio } from '../shell/stage/studioAudio';
+import {
+  createDefaultStudioLightingConfig,
+  type StudioLightingShaderConfig,
+} from '../shell/studioLighting';
 import { loadStudioData, saveStudioData } from '../puppetEngine/puppetExport/storage';
 import type {
   ActiveViewFilter,
@@ -74,10 +78,30 @@ const DIRECTION_FRIENDLY: Record<Direction4, string> = {
 
 export interface PuppetWorkbenchProps {
   embeddedInShell?: boolean;
+  lightingConfig?: StudioLightingShaderConfig;
+  onLightingConfigChange?: (next: StudioLightingShaderConfig) => void;
 }
 
-export function PuppetWorkbench({ embeddedInShell = false }: PuppetWorkbenchProps = {}) {
+export function PuppetWorkbench({
+  embeddedInShell = false,
+  lightingConfig: controlledLighting,
+  onLightingConfigChange,
+}: PuppetWorkbenchProps = {}) {
   const initialData = useMemo(() => loadStudioData(), []);
+  const [localLighting, setLocalLighting] = useState<StudioLightingShaderConfig>(() =>
+    createDefaultStudioLightingConfig('golden_hour', 'ligne_claire')
+  );
+  const activeLighting = controlledLighting ?? localLighting;
+  const handleLightingChange = useCallback(
+    (next: StudioLightingShaderConfig) => {
+      if (onLightingConfigChange) {
+        onLightingConfigChange(next);
+      } else {
+        setLocalLighting(next);
+      }
+    },
+    [onLightingConfigChange]
+  );
 
   // Workspace navigation & view state
   const [workspace, setWorkspace] = useState<WorkspaceSection>('STYLE');
@@ -730,6 +754,7 @@ export function PuppetWorkbench({ embeddedInShell = false }: PuppetWorkbenchProp
               onStageModeChange={handleStageModeChange}
               resetCameraTrigger={resetCameraTrigger}
               onDioramaDirChange={setDioramaDir}
+              lightingConfig={activeLighting}
               hideBuiltInStageSwitcher
             />
 
@@ -780,6 +805,8 @@ export function PuppetWorkbench({ embeddedInShell = false }: PuppetWorkbenchProp
                 onToggleDebugDepth={() => setDebugDepth((v) => !v)}
                 useStickerFilter={useStickerFilter}
                 onToggleSticker={() => setUseStickerFilter((v) => !v)}
+                lightingConfig={activeLighting}
+                onLightingConfigChange={handleLightingChange}
               />
             )}
 

@@ -8,7 +8,12 @@ import {
   type CapsuleGeometryMetrics,
 } from './capsuleEngine';
 export { getCapsuleHalfWidthAtY };
-import { DIRECTION_META } from './constants';
+import {
+  DIRECTION_META,
+  LIGNE_CLAIRE_INK_HEX,
+  PUPPET_LIGHTING_RIG_PALETTES,
+  PUPPET_MIN_DETAIL_GAUGE,
+} from './constants';
 import { drawExpressionTell, drawExpressiveFace } from './expressionRenderer';
 import { drawLayeredLongCurtainHair } from './hairFlowRenderer';
 import {
@@ -72,6 +77,9 @@ import type {
   Direction4,
   MannequinFinishId,
   PropStyleId,
+  PuppetLightingPassResult,
+  PuppetRenderContext,
+  PuppetStudioLightingConfig,
   SolvedCapsuleDepthResult,
   VectorPatternId,
   WristwearStyleId,
@@ -383,14 +391,180 @@ function applyMediumToHex(hex: string, medium: ColorMediumId): string {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+let activeLightingPass: PuppetLightingPassResult | null = null;
+
+function parseRgbHex(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return [214, 205, 192];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${(
+    (1 << 24) +
+    (clamp(Math.round(r), 0, 255) << 16) +
+    (clamp(Math.round(g), 0, 255) << 8) +
+    clamp(Math.round(b), 0, 255)
+  )
+    .toString(16)
+    .slice(1)}`;
+}
+
+function blendHex(baseHex: string, tintHex: string, alpha: number): string {
+  const t = clamp(alpha, 0, 1);
+  if (t <= 0.001) return baseHex;
+  const [r1, g1, b1] = parseRgbHex(baseHex);
+  const [r2, g2, b2] = parseRgbHex(tintHex);
+  return rgbToHex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t);
+}
+
+function scaleHexBrightness(hex: string, gain: number): string {
+  if (Math.abs(gain - 1) <= 0.005) return hex;
+  const [r, g, b] = parseRgbHex(hex);
+  return rgbToHex(r * gain, g * gain, b * gain);
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = parseRgbHex(hex);
+  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+}
+
+/**
+ * World Mode Sticker Border invariant (Domain 4):
+ * Automatically disables white/cream die-cut Sticker Borders whenever rendering
+ * or exporting characters for the 3D world (`world_3d`). Sticker borders remain
+ * available strictly for `portrait_ui` renders.
+ */
+export function resolveEffectiveStickerEnabled(
+  requested: boolean,
+  renderContext: PuppetRenderContext = 'portrait_ui'
+): boolean {
+  if (renderContext === 'world_3d') return false;
+  return Boolean(requested);
+}
+
+/**
+ * Pure, deterministic evaluator mapping the shared Studio Lighting & Shader config
+ * into non-destructive 2D/3D puppet shading, Ligne Claire micro-noise clamping,
+ * Tier 1 espresso ink parity, directional rim/shade vectors, and sun-aligned foot shadows.
+ */
+export function evaluatePuppetLightingPass(
+  lighting?: PuppetStudioLightingConfig | null
+): PuppetLightingPassResult {
+  const shaderMode = lighting?.shaderMode ?? 'ligne_claire';
+  const presetId = lighting?.presetId ?? 'golden_hour';
+  const palette = PUPPET_LIGHTING_RIG_PALETTES[presetId] ?? PUPPET_LIGHTING_RIG_PALETTES.golden_hour;
+
+  const azDeg = lighting?.keyAzimuthDeg ?? 28;
+  const elDeg = clamp(lighting?.keyElevationDeg ?? 44, 15, 82);
+  const azRad = (azDeg * Math.PI) / 180;
+  const elRad = (elDeg * Math.PI) / 180;
+
+  const sunDirX = Number(Math.sin(azRad).toFixed(4));
+  const sunDirY = Number((-Math.sin(elRad)).toFixed(4));
+
+  // Lower sun elevation stretches ground cast shadow smoothly opposite the key light
+  const lowSunFactor = 1 - Math.sin(elRad);
+  const shadowReach = (8 + lowSunFactor * 20) * (lighting?.shadowsEnabled === false ? 0 : 1);
+  const shadowOffsetX = Number((-sunDirX * shadowReach).toFixed(2));
+  const shadowOffsetY = Number((Math.cos(azRad) * lowSunFactor * 3.2).toFixed(2));
+  const shadowStretchX = Number((1 + lowSunFactor * 0.42).toFixed(3));
+
+  const isLigneClaire = shaderMode === 'ligne_claire';
+  const isClayMatte = shaderMode === 'clay_matte';
+  const isToon = shaderMode === 'storybook_toon';
+  const isPbr = shaderMode === 'studio_pbr';
+
+  const exposure = clamp(lighting?.exposure ?? 0.94, 0.5, 1.6);
+  const exposureGain = Number(clamp(0.74 + exposure * 0.28, 0.82, 1.24).toFixed(3));
+  const rimScale = clamp(lighting?.rimScale ?? 1.0, 0, 2.0);
+  const keyInt = clamp(lighting?.keyIntensity ?? 1.9, 0.3, 3.2);
+  const rimInt = clamp(lighting?.rimIntensity ?? 0.48, 0.0, 1.8);
+
+  const rimAlpha = Number(
+    clamp(
+      (isLigneClaire ? 0.22 : isToon ? 0.34 : isPbr ? 0.42 : isClayMatte ? 0.26 : 0.32) *
+        (0.55 + rimInt * 0.55) *
+        (0.5 + rimScale * 0.5),
+      0.04,
+      0.56
+    ).toFixed(3)
+  );
+
+  const shadeAlpha = Number(
+    clamp(
+      (isLigneClaire ? 0.14 : isToon ? 0.24 : isClayMatte ? 0.22 : 0.2) *
+        (0.65 + (keyInt / 2.2) * 0.35),
+      0.08,
+      0.34
+    ).toFixed(3)
+  );
+
+  const ambientAlpha = Number(
+    clamp(palette.ambientStrength * (isLigneClaire ? 0.85 : 1.0), 0.0, 0.28).toFixed(3)
+  );
+
+  return {
+    shaderMode,
+    presetId,
+    flattenMicroNoise: isLigneClaire || isClayMatte,
+    suppressSpecularAndHalo: isLigneClaire || isClayMatte,
+    isClayMatte,
+    inkHexOverride: isLigneClaire ? LIGNE_CLAIRE_INK_HEX : null,
+    sunDirX,
+    sunDirY,
+    shadowOffsetX,
+    shadowOffsetY,
+    shadowStretchX,
+    shadowAlpha: lighting?.shadowsEnabled === false ? 0 : isLigneClaire ? 0.34 : 0.4,
+    rimHex: palette.rimHex,
+    rimAlpha,
+    shadeHex: palette.shadeHex,
+    shadeAlpha,
+    ambientHex: palette.ambientHex,
+    ambientAlpha,
+    exposureGain,
+    showInkLines: lighting?.showInkLines !== false,
+  };
+}
+
 function resolveColor(
   hex: string,
   finish: MannequinFinishId,
   greyFallback: string,
-  medium: ColorMediumId = 'felted_wool'
+  medium: ColorMediumId = 'felted_wool',
+  isInkChannel = false
 ): string {
   if (finish === 'GREYSCALE_STUDY') return greyFallback;
-  return applyMediumToHex(hex, medium);
+  if (isInkChannel) {
+    if (activeLightingPass?.inkHexOverride) return activeLightingPass.inkHexOverride;
+    return applyMediumToHex(hex, 'felted_wool');
+  }
+  if (activeLightingPass?.isClayMatte) {
+    // Map greyscale tonal weight into warm studio clay sculpture range
+    const [gr] = parseRgbHex(greyFallback);
+    const norm = clamp(gr / 255, 0.22, 0.92);
+    const clayBase = rgbToHex(
+      138 + norm * 96,
+      128 + norm * 92,
+      115 + norm * 84
+    );
+    return scaleHexBrightness(
+      blendHex(clayBase, activeLightingPass.ambientHex, activeLightingPass.ambientAlpha * 0.45),
+      activeLightingPass.exposureGain
+    );
+  }
+  const effectiveMedium: ColorMediumId = activeLightingPass?.flattenMicroNoise
+    ? 'felted_wool'
+    : medium;
+  let color = applyMediumToHex(hex, effectiveMedium);
+  if (activeLightingPass) {
+    color = blendHex(color, activeLightingPass.ambientHex, activeLightingPass.ambientAlpha);
+    color = scaleHexBrightness(color, activeLightingPass.exposureGain);
+  }
+  return color;
 }
 
 function applyPatternOverlay(
@@ -400,26 +574,32 @@ function applyPatternOverlay(
   patterns: PatternBank
 ): void {
   if (finish === 'GREYSCALE_STUDY') return;
+  const flattenNoise = Boolean(activeLightingPass?.flattenMicroNoise);
 
-  // Apply fabric weave pattern if not flat_matte
+  // In Ligne Claire / Clay modes, flatten micro-noise grain (felt, canvas, chalk, wash, oil)
+  // while preserving crisp graphic details (striped_cotton, ribbed_knit) non-destructively.
   if (patternId !== 'flat_matte') {
     const pat =
       patternId === 'ribbed_knit'
         ? patterns.ribbedKnit
         : patternId === 'striped_cotton'
           ? patterns.stripedCotton
-          : patternId === 'woven_canvas'
-            ? patterns.wovenCanvas
-            : activeRenderMedium === 'felted_wool'
-              ? patterns.woolGrain
-              : null;
+          : flattenNoise
+            ? null
+            : patternId === 'woven_canvas'
+              ? patterns.wovenCanvas
+              : activeRenderMedium === 'felted_wool'
+                ? patterns.woolGrain
+                : null;
     if (pat) {
       ctx.fillStyle = pat;
       ctx.fillRect(-360, -360, 720, 720);
     }
   }
 
-  // Apply active artistic Color Medium surface finish across the fill
+  if (flattenNoise) return;
+
+  // Apply active artistic Color Medium surface finish across the fill (non-Ligne Claire modes)
   const mediumPat =
     activeRenderMedium === 'pastel_chalk'
       ? patterns.pastelGrain
@@ -997,7 +1177,11 @@ function drawNubArm(
     } else {
       // Near arm blends smoothly into the felted shoulder cap (matching 1797849251010_01d7a117.jpg)
       const openShoulderCap = !isFar;
-      if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+      if (
+        activeRenderMedium === 'felted_wool' &&
+        finish !== 'GREYSCALE_STUDY' &&
+        !activeLightingPass?.suppressSpecularAndHalo
+      ) {
         traceArmOutline(openShoulderCap);
         ctx.save();
         ctx.globalAlpha *= 0.14;
@@ -1179,22 +1363,27 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
 
-    // Handle pointing outward (+X)
+    // Handle pointing outward (+X) — enforces minimum detail gauge so fill reads cleanly between strokes
+    const handleFillW = Math.max(PUPPET_MIN_DETAIL_GAUGE + 0.4, 2.6);
     ctx.strokeStyle = inkHex;
-    ctx.lineWidth = inkWidth + 1.8;
+    ctx.lineWidth = inkWidth + handleFillW * 0.9;
     ctx.beginPath();
     ctx.arc(9.8, -1, 5.4, -Math.PI * 0.45, Math.PI * 0.45);
     ctx.stroke();
     ctx.strokeStyle = isGrey ? '#D8DCE0' : '#F7EFE3';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = handleFillW;
     ctx.stroke();
 
-    // Volumetric ceramic mug body
-    const mugGrad = ctx.createLinearGradient(-10, -11, 10, 9);
-    mugGrad.addColorStop(0, isGrey ? '#DEE2E6' : '#FAF3E8');
-    mugGrad.addColorStop(0.65, isGrey ? '#CFD4D9' : '#F2E8D8');
-    mugGrad.addColorStop(1, isGrey ? '#B2BAC2' : '#D9CCB7');
-    ctx.fillStyle = mugGrad;
+    // Ceramic mug body (flat matte vector in Ligne Claire, volumetric gradient otherwise)
+    if (activeLightingPass?.flattenMicroNoise) {
+      ctx.fillStyle = isGrey ? '#CFD4D9' : '#F2E8D8';
+    } else {
+      const mugGrad = ctx.createLinearGradient(-10, -11, 10, 9);
+      mugGrad.addColorStop(0, isGrey ? '#DEE2E6' : '#FAF3E8');
+      mugGrad.addColorStop(0.65, isGrey ? '#CFD4D9' : '#F2E8D8');
+      mugGrad.addColorStop(1, isGrey ? '#B2BAC2' : '#D9CCB7');
+      ctx.fillStyle = mugGrad;
+    }
     ctx.strokeStyle = inkHex;
     ctx.lineWidth = inkWidth;
     ctx.beginPath();
@@ -1202,15 +1391,17 @@ function drawHeldProp(
     ctx.fill();
     ctx.stroke();
 
-    // Café accent band + specular ceramic glaze arc
+    // Café accent band (+ optional specular ceramic glaze arc only outside Ligne Claire)
     ctx.fillStyle = isGrey ? '#8A929A' : '#B86A4B';
     ctx.fillRect(-8.8, 0.5, 17.6, 3.2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-5.8, -6.5);
-    ctx.lineTo(-5.8, 5.0);
-    ctx.stroke();
+    if (!activeLightingPass?.suppressSpecularAndHalo) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-5.8, -6.5);
+      ctx.lineTo(-5.8, 5.0);
+      ctx.stroke();
+    }
 
     // Coffee crema rim
     ctx.fillStyle = isGrey ? '#7B838B' : '#7A4C31';
@@ -1497,12 +1688,16 @@ function drawCapsulePuppetCore(
   patterns: PatternBank,
   hiddenLayers: Set<CapsuleLayerId>,
   soloLayers: Set<CapsuleLayerId>,
-  layerOpacity: Record<CapsuleLayerId, number>
+  layerOpacity: Record<CapsuleLayerId, number>,
+  lightingConfig?: PuppetStudioLightingConfig | null
 ): void {
   const { wardrobe, proportions, finish, physics } = preset;
   const medium: ColorMediumId = wardrobe.colorMedium ?? 'felted_wool';
   const prevMedium = activeRenderMedium;
+  const prevLighting = activeLightingPass;
+  const lightingPass = lightingConfig ? evaluatePuppetLightingPass(lightingConfig) : null;
   activeRenderMedium = medium;
+  activeLightingPass = lightingPass;
   try {
   const m = computeCapsuleMetrics(proportions);
   const bodyAdapt = computeBodyAdaptationFrame(
@@ -1513,8 +1708,9 @@ function drawCapsulePuppetCore(
     frame.expression.headBob
   );
   const isFront = frame.orientation === 'FRONT_34';
-  const inkHex = resolveColor(wardrobe.inkHex, finish, '#2A3136', 'felted_wool');
-  const inkW = bodyAdapt.outlineWidth(wardrobe.inkWidth, 'outer');
+  const inkHex = resolveColor(wardrobe.inkHex, finish, '#2A3136', 'felted_wool', true);
+  const rawInkW = bodyAdapt.outlineWidth(wardrobe.inkWidth, 'outer');
+  const inkW = lightingPass && !lightingPass.showInkLines ? 0.01 : rawInkW;
 
   const woolHex = resolveColor(wardrobe.woolBaseHex, finish, '#D6DADE', medium);
   const feetHex = resolveColor(wardrobe.feetTintHex, finish, '#BFC5CB', medium);
@@ -1672,8 +1868,12 @@ function drawCapsulePuppetCore(
     ctx.strokeStyle = inkHex;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    // Soft outer felt halo pass first when active
-    if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+    // Soft outer felt halo pass first when active (suppressed in Ligne Claire / Clay Audit)
+    if (
+      activeRenderMedium === 'felted_wool' &&
+      finish !== 'GREYSCALE_STUDY' &&
+      !lightingPass?.suppressSpecularAndHalo
+    ) {
       ctx.save();
       ctx.globalAlpha *= 0.14;
       ctx.lineWidth = inkW * 2 + 1.8;
@@ -1769,12 +1969,36 @@ function drawCapsulePuppetCore(
           const s = frame.shadowScale;
           const rx = 38 * proportions.capsuleWidth * s;
           const ry = 11.2 * s;
+          // Mirror-compensated sun shadow offset so SW/SE cast shadows stay aligned to world sun angle
+          const castDx = lightingPass ? lightingPass.shadowOffsetX * frame.mirrorX : 0;
+          const castDy = lightingPass ? lightingPass.shadowOffsetY : 0;
+          const stretchX = lightingPass ? lightingPass.shadowStretchX : 1;
+          const shAlpha = lightingPass ? lightingPass.shadowAlpha : 0.4;
+          if (shAlpha <= 0.005) return;
+
+          // 1. Directional sun-cast drop shadow aligned to Studio key sun azimuth & elevation
+          if (lightingPass && (Math.abs(castDx) > 0.4 || Math.abs(castDy) > 0.2)) {
+            ctx.save();
+            ctx.translate(castDx, 2.8 + castDy);
+            ctx.scale(stretchX, (ry * 0.92) / Math.max(1, rx));
+            const castGrad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+            castGrad.addColorStop(0, `rgba(20, 18, 22, ${(shAlpha * 0.62).toFixed(3)})`);
+            castGrad.addColorStop(0.72, `rgba(20, 18, 22, ${(shAlpha * 0.3).toFixed(3)})`);
+            castGrad.addColorStop(1, 'rgba(20, 18, 22, 0)');
+            ctx.fillStyle = castGrad;
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 2. Grounded contact shadow locked directly at foot plinth (0, 2.5) on 1x1 navigation tile
           ctx.save();
           ctx.translate(0, 2.5);
           ctx.scale(1, ry / Math.max(1, rx));
           const shGrad = ctx.createRadialGradient(0, 0, rx * 0.14, 0, 0, rx);
-          shGrad.addColorStop(0, 'rgba(14, 18, 20, 0.40)');
-          shGrad.addColorStop(0.68, 'rgba(14, 18, 20, 0.24)');
+          shGrad.addColorStop(0, `rgba(14, 18, 20, ${shAlpha.toFixed(3)})`);
+          shGrad.addColorStop(0.68, `rgba(14, 18, 20, ${(shAlpha * 0.6).toFixed(3)})`);
           shGrad.addColorStop(1, 'rgba(14, 18, 20, 0)');
           ctx.fillStyle = shGrad;
           ctx.beginPath();
@@ -2253,43 +2477,52 @@ function drawCapsulePuppetCore(
 
           traceCurvedCapsule(ctx, m);
 
-          // Painterly top-left studio lighting across head dome & plush pear belly (matching Anchor 2)
-          const radGrad = ctx.createRadialGradient(
-            isFront ? -8 : -11,
-            m.crownLocalY + m.bodyHeight * 0.22,
-            6,
-            isFront ? 2 : -2,
-            m.crownLocalY + m.bodyHeight * 0.56,
-            m.bodyHeight * 0.84
-          );
-          radGrad.addColorStop(0, shadeHex(woolHex, 18));
-          radGrad.addColorStop(0.46, woolHex);
-          radGrad.addColorStop(0.82, shadeHex(woolHex, -20));
-          radGrad.addColorStop(1, shadeHex(woolHex, -34));
-          ctx.fillStyle = radGrad;
-          ctx.fill();
+          const sunLocalX = lightingPass ? lightingPass.sunDirX * frame.mirrorX : isFront ? -0.45 : -0.6;
+          if (lightingPass?.flattenMicroNoise) {
+            // Flat-shaded Ligne Claire / Clay vector base fill (zero radial micro-blur)
+            ctx.fillStyle = woolHex;
+            ctx.fill();
+          } else {
+            // Painterly directional studio lighting across head dome & plush pear belly
+            const radGrad = ctx.createRadialGradient(
+              sunLocalX * m.baseHalfW * 0.42,
+              m.crownLocalY + m.bodyHeight * 0.22,
+              6,
+              isFront ? 2 : -2,
+              m.crownLocalY + m.bodyHeight * 0.56,
+              m.bodyHeight * 0.84
+            );
+            radGrad.addColorStop(0, shadeHex(woolHex, 18));
+            radGrad.addColorStop(0.46, woolHex);
+            radGrad.addColorStop(0.82, shadeHex(woolHex, -20));
+            radGrad.addColorStop(1, shadeHex(woolHex, -34));
+            ctx.fillStyle = radGrad;
+            ctx.fill();
+          }
 
           ctx.save();
           ctx.clip();
 
-          // Warm sunlit upper-torso belly highlight bloom (gives separate 3D form to torso capsule)
-          ctx.save();
-          const chestGlow = ctx.createRadialGradient(
-            isFront ? 5 : -7,
-            m.chestLocalY + 12,
-            3,
-            isFront ? 3 : -5,
-            m.chestLocalY + 16,
-            m.baseHalfW * 0.92
-          );
-          chestGlow.addColorStop(0, 'rgba(255, 251, 242, 0.26)');
-          chestGlow.addColorStop(0.6, 'rgba(255, 250, 240, 0.08)');
-          chestGlow.addColorStop(1, 'rgba(255, 250, 240, 0)');
-          ctx.fillStyle = chestGlow;
-          ctx.beginPath();
-          ctx.arc(isFront ? 3 : -5, m.chestLocalY + 16, m.baseHalfW * 0.92, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          if (!lightingPass?.suppressSpecularAndHalo) {
+            // Warm sunlit upper-torso belly highlight bloom (non-Ligne Claire modes)
+            ctx.save();
+            const chestGlow = ctx.createRadialGradient(
+              isFront ? 5 : -7,
+              m.chestLocalY + 12,
+              3,
+              isFront ? 3 : -5,
+              m.chestLocalY + 16,
+              m.baseHalfW * 0.92
+            );
+            chestGlow.addColorStop(0, 'rgba(255, 251, 242, 0.26)');
+            chestGlow.addColorStop(0.6, 'rgba(255, 250, 240, 0.08)');
+            chestGlow.addColorStop(1, 'rgba(255, 250, 240, 0)');
+            ctx.fillStyle = chestGlow;
+            ctx.beginPath();
+            ctx.arc(isFront ? 3 : -5, m.chestLocalY + 16, m.baseHalfW * 0.92, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
 
           // Soft under-chin shadow toned way down on seamless zero-pinch egg-capsule
           ctx.save();
@@ -2306,50 +2539,80 @@ function drawCapsulePuppetCore(
           ctx.fill();
           ctx.restore();
 
-          // Cylindrical warm-toasted lower-belly & opposite-flank core shadow
+          // Directional inner tonal / cel shadow on opposite side of Studio sun vector
           ctx.save();
-          ctx.translate(isFront ? -m.baseHalfW * 0.32 : m.baseHalfW * 0.36, m.bottomLocalY - 3);
-          ctx.scale(1, 0.72);
-          const bellyR = m.baseHalfW * 1.28;
-          const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.12, 0, 0, bellyR);
-          bellyShade.addColorStop(0, 'rgba(84, 54, 34, 0.22)');
-          bellyShade.addColorStop(0.58, 'rgba(84, 54, 34, 0.09)');
-          bellyShade.addColorStop(1, 'rgba(84, 54, 34, 0)');
-          ctx.fillStyle = bellyShade;
-          ctx.beginPath();
-          ctx.arc(0, 0, bellyR, 0, Math.PI * 2);
-          ctx.fill();
+          const shadowSideSign = sunLocalX >= 0 ? -1 : 1;
+          if (lightingPass?.shaderMode === 'ligne_claire' || lightingPass?.shaderMode === 'storybook_toon') {
+            // Crisp cel shadow flank driven by active Studio sun angle
+            ctx.fillStyle = hexToRgba(lightingPass.shadeHex, lightingPass.shadeAlpha);
+            ctx.beginPath();
+            ctx.ellipse(
+              shadowSideSign * m.baseHalfW * 0.72,
+              m.crownLocalY + m.bodyHeight * 0.58,
+              m.baseHalfW * 0.62,
+              m.bodyHeight * 0.58,
+              shadowSideSign * -0.08,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          } else {
+            ctx.translate(shadowSideSign * m.baseHalfW * 0.36, m.bottomLocalY - 3);
+            ctx.scale(1, 0.72);
+            const bellyR = m.baseHalfW * 1.28;
+            const bellyShade = ctx.createRadialGradient(0, 0, bellyR * 0.12, 0, 0, bellyR);
+            const shHex = lightingPass?.shadeHex ?? '#543622';
+            const shA = lightingPass?.shadeAlpha ?? 0.22;
+            bellyShade.addColorStop(0, hexToRgba(shHex, shA));
+            bellyShade.addColorStop(0.58, hexToRgba(shHex, shA * 0.42));
+            bellyShade.addColorStop(1, hexToRgba(shHex, 0));
+            ctx.fillStyle = bellyShade;
+            ctx.beginPath();
+            ctx.arc(0, 0, bellyR, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
 
-          // Subtle luminous warm studio rim light hugging upper crown & sunlit cheek edge
-          ctx.strokeStyle = 'rgba(255, 251, 242, 0.42)';
-          ctx.lineWidth = 4.2;
+          // Sun-aligned directional rim highlight hugging crown & sunlit flank
+          const rimColor = lightingPass
+            ? hexToRgba(lightingPass.rimHex, lightingPass.rimAlpha)
+            : 'rgba(255, 251, 242, 0.42)';
+          const rimStart = sunLocalX >= 0 ? -Math.PI * 0.58 : -Math.PI * 0.88;
+          const rimEnd = sunLocalX >= 0 ? -Math.PI * 0.1 : -Math.PI * 0.38;
+          ctx.strokeStyle = rimColor;
+          ctx.lineWidth = lightingPass?.flattenMicroNoise ? 3.0 : 4.2;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.94, m.topHalfW * 0.9, -Math.PI * 0.82, -Math.PI * 0.2);
+          ctx.arc(0, m.crownLocalY + m.topHalfW * 0.94, m.topHalfW * 0.9, rimStart, rimEnd);
           ctx.stroke();
 
-          // Warm studio bounce rim along lower-outer belly edge
-          ctx.strokeStyle = 'rgba(255, 246, 228, 0.24)';
-          ctx.lineWidth = 3.2;
-          ctx.beginPath();
-          ctx.arc(
-            isFront ? 4 : -4,
-            m.bottomLocalY - m.baseHalfW * 0.62,
-            m.baseHalfW * 0.9,
-            isFront ? Math.PI * 0.06 : Math.PI * 0.56,
-            isFront ? Math.PI * 0.42 : Math.PI * 0.92
-          );
-          ctx.stroke();
+          if (!lightingPass?.suppressSpecularAndHalo) {
+            // Warm studio bounce rim along lower-outer belly edge
+            ctx.strokeStyle = 'rgba(255, 246, 228, 0.24)';
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(
+              isFront ? 4 : -4,
+              m.bottomLocalY - m.baseHalfW * 0.62,
+              m.baseHalfW * 0.9,
+              isFront ? Math.PI * 0.06 : Math.PI * 0.56,
+              isFront ? Math.PI * 0.42 : Math.PI * 0.92
+            );
+            ctx.stroke();
+          }
 
-          // Rich tactile hand-felted wool fiber grain overlay
+          // Surface finish overlay (auto-flattens to crisp Matte in Ligne Claire)
           applyPatternOverlay(ctx, 'felted_wool', finish, patterns);
 
           ctx.restore();
 
           // Skip closed belly stroke on seamless unclad bodies so legs & far arm join continuously
           if (!isSeamlessUnclad) {
-            if (activeRenderMedium === 'felted_wool' && finish !== 'GREYSCALE_STUDY') {
+            if (
+              activeRenderMedium === 'felted_wool' &&
+              finish !== 'GREYSCALE_STUDY' &&
+              !lightingPass?.suppressSpecularAndHalo
+            ) {
               traceCurvedCapsule(ctx, m);
               ctx.save();
               ctx.globalAlpha *= 0.14;
@@ -4633,6 +4896,7 @@ function drawCapsulePuppetCore(
   }
   } finally {
     activeRenderMedium = prevMedium;
+    activeLightingPass = prevLighting;
   }
 }
 
@@ -4829,6 +5093,10 @@ export interface RenderCapsuleStageParams {
   solvedDepthByDir: Record<Direction4, SolvedCapsuleDepthResult> | null;
   hoveredNodeKey: string | null;
   activeDragKey: string | null;
+  /** Shared Studio lighting & shader configuration for live puppet reactivity */
+  lightingConfig?: PuppetStudioLightingConfig | null;
+  /** Target render context ('portrait_ui' permits sticker border; 'world_3d' auto-disables it) */
+  renderContext?: PuppetRenderContext;
 }
 
 function drawTintedOnionGhost(
@@ -4904,7 +5172,10 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
     solvedDepthByDir,
     hoveredNodeKey,
     activeDragKey,
+    lightingConfig,
+    renderContext = 'portrait_ui',
   } = params;
+  const effectiveSticker = resolveEffectiveStickerEnabled(useStickerFilter, renderContext);
 
   const patterns = getPatternBank(ctx);
   const hudCtx = overlayCtx ?? ctx;
@@ -5031,8 +5302,8 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
       hudCtx.restore();
     }
 
-    // Optional CPU die-cut cream Sticker border pass (skipped when PixiJS GPU OutlineFilter owns sticker outline)
-    if (useStickerFilter && stickerBuffer && !clearTransparent) {
+    // Optional CPU die-cut cream Sticker border pass (auto-disabled in world_3d & when GPU filter owns it)
+    if (effectiveSticker && stickerBuffer && !clearTransparent) {
       const sCtx = stickerBuffer.ctx;
       const dCtx = stickerBuffer.dilatedCtx;
       const sz = stickerBuffer.sizePx;
@@ -5050,7 +5321,8 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
         patterns,
         hiddenWithNoShadow(hiddenLayers),
         soloLayers,
-        layerOpacity
+        layerOpacity,
+        lightingConfig
       );
 
       // Tint solid cream silhouette & stamp 10 radial offsets
@@ -5083,7 +5355,7 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
       ctx.restore();
     }
 
-    // Main Felted Wool Capsule puppet draw
+    // Main Capsule puppet draw
     ctx.save();
     ctx.setTransform(
       view.scale * view.mirror * dpr,
@@ -5093,7 +5365,16 @@ export function renderCapsuleStageFrame(params: RenderCapsuleStageParams): void 
       view.cx * dpr,
       view.floorY * dpr
     );
-    drawCapsulePuppetCore(ctx, frame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
+    drawCapsulePuppetCore(
+      ctx,
+      frame,
+      preset,
+      patterns,
+      hiddenLayers,
+      soloLayers,
+      layerOpacity,
+      lightingConfig
+    );
     ctx.restore();
 
     // Optional interconnected skeleton & Forward Orientation Arrow overlay
@@ -5170,6 +5451,10 @@ export interface RenderCapsulePuppetOptions {
   hiddenLayers?: Set<CapsuleLayerId>;
   soloLayers?: Set<CapsuleLayerId>;
   layerOpacity?: Partial<Record<CapsuleLayerId, number>>;
+  /** Shared Studio lighting & shader configuration */
+  lightingConfig?: PuppetStudioLightingConfig | null;
+  /** Target render context ('world_3d' auto-disables sticker border) */
+  renderContext?: PuppetRenderContext;
 }
 
 const EMPTY_LAYER_SET = new Set<CapsuleLayerId>();
@@ -5220,7 +5505,12 @@ export function renderCapsulePuppetToContext(
     ? { ...FULL_LAYER_OPACITY, ...options.layerOpacity }
     : FULL_LAYER_OPACITY;
 
-  if (options.useStickerFilter && options.stickerBuffer) {
+  const effectiveSticker = resolveEffectiveStickerEnabled(
+    Boolean(options.useStickerFilter),
+    options.renderContext ?? 'portrait_ui'
+  );
+
+  if (effectiveSticker && options.stickerBuffer) {
     const sb = options.stickerBuffer;
     const sCtx = sb.ctx;
     const dCtx = sb.dilatedCtx;
@@ -5239,7 +5529,8 @@ export function renderCapsulePuppetToContext(
       patterns,
       hiddenWithNoShadow(hiddenLayers),
       soloLayers,
-      layerOpacity
+      layerOpacity,
+      options.lightingConfig
     );
 
     dCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -5280,7 +5571,16 @@ export function renderCapsulePuppetToContext(
     originX * dpr,
     originY * dpr
   );
-  drawCapsulePuppetCore(ctx, frame, preset, patterns, hiddenLayers, soloLayers, layerOpacity);
+  drawCapsulePuppetCore(
+    ctx,
+    frame,
+    preset,
+    patterns,
+    hiddenLayers,
+    soloLayers,
+    layerOpacity,
+    options.lightingConfig
+  );
   ctx.restore();
 }
 

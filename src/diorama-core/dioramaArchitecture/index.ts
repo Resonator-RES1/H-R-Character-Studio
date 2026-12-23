@@ -51,16 +51,35 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
 
   const junctionKeys = new Set<string>();
   const pierKeys = new Set<string>();
+  const fullPierTrimKeys = new Set<string>();
+  const junctionHeights = new Map<string, number>();
+
+  const glassIndex = buildGlasshouseBoundaryIndex(scene.z4.barrelVaults);
+  const { stubRailingWallIds, activeRailingVertexKeys } = analyzePatioRailings(scene.z2.walls);
+
   for (let i = 0; i < scene.z2.capGraph.junctions.length; i++) {
     const j = scene.z2.capGraph.junctions[i];
-    if (j.height > 0.05) {
-      const k = junctionVertexKey(j.vx, j.vy);
+    if (j.height <= 0.05) continue;
+    const k = junctionVertexKey(j.vx, j.vy);
+    const isSolidMasonryPier =
+      !j.isLowRailingOnly &&
+      (j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X' || j.isOpenFrame);
+    const isSolidStraightSeam =
+      !j.isLowRailingOnly &&
+      !isSolidMasonryPier &&
+      j.wallBodySlot !== 'tinted_glass' &&
+      !glassIndex.vertexKeys.has(k);
+
+    if (isSolidMasonryPier || isSolidStraightSeam) {
       junctionKeys.add(k);
-      const isMasonryPier =
-        !j.isLowRailingOnly &&
-        (j.vertexKind === 'L' || j.vertexKind === 'T' || j.vertexKind === 'X' || j.isOpenFrame);
-      if (isMasonryPier) {
-        pierKeys.add(k);
+      const prevH = junctionHeights.get(k) ?? 0;
+      if (j.height > prevH) junctionHeights.set(k, j.height);
+    }
+    if (isSolidMasonryPier) {
+      pierKeys.add(k);
+      // Freestanding open-frame piers stay full ±0.310T on all sides; fused L/T/X corners sit flush at ±0.225T on fused faces
+      if (j.isOpenFrame) {
+        fullPierTrimKeys.add(k);
       }
     }
   }
@@ -72,11 +91,15 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       const k = junctionVertexKey(p.vx, p.vy);
       cornerPostKeys.add(k);
       pierKeys.add(k);
+      junctionKeys.add(k);
+      const prevH = junctionHeights.get(k) ?? 0;
+      if (p.height > prevH) junctionHeights.set(k, p.height);
+      // Only freestanding corner posts not already emitted as a fused L/T/X capJunction use full ±0.310T trim
+      if (!scene.z2.capGraph.junctions.some((j) => junctionVertexKey(j.vx, j.vy) === k && !j.isOpenFrame && !j.isLowRailingOnly)) {
+        fullPierTrimKeys.add(k);
+      }
     }
   }
-
-  const glassIndex = buildGlasshouseBoundaryIndex(scene.z4.barrelVaults);
-  const { stubRailingWallIds, activeRailingVertexKeys } = analyzePatioRailings(scene.z2.walls);
 
   // Z2 Walls, S-curve cutaways, flat dado bands, windows, sconces, rails, blanking plugs & eave headers
   for (let i = 0; i < scene.z2.walls.length; i++) {
@@ -91,11 +114,12 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       cornerPostKeys,
       glassSeam,
       stubRailingWallIds,
-      pierKeys
+      fullPierTrimKeys,
+      junctionHeights
     );
   }
 
-  // Z2 Unified 0.62T masonry Corner Piers (#9), T-/X-Junction Piers (#10) & straight seam caps
+  // Z2 Unified masonry Corner Piers (#9), T-/X-Junction Piers (#10) & straight seam caps
   for (let i = 0; i < scene.z2.capGraph.junctions.length; i++) {
     buildCapJunction3D(
       collector,
@@ -117,7 +141,7 @@ export function buildCafe3DMeshBatches(scene: CompiledCompositeScene): Compiled3
       junctionKeys,
       glassSeam,
       activeRailingVertexKeys,
-      pierKeys
+      fullPierTrimKeys
     );
   }
 

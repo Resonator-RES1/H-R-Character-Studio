@@ -493,9 +493,28 @@ export function compileRoomSpecimen(
   // If user requests Full Enclosure preview, elevate cutaway walls, cropped piers & glasshouse vaults cleanly
   let scene = rawScene;
   if (!cutawayEnabled && option.archetypeId !== 'stone_patio') {
+    const isOutdoorArch = (archId: string) =>
+      archId === 'stone_patio' || archId === 'entry_courtyard';
+
     const elevatedWalls = rawScene.z2.walls.map((w) => {
       if (!w.isCutaway || w.dividerStyle === 'low_railing') {
         return w;
+      }
+      // Keep outdoor patio / courtyard front perimeters as low timber railings (0.85T),
+      // never elevating open-air patio edges into 4.0T solid interior walls.
+      if (isOutdoorArch(w.archetypeId)) {
+        const railH = 0.85;
+        return {
+          ...w,
+          isCutaway: false,
+          dividerStyle: 'low_railing' as const,
+          heightA: railH,
+          heightB: railH,
+          baseHeight: railH,
+          rampAtA: 'none' as const,
+          rampAtB: 'none' as const,
+          headerBeam: null,
+        };
       }
       return {
         ...w,
@@ -516,9 +535,20 @@ export function compileRoomSpecimen(
         ? { ...p, height: 4.0, isCroppedCutaway: false }
         : p
     );
-    const elevatedArchways = rawScene.z3.archways.map((a) =>
-      a.isCutaway ? { ...a, isCutaway: false, dividerStyle: 'solid' as const, wallHeight: 4.0 } : a
-    );
+    const elevatedArchways = rawScene.z3.archways.map((a) => {
+      if (isOutdoorArch(a.archetypeId) || a.dividerStyle === 'low_railing') {
+        return a;
+      }
+      if (a.isCutaway || a.dividerStyle === 'open_slab') {
+        return {
+          ...a,
+          isCutaway: false,
+          dividerStyle: 'solid' as const,
+          wallHeight: 4.0,
+        };
+      }
+      return a;
+    });
     const elevatedVaults = rawScene.z4.barrelVaults.map((v) => ({
       ...v,
       cutawayEnabled: false,

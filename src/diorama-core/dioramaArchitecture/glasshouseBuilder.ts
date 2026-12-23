@@ -617,6 +617,8 @@ export function buildBarrelVault3D(
   const collarHalfW = COMPOSITE_METRICS.glasshouseCollarWidth * 0.5; // 0.11T (0.22T wide)
   const collarThicknessZ = COMPOSITE_METRICS.glasshouseCollarThickness; // 0.16T thick
 
+  const startSideDir: CardinalDir = archAlongX ? 'N' : 'W';
+  const endSideDir: CardinalDir = archAlongX ? 'S' : 'E';
   const ribCount = Math.max(2, Math.round(runLen / 2.4) + 1);
   for (let r = 0; r < ribCount; r++) {
     const rf = ribCount === 1 ? 0.5 : r / (ribCount - 1);
@@ -624,6 +626,11 @@ export function buildBarrelVault3D(
     const isStartCollar = r === 0 && clippedRunStart;
     const isEndCollar = r === ribCount - 1 && clippedRunEnd;
     const isCollarArch = isStartCollar || isEndCollar;
+
+    // When a vault end terminates cleanly into a solid masonry gable bulkhead (#15), omit the
+    // redundant overlapping iron arch rib so sage iron never slices through the plaster coping.
+    if (r === 0 && !isStartCollar && vault.bulkheadSides[startSideDir]) continue;
+    if (r === ribCount - 1 && !isEndCollar && vault.bulkheadSides[endSideDir]) continue;
 
     const halfW = isCollarArch ? collarHalfW : ribHalfW;
     const thickZ = isCollarArch ? collarThicknessZ : ribThicknessZ;
@@ -759,7 +766,7 @@ export function buildVaultBulkheads3D(
   const archSpan = archEnd - archStart;
   const rise = Math.max(0.25, vault.apexZ - vault.eaveZ);
   const halfT = VISUAL_WALL_HALF_T; // 0.225T (0.45T wall thickness)
-  const copingHalfT = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (0.54T coping)
+  const copingHalfT = VISUAL_WALL_HALF_T + 0.02; // 0.245T (seats cleanly inside 0.270T eave header)
   const curveSteps = 14;
   const thetaSpan = thetaEnd - thetaStart;
   const bulkheadBinormal: [number, number, number] = archAlongX ? [0, 1, 0] : [1, 0, 0];
@@ -798,7 +805,7 @@ export function buildVaultBulkheads3D(
         false
       );
 
-      // Stepped 0.54T curved coping cap crowning the arched bulkhead
+      // Clean curved coping cap crowning the arched bulkhead above the glazing seam
       collector.addWallPrismSlice(
         'plaster_cap',
         'plaster_cap',
@@ -807,10 +814,10 @@ export function buildVaultBulkheads3D(
         copingHalfT,
         a0,
         a1,
-        Math.max(vault.eaveZ, z0 - 0.08),
-        Math.max(vault.eaveZ, z1 - 0.08),
-        z0 + 0.06,
-        z1 + 0.06,
+        Math.max(vault.eaveZ, z0 - 0.06),
+        Math.max(vault.eaveZ, z1 - 0.06),
+        z0 + 0.085,
+        z1 + 0.085,
         i === 0,
         i === curveSteps - 1,
         true,
@@ -818,11 +825,11 @@ export function buildVaultBulkheads3D(
       );
 
       if (i === 0) {
-        copingPos.push(ptBulk(a0, copingHalfT, z0 + 0.06));
-        copingNeg.push(ptBulk(a0, -copingHalfT, z0 + 0.06));
+        copingPos.push(ptBulk(a0, copingHalfT, z0 + 0.085));
+        copingNeg.push(ptBulk(a0, -copingHalfT, z0 + 0.085));
       }
-      copingPos.push(ptBulk(a1, copingHalfT, z1 + 0.06));
-      copingNeg.push(ptBulk(a1, -copingHalfT, z1 + 0.06));
+      copingPos.push(ptBulk(a1, copingHalfT, z1 + 0.085));
+      copingNeg.push(ptBulk(a1, -copingHalfT, z1 + 0.085));
     }
 
     // Tier 1 Heavy twist-free curved 3D ink ribbons crowning the arched bulkhead coping
@@ -867,16 +874,25 @@ export function buildVaultBulkheads3D(
     }
   };
 
+  // Vault clip bounds are inset by `vault.inset*` (`hw = 0.225T` on legacy 1-tile-seam layouts)
+  // to stop glass panes flush against the masonry wall face. Recover the exact masonry wall
+  // centerline so the 0.45T bulkhead core and curved coping sit squarely centered on the wall
+  // and 0.54T eave header below (zero offset overhang into the conservatory bay).
+  const wallCenterN = minY - vault.insetN;
+  const wallCenterS = maxY + vault.insetS;
+  const wallCenterW = minX - vault.insetW;
+  const wallCenterE = maxX + vault.insetE;
+
   if (archAlongX) {
-    if (vault.bulkheadSides.N) emitGableBulkhead(minY);
-    if (vault.bulkheadSides.S) emitGableBulkhead(maxY);
-    if (vault.bulkheadSides.W && thetaStart <= 0.01) emitEaveLedger(minX);
-    if (vault.bulkheadSides.E && thetaEnd >= Math.PI - 0.01) emitEaveLedger(maxX);
+    if (vault.bulkheadSides.N) emitGableBulkhead(wallCenterN);
+    if (vault.bulkheadSides.S) emitGableBulkhead(wallCenterS);
+    if (vault.bulkheadSides.W && thetaStart <= 0.01) emitEaveLedger(wallCenterW);
+    if (vault.bulkheadSides.E && thetaEnd >= Math.PI - 0.01) emitEaveLedger(wallCenterE);
   } else {
-    if (vault.bulkheadSides.W) emitGableBulkhead(minX);
-    if (vault.bulkheadSides.E) emitGableBulkhead(maxX);
-    if (vault.bulkheadSides.N && thetaStart <= 0.01) emitEaveLedger(minY);
-    if (vault.bulkheadSides.S && thetaEnd >= Math.PI - 0.01) emitEaveLedger(maxY);
+    if (vault.bulkheadSides.W) emitGableBulkhead(wallCenterW);
+    if (vault.bulkheadSides.E) emitGableBulkhead(wallCenterE);
+    if (vault.bulkheadSides.N && thetaStart <= 0.01) emitEaveLedger(wallCenterN);
+    if (vault.bulkheadSides.S && thetaEnd >= Math.PI - 0.01) emitEaveLedger(wallCenterS);
   }
 }
 

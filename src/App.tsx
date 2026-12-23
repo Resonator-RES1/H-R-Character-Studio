@@ -111,7 +111,14 @@ export default function App() {
   return (
     <div className="h-screen w-full flex flex-col overflow-hidden bg-[#0A1313] text-[#F7F1E5]">
       <StudioTopBar activeWorkbench={route} onNavigate={setRoute} />
-      {route === 'PUPPET' && <PuppetWorkbench key="PUPPET" embeddedInShell />}
+      {route === 'PUPPET' && (
+        <PuppetWorkbench
+          key="PUPPET"
+          embeddedInShell
+          lightingConfig={lightingConfig}
+          onLightingConfigChange={setLightingConfig}
+        />
+      )}
       {route === 'ROOMS' && (
         <RoomsWorkbench
           key="ROOMS"

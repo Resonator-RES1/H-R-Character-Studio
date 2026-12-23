@@ -22,6 +22,17 @@ import { SMART_PROP_CATALOG } from '../dioramaSim/dioramaPlacement/smartPropCata
 import type { SmartProp } from '../dioramaSim/dioramaSimTypes';
 import { resolveFusedCounterFaces } from './counterFuser';
 
+/**
+ * Domain 2 Minimum Structural Gauge (world tile units) for thin prop rods,
+ * mug handles, steam wands, cup rails, chair stretchers, and hanger cords so
+ * every bar retains a crisp solid fill between `#2B1B17` ink outlines at game zoom.
+ */
+export const MIN_PROP_STRUCTURAL_GAUGE = 0.016;
+
+export function clampPropGaugeRadius(radius: number): number {
+  return Math.max(MIN_PROP_STRUCTURAL_GAUGE, radius);
+}
+
 export interface CompiledProp3DMeshBatch {
   materialId: PropMaterialId;
   positions: Float32Array;
@@ -511,6 +522,8 @@ export class PropMeshCollector {
     const vy = tz * ux - tx * uz;
     const vz = tx * uy - ty * ux;
 
+    const rA = clampPropGaugeRadius(radiusA);
+    const rB = clampPropGaugeRadius(radiusB);
     const ringA: Array<[number, number, number]> = [];
     const ringB: Array<[number, number, number]> = [];
     const step = (Math.PI * 2) / sides;
@@ -523,14 +536,14 @@ export class PropMeshCollector {
       const ny = c * uy + s * vy;
       const nz = c * uz + s * vz;
       ringA.push([
-        ax + nx * radiusA,
-        ay + nz * radiusA,
-        az + ny * radiusA * zScaleInv,
+        ax + nx * rA,
+        ay + nz * rA,
+        az + ny * rA * zScaleInv,
       ]);
       ringB.push([
-        bx + nx * radiusB,
-        by + nz * radiusB,
-        bz + ny * radiusB * zScaleInv,
+        bx + nx * rB,
+        by + nz * rB,
+        bz + ny * rB * zScaleInv,
       ]);
     }
     for (let i = 0; i < sides; i++) {

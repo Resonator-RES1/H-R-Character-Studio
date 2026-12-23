@@ -43,6 +43,10 @@ import {
   type StageRenderMode,
 } from './dioramaMath';
 import type { Direction4 } from '../types';
+import {
+  evaluateStudioLightVectors,
+  type StudioLightingShaderConfig,
+} from '../studioLighting';
 
 export interface PixiStageCallbacks {
   onResize: (width: number, height: number) => void;
@@ -61,6 +65,7 @@ export interface PixiStageInstance {
   readonly puppet3dCtx: CanvasRenderingContext2D;
   setMode: (mode: StageRenderMode) => void;
   setStickerOutline: (enabled: boolean, scale: number) => void;
+  applyStudioLighting: (config: StudioLightingShaderConfig) => void;
   updateBackdropCanvas: (backdropCanvas: HTMLCanvasElement | null, cw: number, ch: number) => void;
   upload2DFrame: () => void;
   upload3DPuppet: (capsuleHeight: number) => void;
@@ -164,6 +169,8 @@ export async function createPixiStudioStage(
   const puppet3dTexture = new Texture({ source: puppet3dSource });
 
   let view3d: View3D | null = null;
+  let keySunLight: DirectionalLight | null = null;
+  let rimDirLight: DirectionalLight | null = null;
   let orbitCamera: OrbitCamera | null = null;
   let puppet3dSprite: Sprite3D | null = null;
   let currentMode: StageRenderMode = '2D';
@@ -202,6 +209,7 @@ export async function createPixiStudioStage(
     });
     keySun.lookAt({ x: 0, y: 0.5, z: 0 });
     dioramaGroup.addChild(keySun);
+    keySunLight = keySun;
 
     const rimLight = new DirectionalLight({
       color: 0x7fd8cc,
@@ -211,6 +219,7 @@ export async function createPixiStudioStage(
     });
     rimLight.lookAt({ x: 0, y: 0.6, z: 0 });
     dioramaGroup.addChild(rimLight);
+    rimDirLight = rimLight;
 
     // Seamless circular dark studio floor (eliminates hard rectangular plane corners)
     const cafeFloor = new Mesh3D({
@@ -425,6 +434,34 @@ export async function createPixiStudioStage(
         }
       } else if (puppet2dSprite.filters && puppet2dSprite.filters.length > 0) {
         puppet2dSprite.filters = [];
+      }
+    },
+
+    applyStudioLighting(config: StudioLightingShaderConfig) {
+      if (destroyed || !view3d) return;
+      const vec = evaluateStudioLightVectors(config);
+      view3d.exposure = vec.exposure;
+      view3d.toneMapping = config.toneMapping;
+      if (keySunLight) {
+        keySunLight.color = vec.keyColorHex;
+        keySunLight.intensity = vec.keyIntensity * 1.45;
+        keySunLight.castShadow = capabilities.enableShadows && config.shadowsEnabled;
+        keySunLight.position.set(
+          vec.keyPosition.x * 0.55,
+          Math.max(2.6, vec.keyPosition.y * 0.65),
+          vec.keyPosition.z * 0.55
+        );
+        keySunLight.lookAt({ x: 0, y: 0.5, z: 0 });
+      }
+      if (rimDirLight) {
+        rimDirLight.color = vec.rimColorHex;
+        rimDirLight.intensity = vec.rimIntensity * 1.75;
+        rimDirLight.position.set(
+          vec.rimPosition.x * 0.55,
+          vec.rimPosition.y * 0.65,
+          vec.rimPosition.z * 0.55
+        );
+        rimDirLight.lookAt({ x: 0, y: 0.6, z: 0 });
       }
     },
 

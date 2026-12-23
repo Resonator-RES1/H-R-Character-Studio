@@ -34,6 +34,7 @@ import {
 } from '../shell/stage/pixiStageEngine';
 import type { StageRenderMode } from '../shell/stage/dioramaMath';
 import { playStudioSfx, unlockStudioAudio } from '../shell/stage/studioAudio';
+import type { StudioLightingShaderConfig } from '../shell/studioLighting';
 import type {
   ActiveViewFilter,
   AnimationClip,
@@ -97,6 +98,7 @@ export interface PuppetViewportProps {
   onStageModeChange?: (mode: StageRenderMode) => void;
   resetCameraTrigger?: number;
   onDioramaDirChange?: (dir: Direction4) => void;
+  lightingConfig?: StudioLightingShaderConfig;
   hideBuiltInStageSwitcher?: boolean;
 }
 
@@ -161,6 +163,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   onStageModeChange,
   resetCameraTrigger = 0,
   onDioramaDirChange,
+  lightingConfig,
   hideBuiltInStageSwitcher = false,
 }: PuppetViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -323,6 +326,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     onSculptStart,
     onSculptMotion,
     onSculptCommit,
+    lightingConfig,
   });
   configRef.current = {
     cw,
@@ -366,20 +370,24 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     onSculptStart,
     onSculptMotion,
     onSculptCommit,
+    lightingConfig,
   };
 
   const wakeLoopRef = useRef<() => void>(() => {});
   dirtyRef.current = true;
   wakeLoopRef.current();
 
-  // Sync 2D/3D stage visibility on the PixiJS Application
+  // Sync 2D/3D stage visibility and 3D turntable lighting on the PixiJS Application
   useEffect(() => {
     const stage = pixiStageRef.current;
     if (!stage) return;
     stage.setMode(stageMode);
+    if (lightingConfig) {
+      stage.applyStudioLighting(lightingConfig);
+    }
     dirtyRef.current = true;
     wakeLoopRef.current();
-  }, [stageMode, pixiReady]);
+  }, [stageMode, lightingConfig, pixiReady]);
 
   // Register Pure-Vector SVG Export callback
   useEffect(() => {
@@ -416,6 +424,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         soloLayers: cfg.soloLayers,
         layerOpacity: cfg.layerOpacity,
         showRig: cfg.showRig,
+        lightingConfig: cfg.lightingConfig,
+        renderContext: 'world_3d',
       });
     };
     return () => {
@@ -499,6 +509,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           hiddenLayers: cfg.hiddenLayers,
           soloLayers: cfg.soloLayers,
           layerOpacity: cfg.layerOpacity,
+          lightingConfig: cfg.lightingConfig,
+          renderContext: transparent ? 'world_3d' : 'portrait_ui',
         });
 
         if (!transparent) {
@@ -1018,6 +1030,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             customMotion: cfg.isAnimateMode ? cfg.customMotion : null,
             inferredExpression,
           });
+          // World 3D turntable strictly disables Sticker Border via renderContext: 'world_3d'
+          stage.setStickerOutline(false, 1);
           renderCapsulePuppetToContext(stage.puppet3dCtx, frame3d, cfg.preset, {
             originX: 160,
             originY: 274,
@@ -1028,6 +1042,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             hiddenLayers: cfg.hiddenLayers,
             soloLayers: cfg.soloLayers,
             layerOpacity: cfg.layerOpacity,
+            lightingConfig: cfg.lightingConfig,
+            renderContext: 'world_3d',
           });
           stage.upload3DPuppet(cfg.preset.proportions.capsuleHeight);
           stage.renderNow();
@@ -1134,13 +1150,15 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             hiddenLayers: cfg.hiddenLayers,
             soloLayers: cfg.soloLayers,
             layerOpacity: cfg.layerOpacity,
-            useStickerFilter: false, // Handled on GPU by pixi-filters OutlineFilter
+            useStickerFilter: false, // Handled on GPU by pixi-filters OutlineFilter in portrait_ui 2D mode
             showGhosts: !cfg.isAnimateMode && cfg.showGhosts,
             showSkeleton: cfg.showRig,
             debugDepth: cfg.debugDepth,
             solvedDepthByDir: cfg.solvedDepthByDir,
             hoveredNodeKey: hoveredNodeKeyRef.current,
             activeDragKey: activeDragKeyRef.current,
+            lightingConfig: cfg.lightingConfig,
+            renderContext: 'portrait_ui',
           });
           stage.upload2DFrame();
           stage.renderNow();

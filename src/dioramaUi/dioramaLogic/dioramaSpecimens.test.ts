@@ -19,6 +19,17 @@ import {
   evaluateUnifiedLightingRig,
 } from './dioramaShaderSystem';
 import {
+  STUDIO_LIGHTING_PRESET_LIST,
+  applyStudioLightingPreset,
+  createDefaultStudioLightingConfig,
+  evaluateStudioLightVectors,
+} from '../../shell/studioLighting';
+import {
+  MIN_PROP_STRUCTURAL_GAUGE,
+  PropMeshCollector,
+  clampPropGaugeRadius,
+} from '../../diorama-core/dioramaProps/propFactory';
+import {
   ROOM_BLUEPRINT_SLOT_META,
   applySlotSwatchOverride,
   countModifiedBlueprintSlots,
@@ -1295,6 +1306,168 @@ test('Export Center — Starter Kit ZIPs, System Update CRC-32 manifests, and Ca
   assert.equal(propsCat.totalCount, catalog.length);
   assert.equal(packExport.swatchCount, 16);
 });
+
+test('Architectural Geometry Regression — watertight wall ends, seated patio railings, flush interior corners, clear station rails, contained floors, and centered bulkheads', () => {
+  // 1. Full Enclosure composite_full_cafe keeps outdoor patio fronts as 0.85T low railings (never 4.0T walls)
+  //    and restores interior Pantry doorway from open_slab to a solid 4.0T archway.
+  const fullCafe = compileRoomSpecimen('composite_full_cafe', '8x8', 'SE', false);
+  const patioWalls = fullCafe.scene.z2.walls.filter((w) => w.archetypeId === 'entry_courtyard');
+  assert.ok(patioWalls.length >= 4, 'composite_full_cafe must include entry_courtyard perimeter walls');
+  for (const pw of patioWalls) {
+    assert.equal(
+      pw.dividerStyle,
+      'low_railing',
+      `Full Enclosure patio wall ${pw.id} must remain low_railing, got ${pw.dividerStyle}`
+    );
+    assert.ok(pw.baseHeight <= 1.0, `Patio wall ${pw.id} height must stay <= 1.0T, got ${pw.baseHeight}`);
+  }
+  const pantryArch = fullCafe.scene.z3.archways.find((a) => a.archetypeId === 'pantry_boh');
+  assert.ok(pantryArch, 'Full Enclosure composite_full_cafe must include Pantry doorway archway');
+  assert.equal(pantryArch.dividerStyle, 'solid', 'Full Enclosure Pantry doorway must elevate to solid archway');
+  assert.equal(pantryArch.wallHeight, 4.0, 'Full Enclosure Pantry doorway must elevate to 4.0T');
+
+  // 2. Interior room corners (Brew Hall / Hearth Lounge) must never protrude cut_stone footings
+  //    or exterior terracotta_brick dado past the 0.225T inner wall face into the room interior.
+  for (const roomId of ['brew_hall', 'hearth_lounge'] as const) {
+    const room = compileRoomSpecimen(roomId, '8x8', 'SE', true);
+    const cutStone = room.meshes.batches.find((b) => b.slotId === 'cut_stone');
+    assert.ok(cutStone, `${roomId} must emit cut_stone plinth`);
+    let intrudingStoneVerts = 0;
+    for (let i = 0; i < cutStone.positions.length; i += 3) {
+      const wx = cutStone.positions[i];
+      const wz = cutStone.positions[i + 1];
+      const wy = cutStone.positions[i + 2];
+      // Room interior bounds sit strictly inside (-0.225 .. 7.225) in legacy 8x8 layout (walls at -0.5 and 7.5)
+      if (wx > -0.22 && wx < 7.22 && wy > -0.22 && wy < 7.22 && wz > 0.02) {
+        intrudingStoneVerts += 1;
+      }
+    }
+    assert.equal(
+      intrudingStoneVerts,
+      0,
+      `${roomId} must have zero cut_stone pier footing vertices protruding into room interior`
+    );
+  }
+
+  // 3. Shared partition doorway floor tiles must not bleed Pantry cream_checker_tile past the
+  //    7.725T threshold face into Hearth Lounge's oak_floorboards above z = 0.0.
+  const pantryHearth = compileRoomSpecimen('composite_pantry_hearth', '8x8', 'SE', false);
+  const checkerBatch = pantryHearth.meshes.batches.find((b) => b.slotId === 'cream_checker_tile');
+  assert.ok(checkerBatch, 'composite_pantry_hearth must emit cream_checker_tile');
+  let bleedingCheckerVerts = 0;
+  for (let i = 0; i < checkerBatch.positions.length; i += 3) {
+    const wx = checkerBatch.positions[i];
+    const wy3d = checkerBatch.positions[i + 1];
+    if (wx > 7.52 && wy3d >= -0.0005) {
+      bleedingCheckerVerts += 1;
+    }
+  }
+  assert.equal(
+    bleedingCheckerVerts,
+    0,
+    'Pantry cream_checker_tile must never bleed past the shared divider centerline above floor level'
+  );
+
+  // 4. Pantry station wall rails must never intersect a centered full-height blanking plug frame.
+  const pantry = compileRoomSpecimen('pantry_boh', '8x8', 'SE', true);
+  assert.ok(pantry.meshes.fixtureMetrics.blankingPlugs >= 1, 'Pantry must emit blanking plug');
+  const sconceBrass = pantry.meshes.sconceBrassBatch;
+  if (sconceBrass) {
+    // Pantry West rear wall is at x = -0.5, y in [-0.5..7.5], midY = 3.5 -> blanking plug spans y in [2.5..4.5]
+    // Station rail sits at z = 1.65T (y3d ≈ 1.65 * ISO_3D_Y_SCALE) along the inner wall face x ≈ -0.225
+    let collidingRailVerts = 0;
+    for (let i = 0; i < sconceBrass.positions.length; i += 3) {
+      const wx = sconceBrass.positions[i];
+      const wy3d = sconceBrass.positions[i + 1];
+      const wy = sconceBrass.positions[i + 2];
+      // Rail height z ≈ 1.65T (well below sconce z ≈ 2.42T)
+      if (wx < 0.0 && wy3d > 1.2 && wy3d < 1.9 && wy > 2.6 && wy < 4.4) {
+        collidingRailVerts += 1;
+      }
+    }
+    assert.equal(
+      collidingRailVerts,
+      0,
+      'Pantry station wall brass rail must not collide across centered full-height blanking plug'
+    );
+  }
+
+  // 5. Glasshouse masonry vault bulkhead coping must center on the 7.50T shared wall centerline
+  //    (never shifted +0.225T off-center into the glasshouse bay beyond 7.77T).
+  const brewGlass = compileRoomSpecimen('composite_brew_glasshouse', '8x8', 'SE', true);
+  const plasterCap = brewGlass.meshes.batches.find((b) => b.slotId === 'plaster_cap');
+  assert.ok(plasterCap, 'composite_brew_glasshouse must emit plaster_cap bulkhead coping');
+  let offsetBulkheadVerts = 0;
+  for (let i = 0; i < plasterCap.positions.length; i += 3) {
+    const wx = plasterCap.positions[i];
+    const wy3d = plasterCap.positions[i + 1];
+    // Bulkhead coping sits above eaveZ = 4.0T (y3d > 3.6) along the shared wall at x = 7.5 (within [7.24..7.76])
+    if (wy3d > 3.8 && (wx > 7.77 || wx < 7.23)) {
+      offsetBulkheadVerts += 1;
+    }
+  }
+  assert.equal(
+    offsetBulkheadVerts,
+    0,
+    'Glasshouse gable bulkhead coping must sit centered on the 7.50T shared masonry wall (within [7.23..7.77])'
+  );
+});
+
+test('Prop gauge floor, 8x8 tile footprint alignment, and shared Studio lighting vector parity', () => {
+  // 1. Domain 2 minimum structural gauge clamp on thin prop rods/handles
+  assert.equal(MIN_PROP_STRUCTURAL_GAUGE, 0.016);
+  assert.equal(clampPropGaugeRadius(0.004), MIN_PROP_STRUCTURAL_GAUGE);
+  assert.equal(clampPropGaugeRadius(0.032), 0.032);
+
+  const collector = new PropMeshCollector();
+  collector.addRod('prop_brass', 0, 0, 0, 0, 0, 1, 0.003);
+  const compiled = collector.finalize();
+  assert.equal(compiled.batches.length, 1);
+  assert.ok(compiled.totalTriangles > 0);
+  // Every radial vertex around (0,0,z) must sit at >= MIN_PROP_STRUCTURAL_GAUGE radius
+  const pos = compiled.batches[0].positions;
+  let maxRadius = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    const r = Math.hypot(pos[i], pos[i + 2]);
+    if (r > maxRadius) maxRadius = r;
+  }
+  assert.ok(
+    maxRadius >= MIN_PROP_STRUCTURAL_GAUGE - 1e-4,
+    `Expected rod radius >= ${MIN_PROP_STRUCTURAL_GAUGE}, got ${maxRadius}`
+  );
+
+  // 2. Shared shell studioLighting contract matches Diorama lighting system identically across all 5 rigs
+  const shellDefault = createDefaultStudioLightingConfig();
+  const dioramaDefault = createDefaultLightingShaderConfig();
+  assert.deepStrictEqual(shellDefault, dioramaDefault);
+  assert.equal(STUDIO_LIGHTING_PRESET_LIST.length, LIGHTING_RIG_PRESET_LIST.length);
+
+  for (const preset of STUDIO_LIGHTING_PRESET_LIST) {
+    const cfg = applyStudioLightingPreset(shellDefault, preset.id);
+    const shellVec = evaluateStudioLightVectors(cfg);
+    const dioramaRig = evaluateUnifiedLightingRig(cfg);
+    assert.deepStrictEqual(shellVec.keyPosition, dioramaRig.keyPosition);
+    assert.deepStrictEqual(shellVec.rimPosition, dioramaRig.rimPosition);
+    assert.equal(shellVec.keyColorHex, dioramaRig.keyColorHex);
+    assert.equal(shellVec.exposure, dioramaRig.exposure);
+  }
+
+  // 3. Unified prop catalog fits cleanly on the 8x8 tile world grid with finite, positive footprints
+  const catalog = buildUnifiedPropCatalog();
+  assert.ok(catalog.length >= 20);
+  for (const entry of catalog) {
+    assert.ok(
+      entry.footprint.width > 0 && entry.footprint.width <= 8,
+      `Prop ${entry.id} width ${entry.footprint.width} exceeds 8x8 grid`
+    );
+    assert.ok(
+      entry.footprint.height > 0 && entry.footprint.height <= 8,
+      `Prop ${entry.id} height ${entry.footprint.height} exceeds 8x8 grid`
+    );
+  }
+});
+
+
 
 
 

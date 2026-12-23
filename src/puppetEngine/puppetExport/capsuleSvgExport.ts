@@ -1,7 +1,7 @@
 import { computeBodyAdaptationFrame } from '../bodyAdaptation';
 import { buildCapsuleSvgPath, clamp, computeBentArmGeometry, computeCapsuleMetrics } from '../capsuleEngine';
 import { DIRECTION_META } from '../constants';
-import { getCapsuleHalfWidthAtY, shadeHex } from '../capsuleRenderer';
+import { evaluatePuppetLightingPass, getCapsuleHalfWidthAtY, shadeHex } from '../capsuleRenderer';
 import { buildLongCurtainSvg } from '../hairFlowRenderer';
 import type {
   CapsuleEvaluatedFrame,
@@ -16,6 +16,8 @@ import type {
   LegwearStyleId,
   NeckwearStyleId,
   OuterwearStyleId,
+  PuppetRenderContext,
+  PuppetStudioLightingConfig,
   WaistBeltStyleId,
   WristwearStyleId,
 } from '../types';
@@ -263,9 +265,11 @@ function renderPuppetSvgLayers(
   hiddenLayers: Set<CapsuleLayerId>,
   soloLayers: Set<CapsuleLayerId>,
   layerOpacity: Record<CapsuleLayerId, number>,
-  showRig: boolean
+  showRig: boolean,
+  lightingConfig?: PuppetStudioLightingConfig | null
 ): string {
   const { wardrobe, proportions, finish, physics } = preset;
+  const lightingPass = lightingConfig ? evaluatePuppetLightingPass(lightingConfig) : null;
   const m = computeCapsuleMetrics(proportions);
   const bodyAdapt = computeBodyAdaptationFrame(
     m,
@@ -276,8 +280,10 @@ function renderPuppetSvgLayers(
   );
   const isFront = frame.orientation === 'FRONT_34';
   const isGrey = finish === 'GREYSCALE_STUDY';
-  const ink = isGrey ? '#2A3136' : wardrobe.inkHex;
-  const sw = bodyAdapt.outlineWidth(wardrobe.inkWidth, 'outer');
+  const ink = isGrey
+    ? '#2A3136'
+    : lightingPass?.inkHexOverride ?? wardrobe.inkHex;
+  const sw = lightingPass && !lightingPass.showInkLines ? 0 : bodyAdapt.outlineWidth(wardrobe.inkWidth, 'outer');
 
   const wool = isGrey ? '#D6DADE' : wardrobe.woolBaseHex;
   const feet = isGrey ? '#BFC5CB' : wardrobe.feetTintHex;
@@ -448,10 +454,21 @@ function renderPuppetSvgLayers(
   for (const id of frame.drawOrder) {
     if (id === 'L01') {
       const s = frame.shadowScale;
+      const rx = 36 * proportions.capsuleWidth * s;
+      const ry = 10.5 * s;
+      const castDx = lightingPass ? lightingPass.shadowOffsetX * frame.mirrorX : 0;
+      const castDy = lightingPass ? lightingPass.shadowOffsetY : 0;
+      const castSvg =
+        lightingPass && lightingPass.shadowAlpha > 0.005 && (Math.abs(castDx) > 0.4 || Math.abs(castDy) > 0.2)
+          ? `<ellipse cx="${f(castDx)}" cy="${f(2.6 + castDy)}" rx="${f(rx * lightingPass.shadowStretchX)}" ry="${f(ry * 0.92)}" fill="#141216" opacity="${f(lightingPass.shadowAlpha * 0.55)}"/>`
+          : '';
+      const baseOp = lightingPass ? lightingPass.shadowAlpha : 0.34;
       out.push(
         wrap(
           'L01',
-          `<ellipse cx="0" cy="2" rx="${f(36 * proportions.capsuleWidth * s)}" ry="${f(10.5 * s)}" fill="#0C1214" opacity="0.34"/>`
+          baseOp > 0.005
+            ? `${castSvg}<ellipse cx="0" cy="2" rx="${f(rx)}" ry="${f(ry)}" fill="#0C1214" opacity="${f(baseOp)}"/>`
+            : ''
         )
       );
       if (isSeamlessUnclad && visible('L02') && visible('L05')) {
@@ -1200,7 +1217,7 @@ function renderPuppetSvgLayers(
   return out.join('\n');
 }
 
-/** Exports the active 4-way (or single-direction) Style 4 Felted Wool Capsule turnaround as standalone vector SVG */
+/** Exports the active 4-way (or single-direction) Style 4 Capsule turnaround as standalone vector SVG */
 export function renderStyle4VectorSvgSheet(params: {
   cw: number;
   ch: number;
@@ -1210,8 +1227,22 @@ export function renderStyle4VectorSvgSheet(params: {
   soloLayers: Set<CapsuleLayerId>;
   layerOpacity: Record<CapsuleLayerId, number>;
   showRig: boolean;
+  lightingConfig?: PuppetStudioLightingConfig | null;
+  renderContext?: PuppetRenderContext;
 }): string {
-  const { cw, ch, views, preset, hiddenLayers, soloLayers, layerOpacity, showRig } = params;
+  const {
+    cw,
+    ch,
+    views,
+    preset,
+    hiddenLayers,
+    soloLayers,
+    layerOpacity,
+    showRig,
+    lightingConfig,
+    renderContext = 'world_3d',
+  } = params;
+  const shaderMode = lightingConfig?.shaderMode ?? 'ligne_claire';
   const groups = views
     .map((v) => {
       const meta = DIRECTION_META[v.dir];
@@ -1222,7 +1253,8 @@ export function renderStyle4VectorSvgSheet(params: {
         hiddenLayers,
         soloLayers,
         layerOpacity,
-        showRig
+        showRig,
+        lightingConfig
       );
       return `<g data-direction="${v.dir}">
         <ellipse cx="${f(v.cx)}" cy="${f(v.floorY)}" rx="${f(54 * v.scale)}" ry="${f(18 * v.scale)}" fill="none" stroke="#52B3A6" stroke-opacity="0.3"/>
@@ -1235,7 +1267,7 @@ export function renderStyle4VectorSvgSheet(params: {
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${cw} ${ch}">
+<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${cw} ${ch}" data-shader-mode="${shaderMode}" data-render-context="${renderContext}">
   <rect width="100%" height="100%" fill="#0E1617"/>
   ${groups}
 </svg>`;

@@ -1705,3 +1705,62 @@ export const CAST_PRESETS: CapsuleRigPreset[] = [
 ];
 
 export const DEFAULT_PRESET: CapsuleRigPreset = CAST_PRESETS[0];
+
+/** Unified Ligne Claire architectural & puppet baseline constants (Domain 1–5 alignment) */
+export const LIGNE_CLAIRE_INK_HEX = '#2B1B17';
+export const LIGNE_CLAIRE_TIER1_OUTLINE = 2.25;
+export const LIGNE_CLAIRE_TIER2_INTERIOR = 1.35;
+/** Minimum interior solid fill / bar gauge in puppet canvas units so eyewear, straps, and handles never crush */
+export const PUPPET_MIN_DETAIL_GAUGE = 2.2;
+/** Standard character ground navigation footprint in 8x8 building grid tiles */
+export const PUPPET_WORLD_FOOTPRINT_TILES = 1;
+
+export interface PuppetLightingRigPalette {
+  rimHex: string;
+  shadeHex: string;
+  ambientHex: string;
+  ambientStrength: number;
+  warmth: number;
+}
+
+export const PUPPET_LIGHTING_RIG_PALETTES: Record<
+  'morning_cafe' | 'midday_sun' | 'golden_hour' | 'twilight_candle' | 'studio_neutral',
+  PuppetLightingRigPalette
+> = {
+  morning_cafe: {
+    rimHex: '#FFE2BE',
+    shadeHex: '#354354',
+    ambientHex: '#FFDCC0',
+    ambientStrength: 0.08,
+    warmth: 0.35,
+  },
+  midday_sun: {
+    rimHex: '#FFF8EB',
+    shadeHex: '#2F414D',
+    ambientHex: '#EFF6F8',
+    ambientStrength: 0.04,
+    warmth: 0.1,
+  },
+  golden_hour: {
+    rimHex: '#FFD08E',
+    shadeHex: '#2A3A48',
+    ambientHex: '#FFBE78',
+    ambientStrength: 0.12,
+    warmth: 0.65,
+  },
+  twilight_candle: {
+    rimHex: '#F7B464',
+    shadeHex: '#18243C',
+    ambientHex: '#4E6B9C',
+    ambientStrength: 0.22,
+    warmth: 0.9,
+  },
+  studio_neutral: {
+    rimHex: '#FFFDF8',
+    shadeHex: '#2D343A',
+    ambientHex: '#F6F7F8',
+    ambientStrength: 0.02,
+    warmth: 0.05,
+  },
+};
+

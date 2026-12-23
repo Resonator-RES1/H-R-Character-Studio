@@ -10,10 +10,24 @@ import {
   FRONT_AUTO_DEPTH_ORDER,
   BACK_AUTO_DEPTH_ORDER,
   LAYER_MANIFEST,
+  LIGNE_CLAIRE_INK_HEX,
+  PUPPET_LIGHTING_RIG_PALETTES,
+  PUPPET_MIN_DETAIL_GAUGE,
+  PUPPET_WORLD_FOOTPRINT_TILES,
   RIG_VERSION,
   SIMULATION_ANIM_PRESETS,
   UNCLAD_WARDROBE,
 } from '../constants';
+import {
+  evaluatePuppetLightingPass,
+  resolveEffectiveStickerEnabled,
+} from '../capsuleRenderer';
+import {
+  STUDIO_LIGHTING_PRESET_LIST,
+  STUDIO_SHADER_MODE_OPTIONS,
+  applyStudioLightingPreset,
+  createDefaultStudioLightingConfig,
+} from '../../shell/studioLighting';
 import {
   ANIMATION_SCHEMA_VERSION,
   applyVolumeSquash,
@@ -1513,3 +1527,92 @@ test('Composable body expressions drive lively non-stiff arm lift, side tilt, an
     assert.equal(svg.includes('NaN'), false, `Unexpected NaN in SVG export for ${id}`);
   }
 });
+
+test('Studio Lighting & Ligne Claire unification: shader modes, lighting rigs, World-mode sticker disable, and 12-layer SVG parity', () => {
+  assert.equal(LIGNE_CLAIRE_INK_HEX, '#2B1B17');
+  assert.equal(PUPPET_WORLD_FOOTPRINT_TILES, 1);
+  assert.ok(PUPPET_MIN_DETAIL_GAUGE >= 2.0);
+
+  // 1. World-mode Sticker Border invariant: always off in world_3d, respected in portrait_ui
+  assert.equal(resolveEffectiveStickerEnabled(true, 'world_3d'), false);
+  assert.equal(resolveEffectiveStickerEnabled(false, 'world_3d'), false);
+  assert.equal(resolveEffectiveStickerEnabled(true, 'portrait_ui'), true);
+  assert.equal(resolveEffectiveStickerEnabled(false, 'portrait_ui'), false);
+
+  // 2. All 5 Studio shader modes evaluate deterministically and preserve non-destructive material grain outside Ligne Claire / Clay
+  const baseLighting = createDefaultStudioLightingConfig('golden_hour', 'ligne_claire');
+  for (const modeOpt of STUDIO_SHADER_MODE_OPTIONS) {
+    const pass = evaluatePuppetLightingPass({ ...baseLighting, shaderMode: modeOpt.id });
+    assert.equal(pass.shaderMode, modeOpt.id);
+    if (modeOpt.id === 'ligne_claire') {
+      assert.equal(pass.flattenMicroNoise, true);
+      assert.equal(pass.suppressSpecularAndHalo, true);
+      assert.equal(pass.inkHexOverride, LIGNE_CLAIRE_INK_HEX);
+      assert.equal(pass.isClayMatte, false);
+    } else if (modeOpt.id === 'clay_matte') {
+      assert.equal(pass.flattenMicroNoise, true);
+      assert.equal(pass.isClayMatte, true);
+      assert.equal(pass.inkHexOverride, null);
+    } else {
+      assert.equal(pass.flattenMicroNoise, false);
+      assert.equal(pass.suppressSpecularAndHalo, false);
+      assert.equal(pass.inkHexOverride, null);
+    }
+  }
+
+  // 3. All 5 Studio lighting rigs map to distinct palettes and sun azimuth shifts cast shadows
+  for (const rig of STUDIO_LIGHTING_PRESET_LIST) {
+    assert.ok(PUPPET_LIGHTING_RIG_PALETTES[rig.id], `Missing puppet palette for ${rig.id}`);
+    const rigCfg = applyStudioLightingPreset(baseLighting, rig.id);
+    const pass = evaluatePuppetLightingPass(rigCfg);
+    assert.equal(pass.presetId, rig.id);
+    assert.ok(Number.isFinite(pass.shadowOffsetX));
+    assert.ok(Number.isFinite(pass.exposureGain));
+  }
+
+  const eastSun = evaluatePuppetLightingPass({ ...baseLighting, keyAzimuthDeg: 45, shadowsEnabled: true });
+  const westSun = evaluatePuppetLightingPass({ ...baseLighting, keyAzimuthDeg: -45, shadowsEnabled: true });
+  assert.ok(eastSun.shadowOffsetX < 0 && westSun.shadowOffsetX > 0, 'Opposite sun azimuths must cast foot shadows in opposite directions');
+
+  const noShadow = evaluatePuppetLightingPass({ ...baseLighting, shadowsEnabled: false, showInkLines: false });
+  assert.equal(noShadow.shadowAlpha, 0);
+  assert.equal(noShadow.shadowOffsetX, 0);
+  assert.equal(noShadow.showInkLines, false);
+
+  // 4. 12-layer Z-order stays strictly symmetric across Front (SE/SW) and Rear (NE/NW) quadrants
+  const barista = getPresetById('b1_terracotta');
+  const depthSE = solveCapsuleDepthOrder('SE');
+  const depthSW = solveCapsuleDepthOrder('SW');
+  const depthNE = solveCapsuleDepthOrder('NE');
+  const depthNW = solveCapsuleDepthOrder('NW');
+  assert.deepStrictEqual(depthSE.ordered, depthSW.ordered);
+  assert.deepStrictEqual(depthNE.ordered, depthNW.ordered);
+  assert.deepStrictEqual(depthSE.ordered, FRONT_AUTO_DEPTH_ORDER);
+  assert.deepStrictEqual(depthNE.ordered, BACK_AUTO_DEPTH_ORDER);
+  assert.equal(depthSE.ordered.length, 12);
+  assert.equal(depthNE.culled.has('L08'), true);
+  assert.equal(depthNE.culled.has('L09'), true);
+
+  // 5. SVG vector sheet in Ligne Claire world_3d context emits Tier 1 espresso ink and context metadata
+  const defaultOpacity = Object.fromEntries(
+    LAYER_MANIFEST.map((layer) => [layer.id, 1])
+  ) as Record<CapsuleLayerId, number>;
+  const frameSE = evaluateCapsuleRig(barista, 'Idle', 0, { direction: 'SE', staticPoseOnly: true });
+  const svgWorld = renderStyle4VectorSvgSheet({
+    cw: 360,
+    ch: 360,
+    views: [{ dir: 'SE', cx: 180, floorY: 280, scale: 1.2, frame: frameSE }],
+    preset: barista,
+    hiddenLayers: new Set(),
+    soloLayers: new Set(),
+    layerOpacity: defaultOpacity,
+    showRig: false,
+    lightingConfig: baseLighting,
+    renderContext: 'world_3d',
+  });
+  assert.ok(svgWorld.includes('data-shader-mode="ligne_claire"'));
+  assert.ok(svgWorld.includes('data-render-context="world_3d"'));
+  assert.ok(svgWorld.includes(LIGNE_CLAIRE_INK_HEX));
+  assert.equal(svgWorld.includes('NaN'), false);
+});
+

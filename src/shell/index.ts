@@ -28,3 +28,17 @@ export {
   unlockStudioAudio,
   type StudioSfxCue,
 } from './stage/studioAudio';
+export {
+  applyStudioLightingPreset,
+  createDefaultStudioLightingConfig,
+  evaluateStudioLightVectors,
+  STUDIO_LIGHTING_PRESET_LIST,
+  STUDIO_LIGHTING_PRESETS,
+  STUDIO_SHADER_MODE_OPTIONS,
+  type StudioLightingPresetId,
+  type StudioLightingPresetMeta,
+  type StudioLightingShaderConfig,
+  type StudioLightVectors,
+  type StudioShaderMode,
+  type StudioToneMappingMode,
+} from './studioLighting';

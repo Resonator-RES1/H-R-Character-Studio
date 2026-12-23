@@ -8,12 +8,20 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Sun,
   Wind,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { SIMULATION_ANIM_PRESETS } from '../puppetEngine/constants';
 import type { StageRenderMode } from '../shell/stage/dioramaMath';
+import {
+  applyStudioLightingPreset,
+  STUDIO_LIGHTING_PRESET_LIST,
+  STUDIO_LIGHTING_PRESETS,
+  STUDIO_SHADER_MODE_OPTIONS,
+  type StudioLightingShaderConfig,
+} from '../shell/studioLighting';
 import type { ActiveViewFilter, AnimPresetId, Direction4 } from '../puppetEngine/types';
 
 const VIEW_OPTIONS: { id: ActiveViewFilter; label: string; title: string }[] = [
@@ -63,9 +71,11 @@ interface StageToolbarProps {
   onToggleDebugDepth: () => void;
   useStickerFilter: boolean;
   onToggleSticker: () => void;
+  lightingConfig?: StudioLightingShaderConfig;
+  onLightingConfigChange?: (next: StudioLightingShaderConfig) => void;
 }
 
-type OpenPopover = 'MOTION' | 'VIEW' | 'DISPLAY' | null;
+type OpenPopover = 'MOTION' | 'VIEW' | 'LIGHT' | 'DISPLAY' | null;
 
 export const StageToolbar = React.memo(function StageToolbar({
   activeView,
@@ -97,6 +107,8 @@ export const StageToolbar = React.memo(function StageToolbar({
   onToggleDebugDepth,
   useStickerFilter,
   onToggleSticker,
+  lightingConfig,
+  onLightingConfigChange,
 }: StageToolbarProps) {
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -251,6 +263,146 @@ export const StageToolbar = React.memo(function StageToolbar({
         </div>
       )}
 
+      {/* Studio Lighting & Shader Popover (Synced across Puppet, Rooms, Props & Swatches) */}
+      {openPopover === 'LIGHT' && lightingConfig && onLightingConfigChange && (
+        <div
+          role="dialog"
+          aria-label="Studio lighting and shader options"
+          className="absolute bottom-full right-0 mb-2.5 w-[292px] max-w-[calc(100vw-24px)] rounded-xl bg-[#10191A]/98 border border-white/[0.11] shadow-[0_16px_44px_rgba(0,0,0,0.58)] p-3.5 space-y-3"
+        >
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-medium text-[#F7F1E5]/55">Shader Mode</span>
+            <div className="grid grid-cols-3 gap-1">
+              {STUDIO_SHADER_MODE_OPTIONS.map((opt) => {
+                const active = lightingConfig.shaderMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.summary}
+                    onClick={() =>
+                      onLightingConfigChange({ ...lightingConfig, shaderMode: opt.id })
+                    }
+                    className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#D4603A] text-[#F7F1E5]'
+                        : 'bg-white/[0.05] text-[#F7F1E5]/70 hover:text-[#F7F1E5] hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
+            <span className="text-[11px] font-medium text-[#F7F1E5]/55">Lighting Rig</span>
+            <div className="grid grid-cols-3 gap-1">
+              {STUDIO_LIGHTING_PRESET_LIST.map((rig) => {
+                const active = lightingConfig.presetId === rig.id;
+                return (
+                  <button
+                    key={rig.id}
+                    type="button"
+                    title={rig.description}
+                    onClick={() =>
+                      onLightingConfigChange(applyStudioLightingPreset(lightingConfig, rig.id))
+                    }
+                    className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#52B3A6]/28 text-[#8AE0D4] border border-[#52B3A6]/40'
+                        : 'bg-white/[0.05] text-[#F7F1E5]/70 hover:text-[#F7F1E5] hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {rig.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#F7F1E5]/70">Sun Angle</span>
+                <span className="font-mono tabular-nums text-[#8AE0D4]">
+                  {Math.round(lightingConfig.keyAzimuthDeg)}°
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Sun angle"
+                min={-180}
+                max={180}
+                step={2}
+                value={lightingConfig.keyAzimuthDeg}
+                onChange={(e) =>
+                  onLightingConfigChange({
+                    ...lightingConfig,
+                    keyAzimuthDeg: parseFloat(e.target.value),
+                  })
+                }
+                className="w-full studio-slider-standalone"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#F7F1E5]/70">Exposure</span>
+                <span className="font-mono tabular-nums text-[#8AE0D4]">
+                  {lightingConfig.exposure.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Exposure"
+                min={0.55}
+                max={1.45}
+                step={0.02}
+                value={lightingConfig.exposure}
+                onChange={(e) =>
+                  onLightingConfigChange({
+                    ...lightingConfig,
+                    exposure: parseFloat(e.target.value),
+                  })
+                }
+                className="w-full studio-slider-standalone"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-0.5 text-[11px] text-[#F7F1E5]/80">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={lightingConfig.showInkLines}
+                  onChange={(e) =>
+                    onLightingConfigChange({
+                      ...lightingConfig,
+                      showInkLines: e.target.checked,
+                    })
+                  }
+                  className="w-3.5 h-3.5 accent-[#52B3A6] rounded"
+                />
+                <span>Ink Lines</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={lightingConfig.shadowsEnabled}
+                  onChange={(e) =>
+                    onLightingConfigChange({
+                      ...lightingConfig,
+                      shadowsEnabled: e.target.checked,
+                    })
+                  }
+                  className="w-3.5 h-3.5 accent-[#52B3A6] rounded"
+                />
+                <span>Ground Shadow</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Display & Overlays Popover */}
       {openPopover === 'DISPLAY' && (
         <div
@@ -313,11 +465,28 @@ export const StageToolbar = React.memo(function StageToolbar({
                 className="w-4 h-4 accent-[#52B3A6] rounded"
               />
             </label>
-            <label className="flex items-center justify-between py-1.5 cursor-pointer text-xs text-[#F7F1E5]/85 hover:text-[#F7F1E5]">
-              <span>Sticker Border</span>
+            <label
+              className={`flex items-center justify-between py-1.5 text-xs ${
+                stageMode === '3D'
+                  ? 'opacity-50 cursor-not-allowed text-[#F7F1E5]/60'
+                  : 'cursor-pointer text-[#F7F1E5]/85 hover:text-[#F7F1E5]'
+              }`}
+              title={
+                stageMode === '3D'
+                  ? 'Sticker Border is automatically disabled in 3D World Mode'
+                  : 'Die-cut sticker border (Portrait / UI only)'
+              }
+            >
+              <span>
+                Sticker Border{' '}
+                {stageMode === '3D' && (
+                  <span className="text-[10px] text-[#8AE0D4]">(Off in 3D)</span>
+                )}
+              </span>
               <input
                 type="checkbox"
-                checked={useStickerFilter}
+                checked={stageMode === '3D' ? false : useStickerFilter}
+                disabled={stageMode === '3D'}
                 onChange={onToggleSticker}
                 className="w-4 h-4 accent-[#52B3A6] rounded"
               />
@@ -465,8 +634,27 @@ export const StageToolbar = React.memo(function StageToolbar({
 
         <div aria-hidden="true" className="h-4 w-px bg-white/[0.09] shrink-0" />
 
-        {/* 4. Bones + Display popover */}
+        {/* 4. Lighting/Shader + Bones + Display popover */}
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {lightingConfig && onLightingConfigChange && (
+            <button
+              type="button"
+              aria-expanded={openPopover === 'LIGHT'}
+              onClick={() => setOpenPopover((cur) => (cur === 'LIGHT' ? null : 'LIGHT'))}
+              title={`Shader: ${lightingConfig.shaderMode} · Rig: ${STUDIO_LIGHTING_PRESETS[lightingConfig.presetId]?.label ?? lightingConfig.presetId}`}
+              className={`flex items-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                openPopover === 'LIGHT'
+                  ? 'bg-[#E3B261]/22 text-[#F2CA85]'
+                  : 'text-[#F7F1E5]/70 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5 text-[#E3B261]" />
+              <span className="hidden md:inline">
+                {STUDIO_SHADER_MODE_OPTIONS.find((o) => o.id === lightingConfig.shaderMode)?.shortLabel ??
+                  'Ligne Claire'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={showRig}

@@ -260,9 +260,21 @@ export function paintPack05ASwatchCanvas(
   const rand = mulberry32(seedFromSlotId(swatchId, resolved.seedOffset));
   const scale = size / 256;
   const seamAlpha = (base: number) => Math.min(1, base * resolved.seamOpacityScale);
+  const isLigneClaire = resolved.shaderMode === 'ligne_claire';
 
   switch (swatchId) {
     case 'prop_brass': {
+      if (isLigneClaire) {
+        // Flat Ligne Claire matte antique brass fill + crisp architectural lip trim (zero micro-noise)
+        ctx.fillStyle = '#C99642';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = `rgba(92, 56, 20, ${seamAlpha(0.24).toFixed(3)})`;
+        ctx.fillRect(0, size - 6 * scale, size, 6 * scale);
+        ctx.fillStyle = '#DFB464';
+        ctx.fillRect(0, 0, size, 4 * scale);
+        break;
+      }
+
       // Warm antique gold base with soft brushed directional sheen & diffused watercolor highlights
       const baseGrad = ctx.createLinearGradient(0, 0, size, size * 0.85);
       baseGrad.addColorStop(0.0, '#D8A650');
@@ -315,6 +327,17 @@ export function paintPack05ASwatchCanvas(
     }
 
     case 'prop_copper': {
+      if (isLigneClaire) {
+        // Flat Ligne Claire matte roasted copper with crisp edge band (zero blooms/rings)
+        ctx.fillStyle = '#B86B43';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#C97F56';
+        ctx.fillRect(0, 0, size, 5 * scale);
+        ctx.fillStyle = '#8F4C2B';
+        ctx.fillRect(0, size - 7 * scale, size, 7 * scale);
+        break;
+      }
+
       // Muted warm copper/bronze with crease patina shading and soft rim warmth
       const grad = ctx.createLinearGradient(0, 0, 0, size);
       grad.addColorStop(0.0, '#D48A5E'); // warm rim catchlight
@@ -365,55 +388,57 @@ export function paintPack05ASwatchCanvas(
     }
 
     case 'prop_burlap': {
-      // Matte tan/oatmeal coarse woven burlap with crosshatch fibers, soft seam folds & coffee-bean stencil
+      // Matte tan/oatmeal burlap base (zero fiber flecks in Ligne Claire; keeps crisp bean stencil)
       ctx.fillStyle = '#C9AF86';
       ctx.fillRect(0, 0, size, size);
 
-      // Soft gouache fabric fold shading
-      const foldGrad = ctx.createLinearGradient(0, 0, size, size);
-      foldGrad.addColorStop(0.0, 'rgba(244, 232, 204, 0.16)');
-      foldGrad.addColorStop(0.45, 'rgba(130, 96, 58, 0.08)');
-      foldGrad.addColorStop(0.75, 'rgba(92, 64, 38, 0.18)');
-      foldGrad.addColorStop(1.0, 'rgba(244, 232, 204, 0.14)');
-      ctx.fillStyle = foldGrad;
-      ctx.fillRect(0, 0, size, size);
+      if (!isLigneClaire) {
+        // Soft gouache fabric fold shading
+        const foldGrad = ctx.createLinearGradient(0, 0, size, size);
+        foldGrad.addColorStop(0.0, 'rgba(244, 232, 204, 0.16)');
+        foldGrad.addColorStop(0.45, 'rgba(130, 96, 58, 0.08)');
+        foldGrad.addColorStop(0.75, 'rgba(92, 64, 38, 0.18)');
+        foldGrad.addColorStop(1.0, 'rgba(244, 232, 204, 0.14)');
+        ctx.fillStyle = foldGrad;
+        ctx.fillRect(0, 0, size, size);
 
-      // Crosshatch warp & weft jute weave (muted 28-36% interior ink hierarchy)
-      const step = Math.max(4, Math.round(7 * scale));
-      const weftAlpha = seamAlpha(0.28);
-      const warpAlpha = seamAlpha(0.24);
-      for (let y = 0; y < size; y += step) {
-        const jitter = (rand() - 0.5) * 1.1 * scale;
-        ctx.strokeStyle =
-          (y / step) % 2 === 0
-            ? `rgba(118, 86, 54, ${weftAlpha.toFixed(3)})`
-            : 'rgba(240, 224, 192, 0.22)';
-        ctx.lineWidth = (1.6 + rand() * 0.7) * scale;
-        ctx.beginPath();
-        ctx.moveTo(0, y + jitter);
-        ctx.lineTo(size, y + jitter);
-        ctx.stroke();
-      }
-      for (let x = 0; x < size; x += step) {
-        const jitter = (rand() - 0.5) * 1.1 * scale;
-        ctx.strokeStyle =
-          (x / step) % 2 === 0
-            ? `rgba(104, 74, 46, ${warpAlpha.toFixed(3)})`
-            : 'rgba(242, 226, 196, 0.18)';
-        ctx.lineWidth = (1.5 + rand() * 0.6) * scale;
-        ctx.beginPath();
-        ctx.moveTo(x + jitter, 0);
-        ctx.lineTo(x + jitter, size);
-        ctx.stroke();
-      }
+        // Crosshatch warp & weft jute weave (muted 28-36% interior ink hierarchy)
+        const step = Math.max(4, Math.round(7 * scale));
+        const weftAlpha = seamAlpha(0.28);
+        const warpAlpha = seamAlpha(0.24);
+        for (let y = 0; y < size; y += step) {
+          const jitter = (rand() - 0.5) * 1.1 * scale;
+          ctx.strokeStyle =
+            (y / step) % 2 === 0
+              ? `rgba(118, 86, 54, ${weftAlpha.toFixed(3)})`
+              : 'rgba(240, 224, 192, 0.22)';
+          ctx.lineWidth = (1.6 + rand() * 0.7) * scale;
+          ctx.beginPath();
+          ctx.moveTo(0, y + jitter);
+          ctx.lineTo(size, y + jitter);
+          ctx.stroke();
+        }
+        for (let x = 0; x < size; x += step) {
+          const jitter = (rand() - 0.5) * 1.1 * scale;
+          ctx.strokeStyle =
+            (x / step) % 2 === 0
+              ? `rgba(104, 74, 46, ${warpAlpha.toFixed(3)})`
+              : 'rgba(242, 226, 196, 0.18)';
+          ctx.lineWidth = (1.5 + rand() * 0.6) * scale;
+          ctx.beginPath();
+          ctx.moveTo(x + jitter, 0);
+          ctx.lineTo(x + jitter, size);
+          ctx.stroke();
+        }
 
-      // Coarse fiber flecks
-      const flecks = Math.max(30, Math.round(75 * resolved.grainIntensity));
-      for (let i = 0; i < flecks; i++) {
-        const fx = rand() * size;
-        const fy = rand() * size;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(84, 58, 34, 0.20)' : 'rgba(246, 235, 210, 0.24)';
-        ctx.fillRect(fx, fy, (2 + rand() * 4) * scale, 1.4 * scale);
+        // Coarse fiber flecks
+        const flecks = Math.max(30, Math.round(75 * resolved.grainIntensity));
+        for (let i = 0; i < flecks; i++) {
+          const fx = rand() * size;
+          const fy = rand() * size;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(84, 58, 34, 0.20)' : 'rgba(246, 235, 210, 0.24)';
+          ctx.fillRect(fx, fy, (2 + rand() * 4) * scale, 1.4 * scale);
+        }
       }
 
       // Subtle dark coffee-bean burlap stencil badge centered on sack face
@@ -456,31 +481,33 @@ export function paintPack05ASwatchCanvas(
       ctx.fillStyle = '#2A3032';
       ctx.fillRect(0, 0, size, size);
 
-      // Subtle slate vignette
-      const vig = ctx.createRadialGradient(
-        size * 0.5,
-        size * 0.45,
-        size * 0.12,
-        size * 0.5,
-        size * 0.5,
-        size * 0.72
-      );
-      vig.addColorStop(0, 'rgba(72, 82, 86, 0.16)');
-      vig.addColorStop(1, 'rgba(20, 24, 26, 0.42)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, size, size);
-
-      // Dusty chalk-wipe clouds
-      const wipes = Math.max(8, Math.round(16 * resolved.grainIntensity));
-      for (let i = 0; i < wipes; i++) {
-        const wx = 18 * scale + rand() * (size - 36 * scale);
-        const wy = 18 * scale + rand() * (size - 36 * scale);
-        const wr = (18 + rand() * 32) * scale;
-        const g = ctx.createRadialGradient(wx, wy, 1, wx, wy, wr);
-        g.addColorStop(0, 'rgba(226, 224, 214, 0.085)');
-        g.addColorStop(1, 'rgba(226, 224, 214, 0)');
-        ctx.fillStyle = g;
+      if (!isLigneClaire) {
+        // Subtle slate vignette
+        const vig = ctx.createRadialGradient(
+          size * 0.5,
+          size * 0.45,
+          size * 0.12,
+          size * 0.5,
+          size * 0.5,
+          size * 0.72
+        );
+        vig.addColorStop(0, 'rgba(72, 82, 86, 0.16)');
+        vig.addColorStop(1, 'rgba(20, 24, 26, 0.42)');
+        ctx.fillStyle = vig;
         ctx.fillRect(0, 0, size, size);
+
+        // Dusty chalk-wipe clouds
+        const wipes = Math.max(8, Math.round(16 * resolved.grainIntensity));
+        for (let i = 0; i < wipes; i++) {
+          const wx = 18 * scale + rand() * (size - 36 * scale);
+          const wy = 18 * scale + rand() * (size - 36 * scale);
+          const wr = (18 + rand() * 32) * scale;
+          const g = ctx.createRadialGradient(wx, wy, 1, wx, wy, wr);
+          g.addColorStop(0, 'rgba(226, 224, 214, 0.085)');
+          g.addColorStop(1, 'rgba(226, 224, 214, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, size, size);
+        }
       }
 
       // Inner warm-oak frame margin border so board cards stay crisp even without extra frame meshes
@@ -544,6 +571,15 @@ export function paintPack05ASwatchCanvas(
     }
 
     case 'prop_ceramic': {
+      if (isLigneClaire) {
+        // Clean flat matte ceramic stoneware fill with crisp foot band (zero speckles)
+        ctx.fillStyle = '#EFE5D2';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#DFD1B8';
+        ctx.fillRect(0, size - 12 * scale, size, 12 * scale);
+        break;
+      }
+
       // Soft cream/warm stone-beige glaze with faint kiln speckling & soft edge catchlights
       const grad = ctx.createLinearGradient(0, 0, size, size);
       grad.addColorStop(0.0, '#F7EFE0');
@@ -585,6 +621,17 @@ export function paintPack05ASwatchCanvas(
     }
 
     case 'prop_terracotta_pot': {
+      if (isLigneClaire) {
+        // Flat Ligne Claire matte terracotta fill with clean base shadow collar (zero mottling)
+        ctx.fillStyle = '#C4512D';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#D16441';
+        ctx.fillRect(0, 0, size, 8 * scale);
+        ctx.fillStyle = '#9D3D20';
+        ctx.fillRect(0, size - 14 * scale, size, 14 * scale);
+        break;
+      }
+
       // Matte earthen terracotta clay (#C4512D family) with dust/moisture vertical gradient toward base
       const grad = ctx.createLinearGradient(0, 0, 0, size);
       grad.addColorStop(0.0, '#D46A46'); // dry warm rim
@@ -694,14 +741,16 @@ export function paintPack05ASwatchCanvas(
         ctx.fill();
       }
 
-      // Soft woven weft ribs & fiber stippling
-      const weftStep = Math.max(3, Math.round(4 * scale));
-      for (let y = 0; y < size; y += weftStep) {
-        ctx.fillStyle =
-          (y / weftStep) % 2 === 0
-            ? `rgba(68, 38, 24, ${seamAlpha(0.13).toFixed(3)})`
-            : 'rgba(250, 236, 206, 0.08)';
-        ctx.fillRect(0, y, size, 1.5 * scale);
+      // Soft woven weft ribs & fiber stippling (omitted in Ligne Claire so geometric blocks stay clean)
+      if (!isLigneClaire) {
+        const weftStep = Math.max(3, Math.round(4 * scale));
+        for (let y = 0; y < size; y += weftStep) {
+          ctx.fillStyle =
+            (y / weftStep) % 2 === 0
+              ? `rgba(68, 38, 24, ${seamAlpha(0.13).toFixed(3)})`
+              : 'rgba(250, 236, 206, 0.08)';
+          ctx.fillRect(0, y, size, 1.5 * scale);
+        }
       }
 
       // Gentle knotted fringe tinting along left & right edges
@@ -755,13 +804,15 @@ export function paintPack05ASwatchCanvas(
         ctx.translate(lx, ly);
         ctx.rotate(angle);
 
-        // Soft feathered edge aura (matching leaf hue at low alpha — never white!)
-        ctx.fillStyle = 'rgba(66, 93, 56, 0.28)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx + 2.4 * scale, ry + 1.8 * scale, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (!isLigneClaire) {
+          // Soft feathered edge aura (matching leaf hue at low alpha — never white!)
+          ctx.fillStyle = 'rgba(66, 93, 56, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx + 2.4 * scale, ry + 1.8 * scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-        // Main gouache leaf body
+        // Main botanical leaf body
         ctx.fillStyle = fill;
         ctx.beginPath();
         ctx.moveTo(-rx, 0);
@@ -769,6 +820,11 @@ export function paintPack05ASwatchCanvas(
         ctx.quadraticCurveTo(0, ry * 1.25, -rx, 0);
         ctx.closePath();
         ctx.fill();
+        if (isLigneClaire) {
+          ctx.strokeStyle = '#2B1B17';
+          ctx.lineWidth = 1.3 * scale;
+          ctx.stroke();
+        }
 
         // Subtle warm-sage highlight half
         ctx.fillStyle = 'rgba(176, 198, 134, 0.22)';

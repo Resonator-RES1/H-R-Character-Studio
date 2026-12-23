@@ -2501,10 +2501,16 @@ export function compileCompositeScene(
     const { extOuter: extOuterB, extInner: extInnerB } = computeFaceMiterExt(e, 'B');
 
     const abutsArchA = vA.edges.some(
-      (oe) => oe.kind === 'archway' && oe.orientation === e.orientation
+      (oe) =>
+        oe.kind === 'archway' &&
+        oe.orientation === e.orientation &&
+        getEdgeDividerStyle(oe) === 'solid'
     );
     const abutsArchB = vB.edges.some(
-      (oe) => oe.kind === 'archway' && oe.orientation === e.orientation
+      (oe) =>
+        oe.kind === 'archway' &&
+        oe.orientation === e.orientation &&
+        getEdgeDividerStyle(oe) === 'solid'
     );
 
     const fusedCapA = vA.kind !== 'End';
@@ -2860,6 +2866,16 @@ export function compileCompositeScene(
               ? 'cap-l'
               : 'cap-seam';
 
+    const interiorDadoSlots = activeEdges
+      .map((e) => wallById.get(e.id)?.interiorBaseboardSlot ?? archById.get(e.id)?.interiorBaseboardSlot)
+      .filter((s): s is MaterialSlotId => Boolean(s));
+    const chosenInteriorDadoSlot: MaterialSlotId =
+      chosenBodySlot === 'cut_stone'
+        ? 'cut_stone'
+        : interiorDadoSlots.includes('umber_timber')
+          ? 'umber_timber'
+          : (interiorDadoSlots[0] ?? 'terracotta_brick');
+
     capJunctions.push({
       id: `${idPrefix}-${v.key}`,
       vx: v.x,
@@ -2878,7 +2894,7 @@ export function compileCompositeScene(
       wallBodySlot: chosenBodySlot,
       wallCapSlot: chosenCapSlot,
       exteriorDadoSlot: chosenBodySlot === 'cut_stone' ? 'cut_stone' : 'terracotta_brick',
-      interiorBaseboardSlot: chosenBodySlot === 'cut_stone' ? 'cut_stone' : 'terracotta_brick',
+      interiorBaseboardSlot: chosenInteriorDadoSlot,
       fusedN: nState.fused,
       fusedE: eState.fused,
       fusedS: sState.fused,

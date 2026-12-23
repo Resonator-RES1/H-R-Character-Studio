@@ -1121,3 +1121,84 @@ export interface AnimationSheetPayload {
   clips: AnimationClip[];
 }
 
+export type PuppetShaderMode =
+  | 'ligne_claire'
+  | 'storybook_toon'
+  | 'studio_pbr'
+  | 'gouache_phong'
+  | 'clay_matte';
+
+export type PuppetToneMappingMode = 'aces' | 'reinhard' | 'none';
+
+export type PuppetLightingPresetId =
+  | 'golden_hour'
+  | 'morning_cafe'
+  | 'midday_sun'
+  | 'twilight_candle'
+  | 'studio_neutral';
+
+/**
+ * Rendering target context:
+ * - 'portrait_ui': 2D Studio inspection / character card (Sticker Border permitted when enabled).
+ * - 'world_3d': 3D Diorama turntable & transparent game-world sprite/SVG exports (Sticker Border auto-disabled).
+ */
+export type PuppetRenderContext = 'portrait_ui' | 'world_3d';
+
+/**
+ * Structurally compatible with StudioLightingShaderConfig so the 18 flat puppetEngine
+ * runtime files remain 100% self-contained without importing from src/shell.
+ */
+export interface PuppetStudioLightingConfig {
+  presetId: PuppetLightingPresetId;
+  shaderMode: PuppetShaderMode;
+  toneMapping: PuppetToneMappingMode;
+  exposure: number;
+  keyAzimuthDeg: number;
+  keyElevationDeg: number;
+  keyIntensity: number;
+  ambientIntensity: number;
+  rimIntensity: number;
+  warmLampIntensity: number;
+  toonBands: number;
+  roughnessScale: number;
+  rimScale: number;
+  showInkLines: boolean;
+  shadowsEnabled: boolean;
+}
+
+export interface PuppetLightingPassResult {
+  shaderMode: PuppetShaderMode;
+  presetId: PuppetLightingPresetId;
+  /** True when micro-noise surface textures (felt, canvas, chalk, wash, oil) must flatten to crisp matte fills */
+  flattenMicroNoise: boolean;
+  /** True when specular glints and soft felt halos should be suppressed */
+  suppressSpecularAndHalo: boolean;
+  /** True when rendering neutral clay sculpture audit finish */
+  isClayMatte: boolean;
+  /** Effective outer contour ink hex (unified to #2B1B17 espresso in Ligne Claire) */
+  inkHexOverride: string | null;
+  /** Normalized 2D key-light vector in puppet-local space (+X right, -Y up) */
+  sunDirX: number;
+  sunDirY: number;
+  /** Grounded directional drop shadow offset in puppet-local units */
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  /** Grounded directional drop shadow stretch scale along cast axis */
+  shadowStretchX: number;
+  shadowAlpha: number;
+  /** Sunlit directional rim highlight tint and opacity */
+  rimHex: string;
+  rimAlpha: number;
+  /** Opposite-side soft cel/tonal inner shadow tint and opacity */
+  shadeHex: string;
+  shadeAlpha: number;
+  /** Ambient lighting rig wash tint and opacity */
+  ambientHex: string;
+  ambientAlpha: number;
+  /** Exposure brightness multiplier clamped safely */
+  exposureGain: number;
+  /** Whether outlines should be drawn */
+  showInkLines: boolean;
+}
+
+

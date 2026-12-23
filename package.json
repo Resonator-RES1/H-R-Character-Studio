@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "lint": "npm run check:boundaries && tsc --noEmit"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
