@@ -19,6 +19,7 @@ import {
   evaluateUnifiedLightingRig,
 } from './dioramaShaderSystem';
 import {
+  ROOM_BLUEPRINT_SLOT_META,
   applySlotSwatchOverride,
   countModifiedBlueprintSlots,
   resetBlueprintSlot,
@@ -33,17 +34,23 @@ import {
   compileCompositeScene,
   dioramaArchitecture,
   dioramaGrid,
+  dioramaMaterials,
   dioramaProps,
 } from '../../diorama-core';
 import type { CameraAngle, PlacedLot } from '../../diorama-core/dioramaSpatial/types';
 import {
   DEFAULT_STYLE_PACK_ID,
+  LIGNE_CLAIRE_GLASS_HEX,
+  LIGNE_CLAIRE_ROUGHNESS_MAX,
+  LIGNE_CLAIRE_ROUGHNESS_MIN,
   SWATCH_CATEGORIES,
+  applyLigneClaireSwatchAbstraction,
   getStylePack,
   getStylePacks,
   getSwatch,
   getSwatchUsageReferences,
   getSwatchesByCategory,
+  isGlassSwatch,
   makeSwatchOverrideKey,
   resolveLegacySwatchId,
   searchSwatches,
@@ -788,6 +795,221 @@ test('Pass 2 — All 3 Multi-Room Composite Presets compile cleanly across SE/SW
     assert.ok(ph.metrics.blankingPlugs >= 1, `Pantry & Hearth (${angle}) must emit Pantry module blanking plugs (#22)`);
   }
 });
+
+test('Pass 3 — ligne_claire is default Studio shader mode with all 5 modes selectable and bright even ambient + warm sconce lighting', () => {
+  const defaultCfg = createDefaultLightingShaderConfig();
+  assert.equal(defaultCfg.shaderMode, 'ligne_claire', 'Default Studio shader mode must be ligne_claire');
+  assert.equal(
+    dioramaMaterials.DEFAULT_TEXTURE_PACK_CONFIG.shaderMode,
+    'ligne_claire',
+    'Default TexturePackConfig shaderMode must be ligne_claire'
+  );
+
+  // All 5 shader modes selectable (ligne_claire first, followed by storybook_toon, studio_pbr, gouache_phong, clay_matte)
+  const modeIds = SHADER_MODE_OPTIONS.map((m) => m.id);
+  assert.deepEqual(modeIds, [
+    'ligne_claire',
+    'storybook_toon',
+    'studio_pbr',
+    'gouache_phong',
+    'clay_matte',
+  ]);
+
+  // Lighting rig calibration: ligne_claire boosts even ambient fill and warm sconce pools vs PBR
+  const lcRig = evaluateUnifiedLightingRig({ ...defaultCfg, shaderMode: 'ligne_claire' });
+  const pbrRig = evaluateUnifiedLightingRig({ ...defaultCfg, shaderMode: 'studio_pbr' });
+  assert.equal(lcRig.shaderMode, 'ligne_claire');
+  assert.ok(
+    lcRig.ambientIntensity > pbrRig.ambientIntensity,
+    `ligne_claire ambientIntensity (${lcRig.ambientIntensity}) should exceed studio_pbr (${pbrRig.ambientIntensity})`
+  );
+  assert.ok(
+    lcRig.warmLampIntensity >= 1.2,
+    `ligne_claire warm sconce intensity must stay >= 1.2 (got ${lcRig.warmLampIntensity})`
+  );
+});
+
+test('Pass 3 — Zero Micro-Noise Vector Abstraction Pass auto-flattens all 15 Swatch Packs strictly in ligne_claire mode', () => {
+  const packs = getStylePacks();
+  assert.equal(packs.length, 15, 'Expected all 15 Swatch Packs (Packs 01–15)');
+
+  let totalChecked = 0;
+  let glassChecked = 0;
+  for (const pack of packs) {
+    for (const sw of Object.values(pack.swatches)) {
+      totalChecked++;
+      // Non-ligne_claire modes MUST return the exact untouched procedural swatch
+      const preserved = applyLigneClaireSwatchAbstraction(sw, false);
+      assert.strictEqual(
+        preserved,
+        sw,
+        `Non-ligne_claire mode must preserve full procedural swatch untouched (${pack.id}/${sw.id})`
+      );
+
+      // ligne_claire mode MUST zero micro-noise, clamp opaque roughness to [0.86, 0.96], and upgrade glass to #8FD9EE
+      const flattened = applyLigneClaireSwatchAbstraction(sw, true);
+      assert.equal(flattened.proceduralParams.brushGrain, 0, `${sw.id} brushGrain must be 0 in ligne_claire`);
+      assert.equal(flattened.proceduralParams.stippleDensity, 0, `${sw.id} stippleDensity must be 0 in ligne_claire`);
+      assert.equal(flattened.proceduralParams.patina, 0, `${sw.id} patina must be 0 in ligne_claire`);
+      assert.equal(flattened.proceduralParams.paperTexture, 0, `${sw.id} paperTexture must be 0 in ligne_claire`);
+      assert.equal(flattened.proceduralParams.flatness, 1, `${sw.id} flatness must be 1 in ligne_claire`);
+      assert.equal(flattened.metalness, 0, `${sw.id} metalness must be 0 in ligne_claire`);
+
+      if (isGlassSwatch(sw)) {
+        glassChecked++;
+        assert.equal(
+          flattened.baseColor,
+          LIGNE_CLAIRE_GLASS_HEX,
+          `Glass swatch ${sw.id} must adopt translucent sky-cyan ${LIGNE_CLAIRE_GLASS_HEX} in ligne_claire`
+        );
+      } else {
+        assert.ok(
+          flattened.roughness >= LIGNE_CLAIRE_ROUGHNESS_MIN &&
+            flattened.roughness <= LIGNE_CLAIRE_ROUGHNESS_MAX,
+          `Opaque swatch ${sw.id} roughness (${flattened.roughness}) must clamp into [${LIGNE_CLAIRE_ROUGHNESS_MIN}, ${LIGNE_CLAIRE_ROUGHNESS_MAX}]`
+        );
+      }
+    }
+  }
+  assert.ok(totalChecked >= 150, `Expected >= 150 swatches across 15 packs, checked ${totalChecked}`);
+  assert.ok(glassChecked >= 15, `Expected >= 15 glass swatches across 15 packs, checked ${glassChecked}`);
+});
+
+test('Pass 3 — 3-Tier Curve-Safe 3D Ink Ribbons (twist-free frames, 1.8x clamped miters, +0.006T bias) & Hairline floor grids', () => {
+  // 1. Direct mathematical verification on a 12-segment S-curve cutaway ramp
+  const sCurvePts: Array<[number, number, number]> = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const z = 1.2 + (4.0 - 1.2) * 0.5 * (1 + Math.cos(Math.PI * t));
+    sCurvePts.push([t * 2.4, 0.225, z]);
+  }
+  const sRibbon = dioramaArchitecture.buildCurveInkRibbonGeometry(
+    sCurvePts,
+    [0, 1, 0],
+    dioramaArchitecture.INK_HEAVY_HALF_RADIUS
+  );
+  assert.equal(sRibbon.ringCount, 13, '12-segment S-curve ramp must produce 13 ribbon rings');
+  assert.ok(
+    sRibbon.maxMiterScale <= dioramaArchitecture.INK_MAX_MITER_SCALE + 1e-6,
+    `S-curve miter scale (${sRibbon.maxMiterScale}) must clamp <= ${dioramaArchitecture.INK_MAX_MITER_SCALE}`
+  );
+  assert.ok(sRibbon.indices.length >= 12 * 8 * 3, 'S-curve 4-sided chamfered ribbon must emit 8 tris/segment + caps');
+  for (let i = 0; i < sRibbon.positions.length; i++) {
+    assert.ok(Number.isFinite(sRibbon.positions[i]), 'S-curve ink ribbon vertex must be finite');
+    assert.ok(Number.isFinite(sRibbon.normals[i]), 'S-curve ink ribbon normal must be finite');
+  }
+
+  // 2. Direct mathematical verification on a 14-segment barrel-vault arch [0, π] & cutaway half-arch [0, π/2]
+  for (const [thetaEnd, label] of [
+    [Math.PI, 'full arch'],
+    [Math.PI * 0.5, 'half cutaway arch'],
+  ] as const) {
+    const archPts: Array<[number, number, number]> = [];
+    for (let k = 0; k <= 14; k++) {
+      const th = (thetaEnd * k) / 14;
+      archPts.push([4 * (th / Math.PI), 0, 4.0 + Math.sin(th) * 1.4]);
+    }
+    const archRibbon = dioramaArchitecture.buildCurveInkRibbonGeometry(
+      archPts,
+      [0, 1, 0],
+      dioramaArchitecture.INK_MEDIUM_HALF_RADIUS
+    );
+    assert.equal(archRibbon.ringCount, 15, `14-segment ${label} must produce 15 ribbon rings`);
+    assert.ok(
+      archRibbon.maxMiterScale <= dioramaArchitecture.INK_MAX_MITER_SCALE + 1e-6,
+      `${label} miter scale must stay clamped <= ${dioramaArchitecture.INK_MAX_MITER_SCALE}`
+    );
+    for (let i = 0; i < archRibbon.positions.length; i++) {
+      assert.ok(Number.isFinite(archRibbon.positions[i]), `${label} ink ribbon vertex must be finite`);
+    }
+  }
+
+  // 3. Compiled room & composite specimens emit all 3 tiers (Heavy, Medium, Hairline) + curved ribbons
+  for (const id of ['brew_hall', 'glasshouse', 'composite_full_cafe'] as const) {
+    const s = compileRoomSpecimen(id, '8x8', 'SE', true);
+    assert.ok(
+      s.meshes.inkHeavyBatch && s.meshes.inkMetrics.heavyTriangles > 0,
+      `${id} must emit Tier 1 Heavy (0.036T) 3D ink ribbon batch`
+    );
+    assert.ok(
+      s.meshes.inkMediumBatch && s.meshes.inkMetrics.mediumTriangles > 0,
+      `${id} must emit Tier 2 Medium (0.018T) 3D ink ribbon batch`
+    );
+    assert.ok(
+      s.meshes.inkLines.segmentCount > 0 && s.meshes.inkMetrics.hairlineSegments > 0,
+      `${id} must emit Tier 3 Hairline (1px) floor tile grid line-list`
+    );
+    assert.ok(
+      s.meshes.inkMetrics.curvedRibbons > 0,
+      `${id} must emit continuous curve-safe 3D ink ribbons on S-curves / arches / vault ribs`
+    );
+  }
+});
+
+test('Pass 3 — Blueprint semantic slot labels preserve 100% backward compatibility for slotIds, SwatchDefinition bindings, and JSON exports', () => {
+  // Verify every canonical slotId remains unchanged while exposing updated semantic labels
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.cut_stone.slotId, 'foundation');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.cut_stone.label, 'Plinth, Apron & Steps');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.butter_cream_plaster.slotId, 'walls');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.plaster_cap.slotId, 'wall_cap');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.umber_timber.slotId, 'timber_framing');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.sage_metal.slotId, 'iron_framing');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.tinted_glass.slotId, 'conservatory_glass');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.window_glass.slotId, 'window_glazing');
+  assert.equal(ROOM_BLUEPRINT_SLOT_META.sconce_brass.slotId, 'windows_sconces');
+
+  const composite = compileRoomSpecimen('composite_full_cafe', '8x8', 'SE', true);
+  const presentKeys = [
+    ...composite.meshes.batches.map((b) => b.slotId),
+    ...(composite.meshes.windowGlassBatch ? (['window_glass'] as const) : []),
+    ...(composite.meshes.sconceBrassBatch ? (['sconce_brass'] as const) : []),
+  ];
+  const slots = resolveRoomBlueprintSlots(presentKeys, {});
+  const slotIds = new Set(slots.map((s) => s.slotId));
+  for (const expectedId of [
+    'foundation',
+    'floor',
+    'dado_trim',
+    'walls',
+    'wall_cap',
+    'timber_framing',
+    'iron_framing',
+    'conservatory_glass',
+    'window_glazing',
+    'windows_sconces',
+  ]) {
+    assert.ok(slotIds.has(expectedId), `Composite Blueprint slots must preserve backward-compatible slotId '${expectedId}'`);
+  }
+
+  const serializedSlots = serializeBlueprintComposite(slots);
+  assert.equal(serializedSlots.length, slots.length);
+  assert.ok(serializedSlots.every((entry) => typeof entry.slotId === 'string' && typeof entry.swatchId === 'string'));
+
+  const lcRig = evaluateUnifiedLightingRig(createDefaultLightingShaderConfig());
+  const roomJson = JSON.parse(
+    buildRoomConfigJson(
+      {
+        presetId: 'composite_full_cafe',
+        footprint: '8x8',
+        cameraAngle: 'SE',
+        cutawayEnabled: true,
+        showSubGrid: false,
+        showSemanticBands: false,
+        showOccupancyReserves: false,
+        showBaseboardHighlight: false,
+        textureConfig: { ...dioramaMaterials.DEFAULT_TEXTURE_PACK_CONFIG },
+      },
+      lcRig,
+      composite,
+      slots
+    )
+  );
+  assert.equal(roomJson.schema, 'hearth-roast-room-specimen-v2');
+  assert.equal(roomJson.texturePack.shaderMode, 'ligne_claire');
+  assert.equal(roomJson.lightingAndShader.shaderMode, 'ligne_claire');
+  assert.equal(roomJson.blueprintMaterialComposite.length, slots.length);
+});
+
 
 
 

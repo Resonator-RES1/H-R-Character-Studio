@@ -133,12 +133,12 @@ export function addChamferedCutawayEndPost3D(
     x + pHalf * 0.86,
     y + pHalf * 0.86,
     topZ + 0.02,
-    { inkTop: true }
+    { inkTop: 'heavy' }
   );
-  collector.addInkSegment(x - pHalf, y - pHalf, 0, x - pHalf, y - pHalf, topZ - 0.12);
-  collector.addInkSegment(x + pHalf, y - pHalf, 0, x + pHalf, y - pHalf, topZ - 0.12);
-  collector.addInkSegment(x + pHalf, y + pHalf, 0, x + pHalf, y + pHalf, topZ - 0.12);
-  collector.addInkSegment(x - pHalf, y + pHalf, 0, x - pHalf, y + pHalf, topZ - 0.12);
+  collector.addInkSegment(x - pHalf, y - pHalf, 0, x - pHalf, y - pHalf, topZ - 0.12, 'heavy');
+  collector.addInkSegment(x + pHalf, y - pHalf, 0, x + pHalf, y - pHalf, topZ - 0.12, 'heavy');
+  collector.addInkSegment(x + pHalf, y + pHalf, 0, x + pHalf, y + pHalf, topZ - 0.12, 'heavy');
+  collector.addInkSegment(x - pHalf, y + pHalf, 0, x - pHalf, y + pHalf, topZ - 0.12, 'heavy');
 }
 
 /**
@@ -365,16 +365,16 @@ export function buildUnifiedMasonryPier3D(
         topSlot: isFullHeight ? bodySlot : wallCapSlot,
         skipBottom: true,
         skipTop: isFullHeight,
-        inkTop: !isFullHeight,
+        inkTop: !isFullHeight ? 'heavy' : false,
       }
     );
   }
 
-  // Crisp vertical corner ink edges along the 0.62T masonry shaft
-  collector.addInkSegment(vx - pierHalf, vy - pierHalf, baseH, vx - pierHalf, vy - pierHalf, shaftTopZ);
-  collector.addInkSegment(vx + pierHalf, vy - pierHalf, baseH, vx + pierHalf, vy - pierHalf, shaftTopZ);
-  collector.addInkSegment(vx + pierHalf, vy + pierHalf, baseH, vx + pierHalf, vy + pierHalf, shaftTopZ);
-  collector.addInkSegment(vx - pierHalf, vy + pierHalf, baseH, vx - pierHalf, vy + pierHalf, shaftTopZ);
+  // Tier 1 Heavy vertical corner ink edges along the 0.62T masonry shaft
+  collector.addInkSegment(vx - pierHalf, vy - pierHalf, baseH, vx - pierHalf, vy - pierHalf, shaftTopZ, 'heavy');
+  collector.addInkSegment(vx + pierHalf, vy - pierHalf, baseH, vx + pierHalf, vy - pierHalf, shaftTopZ, 'heavy');
+  collector.addInkSegment(vx + pierHalf, vy + pierHalf, baseH, vx + pierHalf, vy + pierHalf, shaftTopZ, 'heavy');
+  collector.addInkSegment(vx - pierHalf, vy + pierHalf, baseH, vx - pierHalf, vy + pierHalf, shaftTopZ, 'heavy');
 
   // 4. Full-height stepped eave capital (0.68T × 0.68T, 3.55T–4.00T)
   if (isFullHeight) {
@@ -386,13 +386,13 @@ export function buildUnifiedMasonryPier3D(
       vx + stepHalf,
       vy + stepHalf,
       UNIFORM_WALL_PLATE_TOP_Z,
-      { inkTop: true }
+      { inkTop: 'heavy' }
     );
     const bz = UNIFORM_WALL_PLATE_BOT_Z;
-    collector.addInkSegment(vx - stepHalf, vy - stepHalf, bz, vx + stepHalf, vy - stepHalf, bz);
-    collector.addInkSegment(vx + stepHalf, vy - stepHalf, bz, vx + stepHalf, vy + stepHalf, bz);
-    collector.addInkSegment(vx + stepHalf, vy + stepHalf, bz, vx - stepHalf, vy + stepHalf, bz);
-    collector.addInkSegment(vx - stepHalf, vy + stepHalf, bz, vx - stepHalf, vy - stepHalf, bz);
+    collector.addInkSegment(vx - stepHalf, vy - stepHalf, bz, vx + stepHalf, vy - stepHalf, bz, 'medium');
+    collector.addInkSegment(vx + stepHalf, vy - stepHalf, bz, vx + stepHalf, vy + stepHalf, bz, 'medium');
+    collector.addInkSegment(vx + stepHalf, vy + stepHalf, bz, vx - stepHalf, vy + stepHalf, bz, 'medium');
+    collector.addInkSegment(vx - stepHalf, vy + stepHalf, bz, vx - stepHalf, vy - stepHalf, bz, 'medium');
   }
 }
 

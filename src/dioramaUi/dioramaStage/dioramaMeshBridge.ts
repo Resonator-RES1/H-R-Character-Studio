@@ -340,7 +340,34 @@ export function mountCompiledRoomMeshes(
     group.nonExplodeAuxMeshes.push(baseboardAoMesh);
   }
 
-  // 3. Storybook architectural ink outlines
+  // 3. 3-Tier Ligne Claire ink stroke batches:
+  //    - Tier 1 Heavy (0.036T) & Tier 2 Medium (0.018T) chamfered 3D ink ribbons
+  //    - Tier 3 Hairline (1px WebGL line-list) for floor tile grids & open-zone inlays
+  const inkLineMat = registry.getMaterial('ink_line');
+  const inkHeavyMesh = mountAuxBatch(
+    meshes.inkHeavyBatch,
+    inkLineMat,
+    group.root,
+    group.ownedGeometries,
+    false,
+    false
+  );
+  if (inkHeavyMesh) {
+    inkHeavyMesh.visible = showInkLines;
+    group.inkLineMeshes.push(inkHeavyMesh);
+  }
+  const inkMediumMesh = mountAuxBatch(
+    meshes.inkMediumBatch,
+    inkLineMat,
+    group.root,
+    group.ownedGeometries,
+    false,
+    false
+  );
+  if (inkMediumMesh) {
+    inkMediumMesh.visible = showInkLines;
+    group.inkLineMeshes.push(inkMediumMesh);
+  }
   if (meshes.inkLines.segmentCount > 0) {
     const lineGeom = new Geometry3D({
       positions: meshes.inkLines.positions,
@@ -349,7 +376,7 @@ export function mountCompiledRoomMeshes(
     group.ownedGeometries.push(lineGeom);
     const lineMesh = new Mesh3D({
       geometry: lineGeom,
-      material: registry.getMaterial('ink_line'),
+      material: registry.getMaterial('ink_hairline'),
       castShadow: false,
       receiveShadow: false,
     });

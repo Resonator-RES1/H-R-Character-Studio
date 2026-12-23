@@ -754,15 +754,192 @@ function paintFlat2dIllustrationPass(
   }
 }
 
+export const LIGNE_CLAIRE_ROUGHNESS_MIN = 0.86;
+export const LIGNE_CLAIRE_ROUGHNESS_MAX = 0.96;
+export const LIGNE_CLAIRE_GLASS_HEX = '#8FD9EE';
+export const LIGNE_CLAIRE_GLASS_ALPHA = 0.34;
+
+export interface SwatchPaintOptions {
+  /** When true, strips all micro-noise, mottling, speckles, and wood streaks for Ligne Claire mode */
+  ligneClaire?: boolean;
+}
+
+export function isGlassSwatch(swatch: SwatchDefinition): boolean {
+  return (
+    swatch.category === 'ceramic_glass' &&
+    (swatch.id.startsWith('glass.') || swatch.tags.includes('glass'))
+  );
+}
+
+/**
+ * Pure headless Zero Micro-Noise Vector Abstraction transform for Packs 01–15.
+ * - When `isLigneClaire === false`: returns the original `SwatchDefinition` untouched,
+ *   preserving 100% procedural grain/mottling/speckles/roughness for Toon/PBR/Gouache modes.
+ * - When `isLigneClaire === true`: zeroes brush grain, stipple noise, patina, and paper tooth,
+ *   clamps opaque roughness to soft matte `[0.86, 0.96]`, and upgrades glazing to sky-cyan `#8FD9EE`.
+ */
+export function applyLigneClaireSwatchAbstraction(
+  swatch: SwatchDefinition,
+  isLigneClaire: boolean
+): SwatchDefinition {
+  if (!isLigneClaire) return swatch;
+  const glass = isGlassSwatch(swatch);
+  const clampedRough = glass
+    ? 0.12
+    : Number(
+        Math.max(
+          LIGNE_CLAIRE_ROUGHNESS_MIN,
+          Math.min(
+            LIGNE_CLAIRE_ROUGHNESS_MAX,
+            LIGNE_CLAIRE_ROUGHNESS_MIN + swatch.roughness * (LIGNE_CLAIRE_ROUGHNESS_MAX - LIGNE_CLAIRE_ROUGHNESS_MIN)
+          )
+        ).toFixed(3)
+      );
+
+  return {
+    ...swatch,
+    baseColor: glass ? LIGNE_CLAIRE_GLASS_HEX : swatch.baseColor,
+    roughness: clampedRough,
+    metalness: 0,
+    proceduralParams: {
+      ...swatch.proceduralParams,
+      brushGrain: 0,
+      stippleDensity: 0,
+      patina: 0,
+      paperTexture: 0,
+      flatness: 1.0,
+      seamContrast: Math.min(0.45, swatch.proceduralParams.seamContrast),
+      inkWeight: Math.min(0.85, swatch.proceduralParams.inkWeight),
+    },
+  };
+}
+
+function paintLigneClaireVectorSwatch(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  rgb: Rgb,
+  swatch: SwatchDefinition
+): void {
+  const scale = size / 256;
+  const seamAlpha = Math.min(0.32, Math.max(0.14, swatch.proceduralParams.seamContrast * 0.45));
+
+  ctx.fillStyle = swatch.baseColor;
+  ctx.fillRect(0, 0, size, size);
+
+  if (isGlassSwatch(swatch)) {
+    // Bright sky-cyan glazing (#8FD9EE) with crisp white diagonal vector reflection streaks
+    ctx.fillStyle = LIGNE_CLAIRE_GLASS_HEX;
+    ctx.fillRect(0, 0, size, size);
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.5);
+    ctx.rotate(-0.68);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(-size, -52 * scale, size * 2, 16 * scale);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+    ctx.fillRect(-size, -26 * scale, size * 2, 6 * scale);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.fillRect(-size, 36 * scale, size * 2, 10 * scale);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(43, 82, 98, 0.22)';
+    ctx.lineWidth = Math.max(1, 1.3 * scale);
+    const mid = size * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(mid, 0);
+    ctx.lineTo(mid, size);
+    ctx.moveTo(0, mid);
+    ctx.lineTo(size, mid);
+    ctx.stroke();
+    return;
+  }
+
+  if (swatch.category === 'timber') {
+    const plankCount = 4;
+    const plankH = size / plankCount;
+    for (let p = 0; p < plankCount; p++) {
+      const py = p * plankH;
+      ctx.fillStyle = shadeRgb(rgb, p % 2 === 0 ? 4 : -4, 1);
+      ctx.fillRect(0, py, size, plankH);
+      ctx.strokeStyle = shadeRgb(rgb, -62, seamAlpha);
+      ctx.lineWidth = Math.max(1, 1.2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(0, py + 0.5);
+      ctx.lineTo(size, py + 0.5);
+      ctx.stroke();
+      const jointX = (((p * 0.37 + 0.22) % 0.85) + 0.08) * size;
+      ctx.beginPath();
+      ctx.moveTo(jointX + 0.5, py);
+      ctx.lineTo(jointX + 0.5, py + plankH);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  if (swatch.category === 'masonry') {
+    const isBrick =
+      swatch.id.includes('brick') ||
+      swatch.tags.includes('brick') ||
+      swatch.id.includes('terracotta');
+    const rows = isBrick ? 8 : 4;
+    const cols = isBrick ? 4 : 2;
+    const rowH = size / rows;
+    const colW = size / cols;
+    ctx.strokeStyle = shadeRgb(rgb, -60, seamAlpha);
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH;
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(size, y + 0.5);
+      ctx.stroke();
+      const offset = r % 2 === 0 ? 0 : colW * 0.5;
+      for (let c = 0; c < cols; c++) {
+        const x = (c * colW + offset) % size;
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, y);
+        ctx.lineTo(x + 0.5, y + rowH);
+        ctx.stroke();
+      }
+    }
+    return;
+  }
+
+  if (swatch.category === 'ceramic_glass') {
+    const cells = 4;
+    const cell = size / cells;
+    for (let gy = 0; gy < cells; gy++) {
+      for (let gx = 0; gx < cells; gx++) {
+        ctx.fillStyle = shadeRgb(rgb, (gx + gy) % 2 === 0 ? 5 : -5, 1);
+        ctx.fillRect(gx * cell, gy * cell, cell, cell);
+      }
+    }
+    ctx.strokeStyle = shadeRgb(rgb, -56, seamAlpha);
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
+    for (let i = 0; i <= cells; i++) {
+      const pos = i * cell;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, size);
+      ctx.moveTo(0, pos);
+      ctx.lineTo(size, pos);
+      ctx.stroke();
+    }
+  }
+}
+
 const swatchCanvasCache = new Map<string, HTMLCanvasElement>();
 
-export function buildSwatchCacheKey(swatch: SwatchDefinition, size: number): string {
+export function buildSwatchCacheKey(
+  swatch: SwatchDefinition,
+  size: number,
+  options?: SwatchPaintOptions
+): string {
   const p = swatch.proceduralParams;
   return [
     swatch.id,
     swatch.baseColor,
     swatch.shadingModel,
     size,
+    options?.ligneClaire ? 'lc' : 'std',
     Math.round(swatch.roughness * 100),
     Math.round(swatch.metalness * 100),
     Math.round(p.brushGrain * 100),
@@ -778,14 +955,18 @@ export function buildSwatchCacheKey(swatch: SwatchDefinition, size: number): str
 
 /**
  * Paints (and caches) a deterministic Canvas2D texture for any `SwatchDefinition`.
+ * Automatically applies Zero Micro-Noise flattening when `options.ligneClaire` is true.
  */
 export function paintSwatchDefinitionCanvas(
   swatch: SwatchDefinition,
-  size = 160
+  size = 160,
+  options?: SwatchPaintOptions
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
 
-  const key = buildSwatchCacheKey(swatch, size);
+  const isLc = Boolean(options?.ligneClaire);
+  const resolved = applyLigneClaireSwatchAbstraction(swatch, isLc);
+  const key = buildSwatchCacheKey(resolved, size, options);
   const cached = swatchCanvasCache.get(key);
   if (cached) return cached;
 
@@ -795,34 +976,37 @@ export function paintSwatchDefinitionCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const rgb = parseHexRgb(swatch.baseColor);
-  const rng = mulberry32(hashString(`${swatch.id}|${swatch.baseColor}`));
+  const rgb = parseHexRgb(resolved.baseColor);
+  if (isLc) {
+    paintLigneClaireVectorSwatch(ctx, size, rgb, resolved);
+  } else {
+    const rng = mulberry32(hashString(`${resolved.id}|${resolved.baseColor}`));
+    switch (resolved.category) {
+      case 'plaster':
+        paintPlaster(ctx, size, rgb, resolved, rng);
+        break;
+      case 'timber':
+        paintTimber(ctx, size, rgb, resolved, rng);
+        break;
+      case 'masonry':
+        paintMasonry(ctx, size, rgb, resolved, rng);
+        break;
+      case 'metals':
+        paintMetals(ctx, size, rgb, resolved, rng);
+        break;
+      case 'ceramic_glass':
+        paintCeramicGlass(ctx, size, rgb, resolved, rng);
+        break;
+      case 'textiles_foliage':
+        paintTextilesFoliage(ctx, size, rgb, resolved, rng);
+        break;
+    }
 
-  switch (swatch.category) {
-    case 'plaster':
-      paintPlaster(ctx, size, rgb, swatch, rng);
-      break;
-    case 'timber':
-      paintTimber(ctx, size, rgb, swatch, rng);
-      break;
-    case 'masonry':
-      paintMasonry(ctx, size, rgb, swatch, rng);
-      break;
-    case 'metals':
-      paintMetals(ctx, size, rgb, swatch, rng);
-      break;
-    case 'ceramic_glass':
-      paintCeramicGlass(ctx, size, rgb, swatch, rng);
-      break;
-    case 'textiles_foliage':
-      paintTextilesFoliage(ctx, size, rgb, swatch, rng);
-      break;
-  }
-
-  // Dedicated Flat-2D storybook / printmaking / collage pass
-  const flatness = swatch.proceduralParams.flatness ?? 0;
-  if (swatch.shadingModel === 'flat_2d' || flatness > 0.35) {
-    paintFlat2dIllustrationPass(ctx, size, rgb, swatch, rng);
+    // Dedicated Flat-2D storybook / printmaking / collage pass
+    const flatness = resolved.proceduralParams.flatness ?? 0;
+    if (resolved.shadingModel === 'flat_2d' || flatness > 0.35) {
+      paintFlat2dIllustrationPass(ctx, size, rgb, resolved, rng);
+    }
   }
 
   if (swatchCanvasCache.size > 320) {

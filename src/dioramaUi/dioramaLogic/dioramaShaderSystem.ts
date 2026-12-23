@@ -76,6 +76,12 @@ export const SHADER_MODE_OPTIONS: ReadonlyArray<{
   summary: string;
 }> = [
   {
+    id: 'ligne_claire',
+    label: 'Ligne Claire Vector',
+    shortLabel: 'Ligne Claire',
+    summary: 'Zero micro-noise flat vector fills, clamped matte roughness, sky-cyan glazing & 3-tier ink ribbons.',
+  },
+  {
     id: 'storybook_toon',
     label: 'Storybook Toon',
     shortLabel: 'Toon',
@@ -239,7 +245,7 @@ export const LIGHTING_RIG_PRESET_LIST: readonly LightingRigPresetMeta[] = [
 
 export function createDefaultLightingShaderConfig(
   presetId: DioramaLightingPresetId = 'golden_hour',
-  shaderMode: DioramaShaderMode = 'studio_pbr'
+  shaderMode: DioramaShaderMode = 'ligne_claire'
 ): UnifiedLightingShaderConfig {
   const preset = LIGHTING_RIG_PRESETS[presetId] ?? LIGHTING_RIG_PRESETS.golden_hour;
   return {
@@ -318,15 +324,25 @@ export function evaluateUnifiedLightingRig(
     z: Number((Math.cos(rimAz) * 11).toFixed(2)),
   };
 
-  // Slightly boost PBR/Clay key light relative to Toon so brightness feels balanced across shader switches
+  // Calibrate key & ambient fill across all 5 shader modes:
+  // - ligne_claire: bright, even luminous ambient + soft directional relief & warm sconce pools
+  const isLigneClaire = config.shaderMode === 'ligne_claire';
   const modeGain =
     config.shaderMode === 'studio_pbr'
       ? 1.12
-      : config.shaderMode === 'gouache_phong'
+      : isLigneClaire
         ? 0.96
-        : config.shaderMode === 'clay_matte'
-          ? 1.05
-          : 0.9;
+        : config.shaderMode === 'gouache_phong'
+          ? 0.96
+          : config.shaderMode === 'clay_matte'
+            ? 1.05
+            : 0.9;
+  const ambientGain = isLigneClaire
+    ? 1.24
+    : config.shaderMode === 'storybook_toon'
+      ? 0.92
+      : 1.0;
+  const envGain = isLigneClaire ? 1.18 : 1.0;
 
   return {
     presetId: preset.id,
@@ -342,12 +358,14 @@ export function evaluateUnifiedLightingRig(
     rimIntensity: Number((config.rimIntensity * modeGain).toFixed(3)),
     rimPosition,
     ambientColorHex: preset.ambientColorHex,
-    ambientIntensity: Number((config.ambientIntensity * (config.shaderMode === 'storybook_toon' ? 0.92 : 1.0)).toFixed(3)),
+    ambientIntensity: Number((config.ambientIntensity * ambientGain).toFixed(3)),
     envSkyColorHex: preset.envSkyColorHex,
     envGroundColorHex: preset.envGroundColorHex,
-    envIntensity: Number((preset.envIntensity * (0.65 + config.ambientIntensity * 0.45)).toFixed(3)),
+    envIntensity: Number((preset.envIntensity * (0.65 + config.ambientIntensity * 0.45) * envGain).toFixed(3)),
     lampColorHex: preset.lampColorHex,
-    warmLampIntensity: Number(Math.max(0, config.warmLampIntensity).toFixed(2)),
+    warmLampIntensity: Number(
+      Math.max(isLigneClaire ? 1.2 : 0, config.warmLampIntensity).toFixed(2)
+    ),
     nightWarmth: preset.nightWarmth,
     showInkLines: config.showInkLines,
     shadowsEnabled: config.shadowsEnabled,

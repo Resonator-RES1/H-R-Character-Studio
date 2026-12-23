@@ -63,7 +63,7 @@ interface RoomSlotMeta {
 export const ROOM_BLUEPRINT_SLOT_META: Record<RoomBlueprintSourceKey, RoomSlotMeta> = {
   cut_stone: {
     slotId: 'foundation',
-    label: 'Stone Footing & Steps',
+    label: 'Plinth, Apron & Steps',
     explodeOffset: [0, -0.76, 0],
   },
   oak_floorboards: {
@@ -88,42 +88,42 @@ export const ROOM_BLUEPRINT_SLOT_META: Record<RoomBlueprintSourceKey, RoomSlotMe
   },
   terracotta_brick: {
     slotId: 'dado_trim',
-    label: 'Dado & Brick Plinth',
+    label: 'Lower Dado & Partitions',
     explodeOffset: [0, 0.14, 0],
   },
   butter_cream_plaster: {
     slotId: 'walls',
-    label: 'Plaster Wall Bays',
+    label: 'Plaster Walls, Piers & Bulkheads',
     explodeOffset: [0, 0.68, 0],
   },
   plaster_cap: {
     slotId: 'wall_cap',
-    label: 'Plaster Wall Coping',
+    label: 'Cutaway Caps, Coping & Plugs',
     explodeOffset: [0, 1.38, 0],
   },
   umber_timber: {
     slotId: 'timber_framing',
-    label: 'Timber Posts & Trim',
+    label: 'Eave Headers, Frames & Toe-Kicks',
     explodeOffset: [0, 1.24, 0],
   },
   sage_metal: {
     slotId: 'iron_framing',
-    label: 'Wrought-Iron Frame',
+    label: 'Vault Ribs & Cutaway Collar',
     explodeOffset: [0, 1.12, 0],
   },
   tinted_glass: {
     slotId: 'conservatory_glass',
-    label: 'Conservatory Glazing',
+    label: 'Canopy & Wall Glazing',
     explodeOffset: [0, 0.72, 0],
   },
   window_glass: {
     slotId: 'window_glazing',
-    label: 'Arched Window Panes',
+    label: 'Arched Window Glazing',
     explodeOffset: [0.16, 0.88, 0.16],
   },
   sconce_brass: {
     slotId: 'windows_sconces',
-    label: 'Brass Wall Sconces',
+    label: 'Geometric Sconces & Wall Rails',
     explodeOffset: [0.46, 0.96, 0.46],
   },
 };

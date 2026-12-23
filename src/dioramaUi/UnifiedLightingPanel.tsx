@@ -78,6 +78,7 @@ export const UnifiedLightingPanel: React.FC<UnifiedLightingPanelProps> = ({
         >
           {SHADER_MODE_OPTIONS.map((mode) => {
             const active = config.shaderMode === mode.id;
+            const isFeatured = mode.id === 'ligne_claire';
             return (
               <button
                 key={mode.id}
@@ -85,14 +86,21 @@ export const UnifiedLightingPanel: React.FC<UnifiedLightingPanelProps> = ({
                 onClick={() => selectShaderMode(mode.id)}
                 data-testid={`shader-mode-${mode.id}`}
                 aria-pressed={active}
-                className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                className={`${isFeatured ? 'col-span-2 ' : ''}px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#D4603A]/20 border-[#D4603A]/75 text-[#FFF4E8]'
                     : 'bg-[#0A1313] border-[#1E3130] text-[#9EB5B4] hover:border-[#2F4B49] hover:text-[#F7F1E5]'
                 }`}
               >
-                <div className="text-[12px] font-semibold leading-tight">
-                  {mode.label}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold leading-tight">
+                    {mode.label}
+                  </span>
+                  {isFeatured && (
+                    <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#52B3A6]/20 text-[#9CD4CC]">
+                      Default
+                    </span>
+                  )}
                 </div>
                 <div
                   className={`text-[10px] font-mono mt-0.5 ${

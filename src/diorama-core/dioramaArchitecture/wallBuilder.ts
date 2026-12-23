@@ -24,6 +24,9 @@ import {
 import type { MaterialSlotId } from '../dioramaMaterials/slots';
 import {
   CONTINUOUS_BASEBOARD_H,
+  INK_CORNER_FACE_BIAS,
+  INK_HAIRLINE_LIFT_Z,
+  INK_OUTWARD_CLEARANCE_BIAS,
   MeshBatchCollector,
   UNIFORM_WALL_PLATE_BOT_Z,
   UNIFORM_WALL_PLATE_TOP_Z,
@@ -98,14 +101,14 @@ export function buildFoundationPlinthAndSteps3D(
         outN
       );
 
-      // Crisp espresso-ink plinth rim, footing base & exterior apron outer curb
-      collector.addInkSegment(seg.topA.x, seg.topA.y, zFloor + 0.008, seg.topB.x, seg.topB.y, zFloor + 0.008);
-      collector.addInkSegment(seg.botA.x, seg.botA.y, zGround + 0.008, seg.botB.x, seg.botB.y, zGround + 0.008);
-      collector.addInkSegment(seg.apronA.x, seg.apronA.y, zGround + 0.008, seg.apronB.x, seg.apronB.y, zGround + 0.008);
+      // Tier 1 Heavy espresso-ink plinth rim, footing base & exterior apron outer curb
+      collector.addInkSegment(seg.topA.x, seg.topA.y, zFloor + 0.006, seg.topB.x, seg.topB.y, zFloor + 0.006, 'heavy');
+      collector.addInkSegment(seg.botA.x, seg.botA.y, zGround + 0.006, seg.botB.x, seg.botB.y, zGround + 0.006, 'heavy');
+      collector.addInkSegment(seg.apronA.x, seg.apronA.y, zGround + 0.006, seg.apronB.x, seg.apronB.y, zGround + 0.006, 'heavy');
       if (seg.convexA) {
-        collector.addInkSegment(seg.botA.x, seg.botA.y, zGround, seg.botA.x, seg.botA.y, zBevel);
-        collector.addInkSegment(seg.botA.x, seg.botA.y, zBevel, seg.topA.x, seg.topA.y, zFloor);
-        collector.addInkSegment(seg.apronA.x, seg.apronA.y, zApronBot, seg.apronA.x, seg.apronA.y, zGround);
+        collector.addInkSegment(seg.botA.x, seg.botA.y, zGround, seg.botA.x, seg.botA.y, zBevel, 'heavy');
+        collector.addInkSegment(seg.botA.x, seg.botA.y, zBevel, seg.topA.x, seg.topA.y, zFloor, 'heavy');
+        collector.addInkSegment(seg.apronA.x, seg.apronA.y, zApronBot, seg.apronA.x, seg.apronA.y, zGround, 'heavy');
       }
     }
   }
@@ -135,7 +138,7 @@ export function buildFoundationPlinthAndSteps3D(
           Math.max(steps.x1, steps.x2) + 0.04,
           Math.max(yA, yB),
           zTop,
-          { skipBottom: true, inkTop: true }
+          { skipBottom: true, inkTop: 'heavy' }
         );
       } else {
         const xA = steps.x1 + ux * d0;
@@ -148,7 +151,7 @@ export function buildFoundationPlinthAndSteps3D(
           Math.max(xA, xB),
           Math.max(steps.y1, steps.y2) + 0.04,
           zTop,
-          { skipBottom: true, inkTop: true }
+          { skipBottom: true, inkTop: 'heavy' }
         );
       }
     }
@@ -196,6 +199,43 @@ export function buildFloorsAndThresholds3D(
     );
   }
 
+  // Tier 3 Hairline (1px WebGL line-list) floor tile grid lifted +0.004T above floor slab
+  const emittedFloorEdges = new Set<string>();
+  const addFloorHairline = (ax: number, ay: number, bx: number, by: number) => {
+    const x0 = ax < bx || (ax === bx && ay <= by) ? ax : bx;
+    const y0 = ax < bx || (ax === bx && ay <= by) ? ay : by;
+    const x1 = x0 === ax && y0 === ay ? bx : ax;
+    const y1 = x0 === ax && y0 === ay ? by : ay;
+    const key = `${Math.round(x0 * 10)},${Math.round(y0 * 10)}-${Math.round(x1 * 10)},${Math.round(y1 * 10)}`;
+    if (emittedFloorEdges.has(key)) return;
+    emittedFloorEdges.add(key);
+    collector.addInkSegment(x0, y0, INK_HAIRLINE_LIFT_Z, x1, y1, INK_HAIRLINE_LIFT_Z, 'hairline');
+  };
+
+  if (scene.z1.floorTiles.length > 0) {
+    for (const tile of scene.z1.floorTiles) {
+      const tx = tile.cell.x;
+      const ty = tile.cell.y;
+      addFloorHairline(tx, ty, tx + 1, ty);
+      addFloorHairline(tx + 1, ty, tx + 1, ty + 1);
+      addFloorHairline(tx + 1, ty + 1, tx, ty + 1);
+      addFloorHairline(tx, ty + 1, tx, ty);
+    }
+  } else {
+    for (const slab of scene.z1.subfloorSlabs) {
+      const x0 = Math.round(slab.x);
+      const y0 = Math.round(slab.y);
+      const x1 = Math.round(slab.x + slab.width);
+      const y1 = Math.round(slab.y + slab.height);
+      for (let gx = x0; gx <= x1; gx++) {
+        addFloorHairline(gx, y0, gx, y1);
+      }
+      for (let gy = y0; gy <= y1; gy++) {
+        addFloorHairline(x0, gy, x1, gy);
+      }
+    }
+  }
+
   // Component #6 — Open-Zone Floor Inlay Borders (z = 0.005T, below thresholds, above slab -> zero z-fighting)
   for (const inlay of scene.z1.floorInlays) {
     const halfW = inlay.width * 0.5;
@@ -213,11 +253,11 @@ export function buildFloorsAndThresholds3D(
       [0, 1, 0]
     );
     if (isH) {
-      collector.addInkSegment(x0, y0, 0.009, x1, y0, 0.009);
-      collector.addInkSegment(x0, y1, 0.009, x1, y1, 0.009);
+      collector.addInkSegment(x0, y0, 0.009, x1, y0, 0.009, 'hairline');
+      collector.addInkSegment(x0, y1, 0.009, x1, y1, 0.009, 'hairline');
     } else {
-      collector.addInkSegment(x0, y0, 0.009, x0, y1, 0.009);
-      collector.addInkSegment(x1, y0, 0.009, x1, y1, 0.009);
+      collector.addInkSegment(x0, y0, 0.009, x0, y1, 0.009, 'hairline');
+      collector.addInkSegment(x1, y0, 0.009, x1, y1, 0.009, 'hairline');
     }
   }
 
@@ -237,10 +277,10 @@ export function buildFloorsAndThresholds3D(
       [x1, y0, 0.008],
       [0, 1, 0]
     );
-    collector.addInkSegment(x0, y0, 0.012, x1, y0, 0.012);
-    collector.addInkSegment(x1, y0, 0.012, x1, y1, 0.012);
-    collector.addInkSegment(x1, y1, 0.012, x0, y1, 0.012);
-    collector.addInkSegment(x0, y1, 0.012, x0, y0, 0.012);
+    collector.addInkSegment(x0, y0, 0.012, x1, y0, 0.012, 'medium');
+    collector.addInkSegment(x1, y0, 0.012, x1, y1, 0.012, 'medium');
+    collector.addInkSegment(x1, y1, 0.012, x0, y1, 0.012, 'medium');
+    collector.addInkSegment(x0, y1, 0.012, x0, y0, 0.012, 'medium');
   }
 }
 
@@ -773,6 +813,8 @@ export function buildWallSegment3D(
   const dadoH = COMPOSITE_METRICS.dadoBandHeight;
   const ptWall = (s: number, perp: number, z: number): [number, number, number] =>
     isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
+  const hostBinormal: [number, number, number] = isH ? [0, 1, 0] : [1, 0, 0];
+  const useCurvedTopRibbon = !hasContinuousWallPlate && (wall.isCutaway || hasRamp);
 
   for (let i = 0; i < breaks.length - 1; i++) {
     const a = breaks[i];
@@ -816,6 +858,8 @@ export function buildWallSegment3D(
       );
 
       // Arched masonry spandrel above window soffit (14 uniform angular segments)
+      const archPtsPos: Array<[number, number, number]> = [];
+      const archPtsNeg: Array<[number, number, number]> = [];
       for (let k = 0; k < archSteps; k++) {
         const t0 = k / archSteps;
         const t1 = (k + 1) / archSteps;
@@ -839,16 +883,27 @@ export function buildWallSegment3D(
           k === 0,
           k === archSteps - 1,
           true,
-          !hasContinuousWallPlate
+          !hasContinuousWallPlate && !useCurvedTopRibbon
         );
 
-        const f0 = ptWall(s0, halfT + 0.015, soffit0);
-        const f1 = ptWall(s1, halfT + 0.015, soffit1);
-        const b0 = ptWall(s0, -halfT - 0.015, soffit0);
-        const b1 = ptWall(s1, -halfT - 0.015, soffit1);
-        collector.addInkSegment(f0[0], f0[1], f0[2], f1[0], f1[1], f1[2]);
-        collector.addInkSegment(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
+        if (k === 0) {
+          archPtsPos.push(ptWall(s0, halfT + 0.015, soffit0));
+          archPtsNeg.push(ptWall(s0, -halfT - 0.015, soffit0));
+        }
+        archPtsPos.push(ptWall(s1, halfT + 0.015, soffit1));
+        archPtsNeg.push(ptWall(s1, -halfT - 0.015, soffit1));
       }
+      // Tier 2 Medium continuous twist-free 3D ink ribbons along both arched window soffit flanks
+      collector.addInkRibbonPolyline('medium', archPtsPos, hostBinormal, {
+        outwardRefWorld: [0, 0, 1],
+        outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+        cornerFaceBias: INK_CORNER_FACE_BIAS,
+      });
+      collector.addInkRibbonPolyline('medium', archPtsNeg, hostBinormal, {
+        outwardRefWorld: [0, 0, 1],
+        outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+        cornerFaceBias: -INK_CORNER_FACE_BIAS,
+      });
 
       // Component #16 & #17 — Simplified Arched Window Casing (0.50T deep × 0.11T wide)
       // & Beveled Projecting Window Sill (+0.10T projection; zero corbels, zero keystones)
@@ -1006,9 +1061,10 @@ export function buildWallSegment3D(
         capStart,
         capEnd,
         true,
-        !hasContinuousWallPlate,
+        !hasContinuousWallPlate && !useCurvedTopRibbon,
         isExposedStart || isExposedEnd ? wall.wallCapSlot : wall.wallBodySlot,
-        isExposedStart || isExposedEnd
+        isExposedStart || isExposedEnd,
+        wall.isCutaway || hasRamp || isExposedStart || isExposedEnd ? 'heavy' : 'medium'
       );
     }
 
@@ -1093,6 +1149,28 @@ export function buildWallSegment3D(
     }
   }
 
+  // Tier 1 Heavy continuous twist-free 3D ink ribbons along S-curve cutaway wall profiles (#8 / §5)
+  if (useCurvedTopRibbon && breaks.length >= 2) {
+    const topPos: Array<[number, number, number]> = [];
+    const topNeg: Array<[number, number, number]> = [];
+    for (let i = 0; i < breaks.length; i++) {
+      const s = breaks[i];
+      const z = sampleZAtS(s);
+      topPos.push(ptWall(s, halfT, z));
+      topNeg.push(ptWall(s, -halfT, z));
+    }
+    collector.addInkRibbonPolyline('heavy', topPos, hostBinormal, {
+      outwardRefWorld: [0, 0, 1],
+      outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+      cornerFaceBias: INK_CORNER_FACE_BIAS,
+    });
+    collector.addInkRibbonPolyline('heavy', topNeg, hostBinormal, {
+      outwardRefWorld: [0, 0, 1],
+      outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+      cornerFaceBias: -INK_CORNER_FACE_BIAS,
+    });
+  }
+
   // Component #14 — Continuous Wall Coping & Eave Header Beam (0.54T wide ±0.270T × 0.45T tall 3.55T–4.00T)
   if (hasContinuousWallPlate) {
     const eaveHalf = COMPOSITE_METRICS.eaveHeaderHalfWidth; // 0.270T (+0.045T proud of 0.45T wall)
@@ -1108,16 +1186,17 @@ export function buildWallSegment3D(
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipW: fusedMin, skipE: fusedMax, inkTop: false }
       );
-      const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(effMin, centerConst - eaveHalf, iz, effMax, centerConst - eaveHalf, iz);
-      collector.addInkSegment(effMin, centerConst + eaveHalf, iz, effMax, centerConst + eaveHalf, iz);
+      const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.006;
+      collector.addInkSegment(effMin, centerConst - eaveHalf, iz, effMax, centerConst - eaveHalf, iz, 'heavy');
+      collector.addInkSegment(effMin, centerConst + eaveHalf, iz, effMax, centerConst + eaveHalf, iz, 'heavy');
       collector.addInkSegment(
         effMin,
         centerConst - eaveHalf,
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
         centerConst - eaveHalf,
-        UNIFORM_WALL_PLATE_BOT_Z
+        UNIFORM_WALL_PLATE_BOT_Z,
+        'medium'
       );
       collector.addInkSegment(
         effMin,
@@ -1125,7 +1204,8 @@ export function buildWallSegment3D(
         UNIFORM_WALL_PLATE_BOT_Z,
         effMax,
         centerConst + eaveHalf,
-        UNIFORM_WALL_PLATE_BOT_Z
+        UNIFORM_WALL_PLATE_BOT_Z,
+        'medium'
       );
     } else {
       collector.addWorldBox(
@@ -1138,16 +1218,17 @@ export function buildWallSegment3D(
         UNIFORM_WALL_PLATE_TOP_Z,
         { skipN: fusedMin, skipS: fusedMax, inkTop: false }
       );
-      const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.012;
-      collector.addInkSegment(centerConst - eaveHalf, effMin, iz, centerConst - eaveHalf, effMax, iz);
-      collector.addInkSegment(centerConst + eaveHalf, effMin, iz, centerConst + eaveHalf, effMax, iz);
+      const iz = UNIFORM_WALL_PLATE_TOP_Z + 0.006;
+      collector.addInkSegment(centerConst - eaveHalf, effMin, iz, centerConst - eaveHalf, effMax, iz, 'heavy');
+      collector.addInkSegment(centerConst + eaveHalf, effMin, iz, centerConst + eaveHalf, effMax, iz, 'heavy');
       collector.addInkSegment(
         centerConst - eaveHalf,
         effMin,
         UNIFORM_WALL_PLATE_BOT_Z,
         centerConst - eaveHalf,
         effMax,
-        UNIFORM_WALL_PLATE_BOT_Z
+        UNIFORM_WALL_PLATE_BOT_Z,
+        'medium'
       );
       collector.addInkSegment(
         centerConst + eaveHalf,
@@ -1155,7 +1236,8 @@ export function buildWallSegment3D(
         UNIFORM_WALL_PLATE_BOT_Z,
         centerConst + eaveHalf,
         effMax,
-        UNIFORM_WALL_PLATE_BOT_Z
+        UNIFORM_WALL_PLATE_BOT_Z,
+        'medium'
       );
     }
   }
@@ -1450,7 +1532,8 @@ export function buildArchway3D(
       true,
       true,
       arch.wallCapSlot,
-      true
+      true,
+      'heavy'
     );
     collector.addWallPrismSlice(
       arch.wallBodySlot,
@@ -1469,7 +1552,8 @@ export function buildArchway3D(
       true,
       true,
       arch.wallCapSlot,
-      true
+      true,
+      'heavy'
     );
     addJambBaseboard(effMin, effMin + stubW, lowH);
     addJambBaseboard(effMax - stubW, effMax, lowH);
@@ -1499,6 +1583,9 @@ export function buildArchway3D(
   const archSteps = 14;
   const pt = (s: number, perp: number, z: number): [number, number, number] =>
     isH ? [s, centerConst + perp, z] : [centerConst + perp, s, z];
+  const archHostBinormal: [number, number, number] = isH ? [0, 1, 0] : [1, 0, 0];
+  const portalArchPos: Array<[number, number, number]> = [];
+  const portalArchNeg: Array<[number, number, number]> = [];
 
   for (let i = 0; i < archSteps; i++) {
     const t0 = i / archSteps;
@@ -1547,13 +1634,24 @@ export function buildArchway3D(
       false
     );
 
-    const f0 = pt(a0, frameHalfD + 0.012, soffit0);
-    const f1 = pt(a1, frameHalfD + 0.012, soffit1);
-    const b0 = pt(a0, -frameHalfD - 0.012, soffit0);
-    const b1 = pt(a1, -frameHalfD - 0.012, soffit1);
-    collector.addInkSegment(f0[0], f0[1], f0[2], f1[0], f1[1], f1[2]);
-    collector.addInkSegment(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
+    if (i === 0) {
+      portalArchPos.push(pt(a0, frameHalfD + 0.012, soffit0));
+      portalArchNeg.push(pt(a0, -frameHalfD - 0.012, soffit0));
+    }
+    portalArchPos.push(pt(a1, frameHalfD + 0.012, soffit1));
+    portalArchNeg.push(pt(a1, -frameHalfD - 0.012, soffit1));
   }
+  // Tier 2 Medium continuous twist-free 3D ink ribbons along portal archway soffits
+  collector.addInkRibbonPolyline('medium', portalArchPos, archHostBinormal, {
+    outwardRefWorld: [0, 0, 1],
+    outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+    cornerFaceBias: INK_CORNER_FACE_BIAS,
+  });
+  collector.addInkRibbonPolyline('medium', portalArchNeg, archHostBinormal, {
+    outwardRefWorld: [0, 0, 1],
+    outwardBias: INK_OUTWARD_CLEARANCE_BIAS,
+    cornerFaceBias: -INK_CORNER_FACE_BIAS,
+  });
 
   // Flanking 0.22T × 0.52T portal jamb casings seated cleanly outside the 2.00T clear opening
   // (overlapping the abutting wall cheeks without reducing clear walk-through width)

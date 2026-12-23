@@ -159,6 +159,70 @@ export function paintStoneTilesSwatch(
   ctx.fillStyle = style.fill;
   ctx.fillRect(0, 0, size, size);
 
+  // Zero Micro-Noise Vector Abstraction Pass (strictly when Ligne Claire Vector mode is active)
+  if (config.shaderMode === 'ligne_claire') {
+    if (slotId === 'cream_checker_tile') {
+      const cells = 4;
+      const cell = size / cells;
+      for (let gy = 0; gy < cells; gy++) {
+        for (let gx = 0; gx < cells; gx++) {
+          ctx.fillStyle = (gx + gy) % 2 === 0 ? '#F3E8D4' : '#E4D6BE';
+          ctx.fillRect(gx * cell, gy * cell, cell, cell);
+        }
+      }
+      ctx.strokeStyle = `rgba(116, 98, 78, ${seamAlpha(0.24).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1.4 * scale);
+      for (let i = 0; i <= cells; i++) {
+        const p = i * cell;
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, size);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(size, p);
+        ctx.stroke();
+      }
+    } else if (slotId === 'flagstone') {
+      ctx.fillStyle = '#9D9588';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < ORGANIC_FLAGSTONES.length; i++) {
+        const stone = ORGANIC_FLAGSTONES[i];
+        traceRoundedPolygon(ctx, stone.pts, scale, 7);
+        ctx.fillStyle = i % 2 === 0 ? '#CBC3B5' : '#C0B8AA';
+        ctx.fill();
+        ctx.strokeStyle = `rgba(82, 74, 64, ${seamAlpha(0.32).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1, 1.4 * scale);
+        ctx.stroke();
+      }
+    } else if (slotId === 'cut_stone') {
+      const rows = 4;
+      const cols = 2;
+      const rowH = size / rows;
+      const colW = size / cols;
+      ctx.fillStyle = '#B8B0A2';
+      ctx.fillRect(0, 0, size, size);
+      ctx.strokeStyle = `rgba(66, 58, 48, ${seamAlpha(0.26).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      for (let r = 0; r < rows; r++) {
+        const y = r * rowH;
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(size, y + 0.5);
+        ctx.stroke();
+        const off = r % 2 === 0 ? 0 : colW * 0.5;
+        for (let c = 0; c < cols; c++) {
+          const x = (c * colW + off) % size;
+          ctx.beginPath();
+          ctx.moveTo(x + 0.5, y);
+          ctx.lineTo(x + 0.5, y + rowH);
+          ctx.stroke();
+        }
+      }
+    }
+    return canvas;
+  }
+
   switch (slotId) {
     case 'cream_checker_tile': {
       // Pantry Checker Tiles (#F2E7D3 & #E3D4BC): Low-contrast warm glazed ceramic,

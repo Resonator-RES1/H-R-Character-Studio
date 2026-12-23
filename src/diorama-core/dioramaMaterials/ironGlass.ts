@@ -49,6 +49,44 @@ export function paintIronGlassSwatch(
   ctx.fillStyle = style.fill;
   ctx.fillRect(0, 0, size, size);
 
+  // Zero Micro-Noise Vector Abstraction Pass (strictly when Ligne Claire Vector mode is active)
+  if (config.shaderMode === 'ligne_claire') {
+    if (slotId === 'sage_metal') {
+      // Solid matte dark-sage iron frame (zero patina streaks or rivet noise)
+      ctx.fillStyle = '#3C5042';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = 'rgba(218, 240, 224, 0.12)';
+      ctx.fillRect(0, 0, size, 3.5 * scale);
+    } else if (slotId === 'tinted_glass') {
+      // Bright translucent sky-cyan glazing (#8FD9EE) with crisp white vector reflection streaks
+      ctx.fillStyle = '#8FD9EE';
+      ctx.fillRect(0, 0, size, size);
+
+      ctx.save();
+      ctx.translate(size * 0.5, size * 0.5);
+      ctx.rotate(-0.68);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fillRect(-size, -56 * scale, size * 2, 16 * scale);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+      ctx.fillRect(-size, -30 * scale, size * 2, 6 * scale);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+      ctx.fillRect(-size, 36 * scale, size * 2, 10 * scale);
+      ctx.restore();
+
+      // Subtle clean pane cross-seam
+      ctx.strokeStyle = `rgba(43, 82, 98, ${seamAlpha(0.22).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      const mid = size * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(mid, 0);
+      ctx.lineTo(mid, size);
+      ctx.moveTo(0, mid);
+      ctx.lineTo(size, mid);
+      ctx.stroke();
+    }
+    return canvas;
+  }
+
   switch (slotId) {
     case 'sage_metal': {
       // Matte dark-sage wrought iron (#3C5042) with subtle edge catchlights,

@@ -41,7 +41,7 @@ function resolveInitialRoute(): StudioRouteId {
 export default function App() {
   const [route, setRoute] = useState<StudioRouteId>(resolveInitialRoute);
   const [lightingConfig, setLightingConfig] = useState<UnifiedLightingShaderConfig>(() =>
-    createDefaultLightingShaderConfig('golden_hour', 'studio_pbr')
+    createDefaultLightingShaderConfig('golden_hour', 'ligne_claire')
   );
   const [activePackId, setActivePackId] = useState<StylePackId>(
     dioramaSwatches.DEFAULT_STYLE_PACK_ID

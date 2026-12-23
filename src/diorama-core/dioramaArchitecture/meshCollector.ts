@@ -47,6 +47,17 @@ export interface SconceGlowAnchor3D {
   wallMaxS: number;
 }
 
+export type InkStrokeTier = 'heavy' | 'medium' | 'hairline';
+
+/** 3-Tier Ligne Claire Ink Stroke System canonical geometry metrics (§5) */
+export const INK_HEAVY_HALF_RADIUS = 0.018; // 0.036T chamfered 4-sided 3D ribbon
+export const INK_MEDIUM_HALF_RADIUS = 0.009; // 0.018T chamfered 4-sided 3D ribbon
+export const INK_OUTWARD_CLEARANCE_BIAS = 0.006; // +0.006T outward along miter bisector
+export const INK_CORNER_FACE_BIAS = 0.004; // +0.004T along exposed corner face normal
+export const INK_ENDPOINT_WELD_EXT = 0.004; // 0.004T weld extension into piers/headers/collars
+export const INK_MAX_MITER_SCALE = 1.8; // Clamped miter extension (1 / max(0.55, dot))
+export const INK_HAIRLINE_LIFT_Z = 0.004; // +0.004T lift above floor slab for 1px floor grid
+
 export type AuxiliaryBatchId =
   | 'windowGlass'
   | 'sconceBrass'
@@ -54,7 +65,9 @@ export type AuxiliaryBatchId =
   | 'sconceGlow'
   | 'closingDoor'
   | 'closingDoorSign'
-  | 'baseboardAo';
+  | 'baseboardAo'
+  | 'inkHeavy'
+  | 'inkMedium';
 
 export interface CompiledFixtureMetrics {
   archedWindows: number;
@@ -66,11 +79,306 @@ export interface CompiledFixtureMetrics {
   blankingPlugs: number;
 }
 
+export interface CompiledInkMetrics {
+  heavyTriangles: number;
+  mediumTriangles: number;
+  hairlineSegments: number;
+  curvedRibbons: number;
+}
+
+export interface CurveInkRibbonData {
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+  indices: number[];
+  ringCount: number;
+  maxMiterScale: number;
+}
+
+/**
+ * Pure deterministic Host-Axis-Anchored 4-Sided Chamfered 3D Ink Ribbon Generator (§5).
+ * Locks the curve binormal `B_i = normalize(hostBinormalWorld)` to the curve's host plane normal
+ * so S-curve inflection elbows and barrel-vault crowns never suffer Frenet-Serret twisting.
+ * Clamps interior miter joins to `1.8×` (`1 / max(0.55, dot(M_i, N_i))`), applies `+0.006T`
+ * outward clearance bias, extends endpoints by `0.004T`, and caps both ends.
+ */
+export function buildCurveInkRibbonGeometry(
+  pointsWorld: ReadonlyArray<readonly [number, number, number]>,
+  hostBinormalWorld: readonly [number, number, number],
+  halfRadius: number,
+  options?: {
+    outwardRefWorld?: readonly [number, number, number];
+    outwardBias?: number;
+    cornerFaceBias?: number;
+    endpointWeldExt?: number;
+    capEnds?: boolean;
+  }
+): CurveInkRibbonData {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  if (pointsWorld.length < 2 || halfRadius <= 0) {
+    return { positions, normals, uvs, indices, ringCount: 0, maxMiterScale: 1 };
+  }
+
+  // Convert world [wx, wy, wz] -> Pixi3D scene [x, y, z] = [wx, wz * ISO_3D_Y_SCALE, wy]
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i < pointsWorld.length; i++) {
+    const p = pointsWorld[i];
+    const sx = p[0];
+    const sy = p[2] * ISO_3D_Y_SCALE;
+    const sz = p[1];
+    if (pts.length > 0) {
+      const prev = pts[pts.length - 1];
+      if (Math.hypot(sx - prev[0], sy - prev[1], sz - prev[2]) < 1e-5) continue;
+    }
+    pts.push([sx, sy, sz]);
+  }
+  if (pts.length < 2) {
+    return { positions, normals, uvs, indices, ringCount: 0, maxMiterScale: 1 };
+  }
+
+  // Convert locked host binormal & outward reference vector into Pixi3D scene space
+  let bx = hostBinormalWorld[0];
+  let by = hostBinormalWorld[2];
+  let bz = hostBinormalWorld[1];
+  const bLen = Math.hypot(bx, by, bz);
+  if (bLen > 1e-6) {
+    bx /= bLen;
+    by /= bLen;
+    bz /= bLen;
+  } else {
+    bx = 0;
+    by = 0;
+    bz = 1;
+  }
+
+  const refW = options?.outwardRefWorld ?? [0, 0, 1];
+  let rx = refW[0];
+  let ry = refW[2];
+  let rz = refW[1];
+  const rLen = Math.hypot(rx, ry, rz);
+  if (rLen > 1e-6) {
+    rx /= rLen;
+    ry /= rLen;
+    rz /= rLen;
+  } else {
+    rx = 0;
+    ry = 1;
+    rz = 0;
+  }
+
+  const weldExt = options?.endpointWeldExt ?? INK_ENDPOINT_WELD_EXT;
+  if (weldExt > 0) {
+    const t0x = pts[1][0] - pts[0][0];
+    const t0y = pts[1][1] - pts[0][1];
+    const t0z = pts[1][2] - pts[0][2];
+    const l0 = Math.hypot(t0x, t0y, t0z) || 1;
+    pts[0] = [
+      pts[0][0] - (t0x / l0) * weldExt,
+      pts[0][1] - (t0y / l0) * weldExt,
+      pts[0][2] - (t0z / l0) * weldExt,
+    ];
+    const last = pts.length - 1;
+    const t1x = pts[last][0] - pts[last - 1][0];
+    const t1y = pts[last][1] - pts[last - 1][1];
+    const t1z = pts[last][2] - pts[last - 1][2];
+    const l1 = Math.hypot(t1x, t1y, t1z) || 1;
+    pts[last] = [
+      pts[last][0] + (t1x / l1) * weldExt,
+      pts[last][1] + (t1y / l1) * weldExt,
+      pts[last][2] + (t1z / l1) * weldExt,
+    ];
+  }
+
+  // Compute twist-free in-plane segment normals Nseg = globalSign * normalize(B_host × Tseg)
+  const segCount = pts.length - 1;
+  const rawSegNormals: Array<[number, number, number]> = [];
+  let bestAlignAbs = -1;
+  let globalSign = 1;
+
+  for (let s = 0; s < segCount; s++) {
+    const dx = pts[s + 1][0] - pts[s][0];
+    const dy = pts[s + 1][1] - pts[s][1];
+    const dz = pts[s + 1][2] - pts[s][2];
+    const dLen = Math.hypot(dx, dy, dz) || 1;
+    const tx = dx / dLen;
+    const ty = dy / dLen;
+    const tz = dz / dLen;
+
+    let nx = by * tz - bz * ty;
+    let ny = bz * tx - bx * tz;
+    let nz = bx * ty - by * tx;
+    let nLen = Math.hypot(nx, ny, nz);
+    if (nLen < 1e-5) {
+      // Degenerate parallel tangent fallback: orthogonalize against reference
+      nx = ry * tz - rz * ty;
+      ny = rz * tx - rx * tz;
+      nz = rx * ty - ry * tx;
+      nLen = Math.hypot(nx, ny, nz) || 1;
+    }
+    nx /= nLen;
+    ny /= nLen;
+    nz /= nLen;
+    rawSegNormals.push([nx, ny, nz]);
+
+    const align = nx * rx + ny * ry + nz * rz;
+    if (Math.abs(align) > bestAlignAbs) {
+      bestAlignAbs = Math.abs(align);
+      globalSign = align < 0 ? -1 : 1;
+    }
+  }
+
+  const segNormals: Array<[number, number, number]> = rawSegNormals.map((n) => [
+    n[0] * globalSign,
+    n[1] * globalSign,
+    n[2] * globalSign,
+  ]);
+
+  const outwardBias = options?.outwardBias ?? INK_OUTWARD_CLEARANCE_BIAS;
+  const cornerFaceBias = options?.cornerFaceBias ?? 0;
+  const rings: Array<[[number, number, number], [number, number, number], [number, number, number], [number, number, number]]> = [];
+  const centers: Array<[number, number, number]> = [];
+  let maxMiterScale = 1;
+
+  for (let i = 0; i < pts.length; i++) {
+    let mx: number;
+    let my: number;
+    let mz: number;
+    let miterK = 1;
+
+    if (i === 0) {
+      [mx, my, mz] = segNormals[0];
+    } else if (i === pts.length - 1) {
+      [mx, my, mz] = segNormals[segCount - 1];
+    } else {
+      const nPrev = segNormals[i - 1];
+      const nNext = segNormals[i];
+      mx = nPrev[0] + nNext[0];
+      my = nPrev[1] + nNext[1];
+      mz = nPrev[2] + nNext[2];
+      const mLen = Math.hypot(mx, my, mz);
+      if (mLen > 1e-5) {
+        mx /= mLen;
+        my /= mLen;
+        mz /= mLen;
+        const cosHalf = mx * nNext[0] + my * nNext[1] + mz * nNext[2];
+        miterK = Math.min(INK_MAX_MITER_SCALE, 1 / Math.max(0.55, cosHalf));
+      } else {
+        [mx, my, mz] = nNext;
+      }
+    }
+    if (miterK > maxMiterScale) maxMiterScale = miterK;
+
+    const p = pts[i];
+    const cx = p[0] + mx * outwardBias + bx * cornerFaceBias;
+    const cy = p[1] + my * outwardBias + by * cornerFaceBias;
+    const cz = p[2] + mz * outwardBias + bz * cornerFaceBias;
+    centers.push([cx, cy, cz]);
+
+    const rM = halfRadius * miterK;
+    const rB = halfRadius;
+    rings.push([
+      [cx + mx * rM, cy + my * rM, cz + mz * rM],
+      [cx + bx * rB, cy + by * rB, cz + bz * rB],
+      [cx - mx * rM, cy - my * rM, cz - mz * rM],
+      [cx - bx * rB, cy - by * rB, cz - bz * rB],
+    ]);
+  }
+
+  const pushQuad = (
+    a: [number, number, number],
+    b: [number, number, number],
+    c: [number, number, number],
+    d: [number, number, number],
+    outHint: [number, number, number]
+  ) => {
+    const e1x = b[0] - a[0];
+    const e1y = b[1] - a[1];
+    const e1z = b[2] - a[2];
+    const e2x = c[0] - a[0];
+    const e2y = c[1] - a[1];
+    const e2z = c[2] - a[2];
+    let nx = e1y * e2z - e1z * e2y;
+    let ny = e1z * e2x - e1x * e2z;
+    let nz = e1x * e2y - e1y * e2x;
+    const len = Math.hypot(nx, ny, nz);
+    if (!Number.isFinite(len) || len < 1e-7) return;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    const dot = nx * outHint[0] + ny * outHint[1] + nz * outHint[2];
+    const flip = dot < 0;
+    if (flip) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    const base = positions.length / 3;
+    const verts = flip ? [a, d, c, b] : [a, b, c, d];
+    for (let k = 0; k < 4; k++) {
+      positions.push(verts[k][0], verts[k][1], verts[k][2]);
+      normals.push(nx, ny, nz);
+      uvs.push(k === 1 || k === 2 ? 1 : 0, k >= 2 ? 1 : 0);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  // Connect consecutive 4-sided chamfered rings (4 quads = 8 triangles per segment)
+  for (let i = 0; i < rings.length - 1; i++) {
+    const rA = rings[i];
+    const rB = rings[i + 1];
+    const cMidX = (centers[i][0] + centers[i + 1][0]) * 0.5;
+    const cMidY = (centers[i][1] + centers[i + 1][1]) * 0.5;
+    const cMidZ = (centers[i][2] + centers[i + 1][2]) * 0.5;
+    for (let f = 0; f < 4; f++) {
+      const fNext = (f + 1) % 4;
+      const a = rA[f];
+      const b = rB[f];
+      const c = rB[fNext];
+      const d = rA[fNext];
+      const qMidX = (a[0] + b[0] + c[0] + d[0]) * 0.25 - cMidX;
+      const qMidY = (a[1] + b[1] + c[1] + d[1]) * 0.25 - cMidY;
+      const qMidZ = (a[2] + b[2] + c[2] + d[2]) * 0.25 - cMidZ;
+      pushQuad(a, b, c, d, [qMidX, qMidY, qMidZ]);
+    }
+  }
+
+  // Cap both ends to prevent corner light leaks
+  if (options?.capEnds !== false) {
+    const t0x = pts[0][0] - pts[1][0];
+    const t0y = pts[0][1] - pts[1][1];
+    const t0z = pts[0][2] - pts[1][2];
+    pushQuad(rings[0][0], rings[0][1], rings[0][2], rings[0][3], [t0x, t0y, t0z]);
+
+    const last = rings.length - 1;
+    const t1x = pts[last][0] - pts[last - 1][0];
+    const t1y = pts[last][1] - pts[last - 1][1];
+    const t1z = pts[last][2] - pts[last - 1][2];
+    pushQuad(rings[last][0], rings[last][1], rings[last][2], rings[last][3], [t1x, t1y, t1z]);
+  }
+
+  return {
+    positions,
+    normals,
+    uvs,
+    indices,
+    ringCount: rings.length,
+    maxMiterScale,
+  };
+}
+
 export interface Compiled3DWorldMeshes {
   /** Opaque & translucent material batches grouped by MaterialSlotId */
   batches: Compiled3DMeshBatch[];
-  /** Crisp espresso-ink architectural silhouette & structural edge line segments */
+  /** Hairline Tier (1px WebGL line-list) for subtle floor tile grids & open-zone inlay seams */
   inkLines: Compiled3DLineBatch;
+  /** Heavy Tier (0.036T 4-sided chamfered 3D ink ribbons) for outer silhouettes, S-curves & collars */
+  inkHeavyBatch: CompiledAuxiliaryMeshBatch | null;
+  /** Medium Tier (0.018T 4-sided chamfered 3D ink ribbons) for structural trim, arches & vault ribs */
+  inkMediumBatch: CompiledAuxiliaryMeshBatch | null;
   /** Dedicated dual-state arched window glass sub-mesh (clear daylight <-> night emissive amber) */
   windowGlassBatch: CompiledAuxiliaryMeshBatch | null;
   /** Dedicated 3D geometric brass wall sconce frames (#8B5E34) */
@@ -89,6 +397,8 @@ export interface Compiled3DWorldMeshes {
   baseboardAoBatch: CompiledAuxiliaryMeshBatch | null;
   /** Deterministic component emission counters for Tier 3 & Tier 4 architectural elements */
   fixtureMetrics: CompiledFixtureMetrics;
+  /** Deterministic 3-tier ink geometry counters */
+  inkMetrics: CompiledInkMetrics;
   totalTriangles: number;
   totalVertices: number;
 }
@@ -125,6 +435,7 @@ export class MeshBatchCollector {
   readonly emittedNewelKeys = new Set<string>();
   readonly emittedCutawayPostKeys = new Set<string>();
   readonly emittedPierKeys = new Set<string>();
+  private curvedInkRibbonCount = 0;
   readonly fixtureMetrics: CompiledFixtureMetrics = {
     archedWindows: 0,
     vaultBays: 0,
@@ -342,21 +653,88 @@ export class MeshBatchCollector {
     );
   }
 
+  /**
+   * Appends a continuous twist-free 4-sided chamfered 3D ink ribbon along an arbitrary
+   * straight or curved polyline (`pointsWorld`) anchored to `hostBinormalWorld`.
+   */
+  addInkRibbonPolyline(
+    tier: 'heavy' | 'medium',
+    pointsWorld: ReadonlyArray<readonly [number, number, number]>,
+    hostBinormalWorld: readonly [number, number, number],
+    options?: {
+      outwardRefWorld?: readonly [number, number, number];
+      outwardBias?: number;
+      cornerFaceBias?: number;
+      endpointWeldExt?: number;
+      capEnds?: boolean;
+    }
+  ): void {
+    if (pointsWorld.length < 2) return;
+    const halfRadius = tier === 'heavy' ? INK_HEAVY_HALF_RADIUS : INK_MEDIUM_HALF_RADIUS;
+    const ribbon = buildCurveInkRibbonGeometry(pointsWorld, hostBinormalWorld, halfRadius, options);
+    if (ribbon.indices.length === 0) return;
+
+    const batch = this.getAuxBuilder(tier === 'heavy' ? 'inkHeavy' : 'inkMedium');
+    const baseIdx = batch.positions.length / 3;
+    for (let i = 0; i < ribbon.positions.length; i++) {
+      batch.positions.push(ribbon.positions[i]);
+      batch.normals.push(ribbon.normals[i]);
+    }
+    for (let i = 0; i < ribbon.uvs.length; i++) {
+      batch.uvs.push(ribbon.uvs[i]);
+    }
+    for (let i = 0; i < ribbon.indices.length; i++) {
+      batch.indices.push(baseIdx + ribbon.indices[i]);
+    }
+    if (pointsWorld.length >= 3) {
+      this.curvedInkRibbonCount += 1;
+    }
+  }
+
   addInkSegment(
     ax: number,
     ay: number,
     az: number,
     bx: number,
     by: number,
-    bz: number
+    bz: number,
+    tier: InkStrokeTier = 'medium'
   ): void {
-    this.inkLinePositions.push(
-      ax,
-      az * ISO_3D_Y_SCALE,
-      ay,
-      bx,
-      bz * ISO_3D_Y_SCALE,
-      by
+    if (tier === 'hairline') {
+      this.inkLinePositions.push(
+        ax,
+        az * ISO_3D_Y_SCALE,
+        ay,
+        bx,
+        bz * ISO_3D_Y_SCALE,
+        by
+      );
+      return;
+    }
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const horiz = Math.hypot(dx, dy);
+    const isVertical = Math.abs(dz) > horiz;
+    const hostBinormal: [number, number, number] = isVertical
+      ? [1, 0, 0]
+      : Math.abs(dx) >= Math.abs(dy)
+        ? [0, 1, 0]
+        : [1, 0, 0];
+    const outwardRef: [number, number, number] = isVertical ? [0, 1, 0] : [0, 0, 1];
+    this.addInkRibbonPolyline(
+      tier,
+      [
+        [ax, ay, az],
+        [bx, by, bz],
+      ],
+      hostBinormal,
+      {
+        outwardRefWorld: outwardRef,
+        outwardBias: isVertical ? 0.002 : 0.004,
+        endpointWeldExt: INK_ENDPOINT_WELD_EXT,
+      }
     );
   }
 
@@ -688,7 +1066,7 @@ export class MeshBatchCollector {
       skipS?: boolean;
       skipW?: boolean;
       skipE?: boolean;
-      inkTop?: boolean;
+      inkTop?: boolean | 'heavy' | 'medium';
     }
   ): void {
     const minX = Math.min(x0, x1);
@@ -709,11 +1087,12 @@ export class MeshBatchCollector {
         [0, 1, 0]
       );
       if (options?.inkTop) {
-        const iz = maxZ + 0.01;
-        this.addInkSegment(minX, minY, iz, maxX, minY, iz);
-        this.addInkSegment(maxX, minY, iz, maxX, maxY, iz);
-        this.addInkSegment(maxX, maxY, iz, minX, maxY, iz);
-        this.addInkSegment(minX, maxY, iz, minX, minY, iz);
+        const tier: 'heavy' | 'medium' = options.inkTop === 'heavy' ? 'heavy' : 'medium';
+        const iz = maxZ + 0.004;
+        this.addInkSegment(minX, minY, iz, maxX, minY, iz, tier);
+        this.addInkSegment(maxX, minY, iz, maxX, maxY, iz, tier);
+        this.addInkSegment(maxX, maxY, iz, minX, maxY, iz, tier);
+        this.addInkSegment(minX, maxY, iz, minX, minY, iz, tier);
       }
     }
     if (!options?.skipBottom) {
@@ -785,7 +1164,8 @@ export class MeshBatchCollector {
     includeTopCap: boolean,
     includeInkTop: boolean,
     endCapSlot: MaterialSlotId = bodySlot,
-    includeInkEnds = false
+    includeInkEnds = false,
+    inkTier: 'heavy' | 'medium' = 'medium'
   ): void {
     if (s1 - s0 < 1e-4) return;
     if (Math.max(zTop0 - zBot0, zTop1 - zBot1) < 1e-4) return;
@@ -824,12 +1204,12 @@ export class MeshBatchCollector {
         [0, 1, 0]
       );
       if (includeInkTop) {
-        const pA0 = pt(s0, -halfT, zTop0 + 0.014);
-        const pA1 = pt(s1, -halfT, zTop1 + 0.014);
-        const pB0 = pt(s0, halfT, zTop0 + 0.014);
-        const pB1 = pt(s1, halfT, zTop1 + 0.014);
-        this.addInkSegment(pA0[0], pA0[1], pA0[2], pA1[0], pA1[1], pA1[2]);
-        this.addInkSegment(pB0[0], pB0[1], pB0[2], pB1[0], pB1[1], pB1[2]);
+        const pA0 = pt(s0, -halfT, zTop0 + 0.004);
+        const pA1 = pt(s1, -halfT, zTop1 + 0.004);
+        const pB0 = pt(s0, halfT, zTop0 + 0.004);
+        const pB1 = pt(s1, halfT, zTop1 + 0.004);
+        this.addInkSegment(pA0[0], pA0[1], pA0[2], pA1[0], pA1[1], pA1[2], inkTier);
+        this.addInkSegment(pB0[0], pB0[1], pB0[2], pB1[0], pB1[1], pB1[2], inkTier);
       }
     }
     if (zBot0 > 0.02 || zBot1 > 0.02) {
@@ -856,9 +1236,9 @@ export class MeshBatchCollector {
         const c1 = pt(s0, halfT, zBot0);
         const c2 = pt(s0, halfT, zTop0);
         const c3 = pt(s0, -halfT, zTop0);
-        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2]);
-        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]);
-        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2]);
+        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2], inkTier);
+        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], inkTier);
+        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2], inkTier);
       }
     }
     if (capEnd) {
@@ -875,9 +1255,9 @@ export class MeshBatchCollector {
         const c1 = pt(s1, halfT, zBot1);
         const c2 = pt(s1, halfT, zTop1);
         const c3 = pt(s1, -halfT, zTop1);
-        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2]);
-        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]);
-        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2]);
+        this.addInkSegment(c0[0], c0[1], c0[2], c3[0], c3[1], c3[2], inkTier);
+        this.addInkSegment(c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], inkTier);
+        this.addInkSegment(c3[0], c3[1], c3[2], c2[0], c2[1], c2[2], inkTier);
       }
     }
   }
@@ -925,12 +1305,17 @@ export class MeshBatchCollector {
     };
 
     const inkPositions = new Float32Array(this.inkLinePositions);
+    const hairlineSegments = Math.floor(inkPositions.length / 6);
+    const inkHeavyBatch = finalizeAux('inkHeavy');
+    const inkMediumBatch = finalizeAux('inkMedium');
     return {
       batches,
       inkLines: {
         positions: inkPositions,
-        segmentCount: Math.floor(inkPositions.length / 6),
+        segmentCount: hairlineSegments,
       },
+      inkHeavyBatch,
+      inkMediumBatch,
       windowGlassBatch: finalizeAux('windowGlass'),
       sconceBrassBatch: finalizeAux('sconceBrass'),
       sconceBulbBatch: finalizeAux('sconceBulb'),
@@ -940,6 +1325,12 @@ export class MeshBatchCollector {
       closingDoorSignBatch: finalizeAux('closingDoorSign'),
       baseboardAoBatch: finalizeAux('baseboardAo'),
       fixtureMetrics: { ...this.fixtureMetrics },
+      inkMetrics: {
+        heavyTriangles: inkHeavyBatch?.triangleCount ?? 0,
+        mediumTriangles: inkMediumBatch?.triangleCount ?? 0,
+        hairlineSegments,
+        curvedRibbons: this.curvedInkRibbonCount,
+      },
       totalTriangles,
       totalVertices,
     };

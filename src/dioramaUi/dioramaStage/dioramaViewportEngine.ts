@@ -680,9 +680,10 @@ export async function createDioramaViewportEngine(
     }
     const glowMat = registry.getMaterial('sconce_glow') as { alpha?: number };
     if (typeof glowMat.alpha === 'number') {
+      const baseGlow = rig.shaderMode === 'ligne_claire' ? 0.28 : 0.18;
       glowMat.alpha = Math.min(
         0.78,
-        0.18 + rig.nightWarmth * 0.42 + Math.min(0.18, rig.warmLampIntensity * 0.05)
+        baseGlow + rig.nightWarmth * 0.42 + Math.min(0.18, rig.warmLampIntensity * 0.05)
       );
     }
     const glassMat = registry.getMaterial('window_glass') as {

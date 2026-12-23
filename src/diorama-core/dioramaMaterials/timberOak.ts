@@ -46,6 +46,53 @@ export function paintTimberOakSwatch(
   ctx.fillStyle = style.fill;
   ctx.fillRect(0, 0, size, size);
 
+  // Zero Micro-Noise Vector Abstraction Pass (strictly when Ligne Claire Vector mode is active)
+  if (config.shaderMode === 'ligne_claire') {
+    if (slotId === 'oak_floorboards') {
+      const rows = 8;
+      const rowH = size / rows;
+      const jointPairs: ReadonlyArray<[number, number]> = [
+        [0.16, 0.66],
+        [0.38, 0.88],
+        [0.08, 0.56],
+        [0.28, 0.78],
+      ];
+      for (let r = 0; r < rows; r++) {
+        const y = r * rowH;
+        const [fA, fB] = jointPairs[r % jointPairs.length];
+        const jointA = Math.round(fA * size);
+        const jointB = Math.round(fB * size);
+        ctx.fillStyle = r % 2 === 0 ? '#DCA25E' : '#D49854';
+        ctx.fillRect(0, y, jointA, rowH);
+        ctx.fillRect(jointB, y, size - jointB, rowH);
+        ctx.fillStyle = r % 2 === 0 ? '#D49854' : '#DCA25E';
+        ctx.fillRect(jointA, y, jointB - jointA, rowH);
+
+        ctx.strokeStyle = `rgba(110, 69, 42, ${seamAlpha(0.28).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1, 1.3 * scale);
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(size, y + 0.5);
+        ctx.stroke();
+        for (const jx of [jointA, jointB]) {
+          ctx.beginPath();
+          ctx.moveTo(jx + 0.5, y);
+          ctx.lineTo(jx + 0.5, y + rowH);
+          ctx.stroke();
+        }
+      }
+    } else if (slotId === 'umber_timber') {
+      // Crisp flat structural umber fill with subtle clean trim bevels (zero wood streaks/chisel noise)
+      ctx.fillStyle = '#5D3A22';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = 'rgba(232, 186, 140, 0.14)';
+      ctx.fillRect(0, 0, size, 4 * scale);
+      ctx.fillStyle = 'rgba(43, 27, 23, 0.14)';
+      ctx.fillRect(0, size - 5 * scale, size, 5 * scale);
+    }
+    return canvas;
+  }
+
   switch (slotId) {
     case 'oak_floorboards': {
       // Staggered running-bond honey-oak planks (#D99E59 / #C98B48) with ±6% tonal

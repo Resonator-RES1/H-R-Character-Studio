@@ -12,6 +12,7 @@ export type TexturePackId =
   | 'felted_props';
 
 export type DioramaShaderMode =
+  | 'ligne_claire'
   | 'storybook_toon'
   | 'studio_pbr'
   | 'gouache_phong'
@@ -53,7 +54,7 @@ export const DEFAULT_TEXTURE_PACK_CONFIG: ResolvedTexturePackConfig = {
   seamOpacityScale: 1.0,
   grainIntensity: 1.0,
   toonBands: 3,
-  shaderMode: 'storybook_toon',
+  shaderMode: 'ligne_claire',
   roughnessScale: 1.0,
   rimScale: 1.0,
 };
@@ -62,6 +63,7 @@ export function resolveTexturePackConfig(
   config?: TexturePackConfig
 ): ResolvedTexturePackConfig {
   const validModes: readonly DioramaShaderMode[] = [
+    'ligne_claire',
     'storybook_toon',
     'studio_pbr',
     'gouache_phong',

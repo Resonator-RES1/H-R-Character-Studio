@@ -37,12 +37,17 @@ import {
 import { paintStoneTilesSwatch } from './stoneTiles';
 import { bakeClosedSignTexture, paintTimberOakSwatch } from './timberOak';
 import {
+  LIGNE_CLAIRE_GLASS_ALPHA,
+  LIGNE_CLAIRE_ROUGHNESS_MAX,
+  LIGNE_CLAIRE_ROUGHNESS_MIN,
+  applyLigneClaireSwatchAbstraction,
   paintSwatchDefinitionCanvas,
   type SwatchDefinition,
 } from '../swatches';
 
 export type SpecialMaterialId =
   | 'ink_line'
+  | 'ink_hairline'
   | 'window_glass'
   | 'sconce_brass'
   | 'sconce_bulb'
@@ -192,6 +197,31 @@ export class MaterialRegistry {
       });
     }
 
+    if (mode === 'ligne_claire') {
+      const lcRough = Math.max(
+        LIGNE_CLAIRE_ROUGHNESS_MIN,
+        Math.min(
+          LIGNE_CLAIRE_ROUGHNESS_MAX,
+          LIGNE_CLAIRE_ROUGHNESS_MIN +
+            params.roughness * (LIGNE_CLAIRE_ROUGHNESS_MAX - LIGNE_CLAIRE_ROUGHNESS_MIN)
+        )
+      );
+      return new Material3D({
+        baseColor: hi
+          ? params.texture
+            ? 0xffe4cc
+            : this.mixHexColor(params.baseColor, 0xf29f6d, 0.28)
+          : params.texture
+            ? 0xffffff
+            : params.baseColor,
+        ...(params.texture ? { baseColorTexture: params.texture } : {}),
+        metallic: 0,
+        roughness: lcRough,
+        alphaMode: 'opaque',
+        ...(hi ? { emissive: { color: 0xe8925c, strength: 0.16 } } : {}),
+      });
+    }
+
     if (mode === 'studio_pbr') {
       return new Material3D({
         baseColor: params.texture ? 0xffffff : params.baseColor,
@@ -273,6 +303,8 @@ export class MaterialRegistry {
     this.slotTextures = bakeMaterialSlotTextures(this.config);
     this.propTextures = bakePropSwatchTextures(this.config);
 
+    const isLigneClaire = this.config.shaderMode === 'ligne_claire';
+
     // Pack 01–04 Architectural @pixi/3d materials
     for (const slotId of ALL_MATERIAL_SLOTS) {
       const tex = this.slotTextures.get(slotId);
@@ -280,10 +312,10 @@ export class MaterialRegistry {
         const glassMat = new Material3D({
           baseColor: this.config.shaderMode === 'clay_matte' ? 0xd0d8d4 : 0xffffff,
           ...(this.config.shaderMode === 'clay_matte' ? {} : { baseColorTexture: tex }),
-          roughness: 0.14,
+          roughness: isLigneClaire ? 0.12 : 0.14,
           metallic: 0,
           alphaMode: 'blend',
-          alpha: 0.28,
+          alpha: isLigneClaire ? LIGNE_CLAIRE_GLASS_ALPHA : 0.28,
           doubleSided: true,
         });
         enforceTranslucentDepthState(glassMat, 'normal');
@@ -324,11 +356,11 @@ export class MaterialRegistry {
         this.propMaterials.set(matId, foliageMat);
       } else if (spec.translucent) {
         const propGlass = new Material3D({
-          baseColor: spec.color,
+          baseColor: isLigneClaire && matId === 'prop_glass' ? 0x8fd9ee : spec.color,
           roughness: 0.12,
           metallic: 0,
           alphaMode: 'blend',
-          alpha: spec.alpha ?? 0.3,
+          alpha: isLigneClaire && matId === 'prop_glass' ? LIGNE_CLAIRE_GLASS_ALPHA : (spec.alpha ?? 0.3),
           doubleSided: spec.doubleSided ?? true,
         });
         enforceTranslucentDepthState(propGlass, 'normal');
@@ -379,12 +411,22 @@ export class MaterialRegistry {
       })
     );
 
+    const inkHairlineMat = new FlatMaterial({
+      baseColor: 0x2b1b17,
+      alphaMode: 'blend',
+      alpha: 0.26,
+    });
+    enforceTranslucentDepthState(inkHairlineMat, 'normal');
+    this.specialMaterials.set('ink_hairline', inkHairlineMat);
+
+    const windowGlassTex = this.slotTextures.get('tinted_glass');
     const windowGlassMat = new Material3D({
-      baseColor: 0xbfe2df,
-      roughness: 0.2,
+      baseColor: isLigneClaire ? 0xffffff : 0xbfe2df,
+      ...(isLigneClaire && windowGlassTex ? { baseColorTexture: windowGlassTex } : {}),
+      roughness: isLigneClaire ? 0.12 : 0.2,
       metallic: 0,
       alphaMode: 'blend',
-      alpha: 0.28,
+      alpha: isLigneClaire ? LIGNE_CLAIRE_GLASS_ALPHA : 0.28,
       doubleSided: true,
       emissive: { color: 0xffcf70, strength: 0 },
     });
@@ -553,13 +595,14 @@ export class MaterialRegistry {
         this.variantTextures.push(tex);
       }
       if (slotId === 'tinted_glass') {
+        const isLc = this.config.shaderMode === 'ligne_claire';
         const glassMat = new Material3D({
           baseColor: hi ? 0xf5d6bc : this.config.shaderMode === 'clay_matte' ? 0xd0d8d4 : 0xffffff,
           ...(this.config.shaderMode === 'clay_matte' ? {} : { baseColorTexture: tex }),
-          roughness: hasRough ? options!.roughness! : 0.14,
+          roughness: hasRough ? options!.roughness! : isLc ? 0.12 : 0.14,
           metallic: 0,
           alphaMode: 'blend',
-          alpha: hi ? 0.5 : 0.28,
+          alpha: hi ? 0.54 : isLc ? LIGNE_CLAIRE_GLASS_ALPHA : 0.28,
           doubleSided: true,
           ...(hi ? { emissive: { color: 0xe8925c, strength: 0.42 } } : {}),
         });
@@ -603,12 +646,17 @@ export class MaterialRegistry {
         enforceTranslucentDepthState(foliageMat, 'normal');
         mat = foliageMat;
       } else if (spec.translucent) {
+        const isLc = this.config.shaderMode === 'ligne_claire';
         const propGlass = new Material3D({
-          baseColor: hi ? 0xf5d6bc : spec.color,
+          baseColor: hi ? 0xf5d6bc : isLc && propId === 'prop_glass' ? 0x8fd9ee : spec.color,
           roughness: hasRough ? options!.roughness! : 0.12,
           metallic: 0,
           alphaMode: 'blend',
-          alpha: hi ? Math.min(0.62, (spec.alpha ?? 0.3) + 0.22) : (spec.alpha ?? 0.3),
+          alpha: hi
+            ? Math.min(0.62, (spec.alpha ?? 0.3) + 0.22)
+            : isLc && propId === 'prop_glass'
+              ? LIGNE_CLAIRE_GLASS_ALPHA
+              : (spec.alpha ?? 0.3),
           doubleSided: spec.doubleSided ?? true,
           ...(hi ? { emissive: { color: 0xe8925c, strength: 0.42 } } : {}),
         });
@@ -634,12 +682,15 @@ export class MaterialRegistry {
         });
       }
     } else if (materialId === 'window_glass') {
+      const isLc = this.config.shaderMode === 'ligne_claire';
+      const windowGlassTex = this.slotTextures.get('tinted_glass');
       const windowGlassMat = new Material3D({
-        baseColor: hi ? 0xf5d6bc : 0xbfe2df,
-        roughness: hasRough ? options!.roughness! : 0.2,
+        baseColor: hi ? 0xf5d6bc : isLc ? 0xffffff : 0xbfe2df,
+        ...(isLc && windowGlassTex ? { baseColorTexture: windowGlassTex } : {}),
+        roughness: hasRough ? options!.roughness! : isLc ? 0.12 : 0.2,
         metallic: 0,
         alphaMode: 'blend',
-        alpha: hi ? 0.52 : 0.28,
+        alpha: hi ? 0.54 : isLc ? LIGNE_CLAIRE_GLASS_ALPHA : 0.28,
         doubleSided: true,
         emissive: hi ? { color: 0xe8925c, strength: 0.44 } : { color: 0xffcf70, strength: 0 },
       });
@@ -664,8 +715,9 @@ export class MaterialRegistry {
 
   /**
    * Builds and caches a `@pixi/3d` material directly from a unified Registry
-   * `SwatchDefinition` (Packs 01–07), baking its live procedural Canvas2D texture
-   * with optional per-slot overrides and Blueprint highlight accent.
+   * `SwatchDefinition` (Packs 01–15), baking its live procedural Canvas2D texture
+   * with optional per-slot overrides, Blueprint highlight accent, and automatic
+   * Zero Micro-Noise flattening strictly when `ligne_claire` mode is active.
    */
   getSwatchMaterial(
     swatch: SwatchDefinition,
@@ -673,7 +725,8 @@ export class MaterialRegistry {
   ): BaseMaterial3D {
     this.ensureBuilt();
     const hi = Boolean(options?.highlighted);
-    const merged: SwatchDefinition = {
+    const isLc = this.config.shaderMode === 'ligne_claire';
+    const rawMerged: SwatchDefinition = {
       ...swatch,
       roughness: options?.roughness ?? swatch.roughness,
       proceduralParams: {
@@ -682,6 +735,7 @@ export class MaterialRegistry {
         ...(options?.seamContrast !== undefined ? { seamContrast: options.seamContrast } : {}),
       },
     };
+    const merged = applyLigneClaireSwatchAbstraction(rawMerged, isLc);
     const p = merged.proceduralParams;
     const flatness = p.flatness ?? (merged.shadingModel === 'flat_2d' ? 1.0 : 0);
     const paperTex = p.paperTexture ?? 0;
@@ -706,7 +760,7 @@ export class MaterialRegistry {
     const cached = this.variantMaterials.get(cacheKey);
     if (cached) return cached;
 
-    const painted = paintSwatchDefinitionCanvas(merged, 256);
+    const painted = paintSwatchDefinitionCanvas(merged, 256, { ligneClaire: isLc });
     const tex = painted ? createCanvasTexture(painted, true) : Texture.WHITE;
     if (tex !== Texture.WHITE) {
       this.variantTextures.push(tex);
@@ -717,7 +771,30 @@ export class MaterialRegistry {
       (merged.id.startsWith('glass.') || merged.tags.includes('glass'));
 
     let mat: BaseMaterial3D;
-    if (merged.shadingModel === 'flat_2d' && this.config.shaderMode !== 'clay_matte') {
+    if (isLc && isGlass) {
+      const glassMat = new Material3D({
+        baseColor: hi ? 0xf5d6bc : 0xffffff,
+        baseColorTexture: tex,
+        roughness: 0.12,
+        metallic: 0,
+        alphaMode: 'blend',
+        alpha: hi ? 0.56 : LIGNE_CLAIRE_GLASS_ALPHA,
+        doubleSided: true,
+        ...(hi ? { emissive: { color: 0xe8925c, strength: 0.24 } } : {}),
+      });
+      enforceTranslucentDepthState(glassMat, 'normal');
+      mat = glassMat;
+    } else if (isLc) {
+      mat = this.buildOpaqueSurfaceMaterial({
+        baseColor: 0xffffff,
+        texture: tex,
+        metallic: 0,
+        roughness: merged.roughness,
+        specularSize: 0,
+        rimIntensity: 0,
+        highlighted: hi,
+      });
+    } else if (merged.shadingModel === 'flat_2d' && this.config.shaderMode !== 'clay_matte') {
       if (flatness >= 0.72) {
         // Pure flat 2D illustrated storybook surface (unlit, zero PBR glare)
         const flatMat = new FlatMaterial({

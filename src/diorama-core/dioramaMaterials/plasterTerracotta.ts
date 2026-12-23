@@ -76,6 +76,61 @@ export function paintPlasterTerracottaSwatch(
   ctx.fillStyle = style.fill;
   ctx.fillRect(0, 0, size, size);
 
+  // Zero Micro-Noise Vector Abstraction Pass (strictly when Ligne Claire Vector mode is active)
+  if (config.shaderMode === 'ligne_claire') {
+    if (slotId === 'butter_cream_plaster') {
+      ctx.fillStyle = '#FBF1DE';
+      ctx.fillRect(0, 0, size, size);
+    } else if (slotId === 'plaster_cap') {
+      ctx.fillStyle = '#EFE3CE';
+      ctx.fillRect(0, 0, size, size);
+    } else if (slotId === 'terracotta_brick') {
+      // Flat uniform terracotta dado band with clean subtle course lines (zero speckles/mottling)
+      ctx.fillStyle = '#C4512D';
+      ctx.fillRect(0, 0, size, size);
+      const rows = 8;
+      const cols = 4;
+      const rowH = size / rows;
+      const colW = size / cols;
+      ctx.strokeStyle = `rgba(92, 42, 26, ${seamAlpha(0.22).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1.15 * scale);
+      for (let r = 0; r < rows; r++) {
+        const y = r * rowH;
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(size, y + 0.5);
+        ctx.stroke();
+        const offset = r % 2 === 0 ? 0 : colW * 0.5;
+        for (let c = 0; c < cols; c++) {
+          const x = (c * colW + offset) % size;
+          ctx.beginPath();
+          ctx.moveTo(x + 0.5, y);
+          ctx.lineTo(x + 0.5, y + rowH);
+          ctx.stroke();
+        }
+      }
+    } else if (slotId === 'terracotta_pavers') {
+      const cells = 4;
+      const cell = size / cells;
+      ctx.fillStyle = '#CE714D';
+      ctx.fillRect(0, 0, size, size);
+      ctx.strokeStyle = `rgba(96, 52, 34, ${seamAlpha(0.26).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 1.4 * scale);
+      for (let i = 0; i <= cells; i++) {
+        const p = i * cell;
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, size);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(size, p);
+        ctx.stroke();
+      }
+    }
+    return canvas;
+  }
+
   switch (slotId) {
     case 'butter_cream_plaster':
     case 'plaster_cap': {

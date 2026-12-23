@@ -24,7 +24,7 @@ function getOrPaintLegacySwatchCanvas(
   swatchId: string,
   textureConfig?: TexturePackConfig
 ): HTMLCanvasElement | null {
-  const key = `${domain}|${swatchId}|g:${Math.round((textureConfig?.grainIntensity ?? 1) * 20)}|s:${Math.round((textureConfig?.seamOpacityScale ?? 1) * 20)}`;
+  const key = `${domain}|${swatchId}|m:${textureConfig?.shaderMode ?? 'ligne_claire'}|g:${Math.round((textureConfig?.grainIntensity ?? 1) * 20)}|s:${Math.round((textureConfig?.seamOpacityScale ?? 1) * 20)}`;
   const cached = swatchBitmapCache.get(key);
   if (cached) return cached;
 
@@ -140,6 +140,8 @@ export const BlueprintSwatchThumb: React.FC<BlueprintSwatchThumbProps> = ({
       ].join('|')
     : '';
 
+  const isLigneClaire = textureConfig?.shaderMode === 'ligne_claire';
+
   useEffect(() => {
     const dest = ref.current;
     if (!dest) return;
@@ -149,7 +151,8 @@ export const BlueprintSwatchThumb: React.FC<BlueprintSwatchThumbProps> = ({
     const src = resolvedRegistrySwatch
       ? dioramaSwatches.paintSwatchDefinitionCanvas(
           resolvedRegistrySwatch,
-          Math.max(96, Math.min(256, size * 2))
+          Math.max(96, Math.min(256, size * 2)),
+          { ligneClaire: isLigneClaire }
         )
       : getOrPaintLegacySwatchCanvas(domain, swatchId, textureConfig);
 
@@ -165,6 +168,7 @@ export const BlueprintSwatchThumb: React.FC<BlueprintSwatchThumbProps> = ({
     swatchId,
     paramSig,
     size,
+    isLigneClaire,
     textureConfig?.grainIntensity,
     textureConfig?.seamOpacityScale,
   ]);
