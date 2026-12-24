@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
+  BODY_ARCHETYPE_BY_ID,
   CAST_PRESETS,
   DEFAULT_PHYSICS,
   DEFAULT_POSE,
@@ -8,6 +9,7 @@ import {
   RIG_VERSION,
   UNCLAD_WARDROBE,
 } from '../../puppetEngine/constants';
+import { generateRandomCharacterLook } from '../../puppetEngine/wardrobeRandomizer';
 import {
   clampExpressionConfig,
   cloneExpressionConfig,
@@ -15,8 +17,8 @@ import {
   EXPRESSION_PRESET_BY_ID,
   mapFaceStyleToExpressionPreset,
 } from '../../puppetEngine/expressionEngine';
-import { playStudioSfx } from '../../shell/stage/studioAudio';
-import type { PersistedStudioData } from '../../puppetEngine/puppetExport/storage';
+import { playStudioSfx } from '../../shell';
+import type { PersistedStudioData } from '../../puppetEngine/storage';
 import type {
   AnimPresetId,
   BodyArchetypeId,
@@ -49,8 +51,7 @@ export function isPoseModified(pose: CapsulePoseConfig): boolean {
     Math.abs(pose.bodyRoll - DEFAULT_POSE.bodyRoll) > 0.1 ||
     Math.abs(pose.bodyPitch - DEFAULT_POSE.bodyPitch) > 0.1 ||
     Math.abs(pose.armSwing - DEFAULT_POSE.armSwing) > 0.1 ||
-    Math.abs(pose.armReach - DEFAULT_POSE.armReach) > 0.1 ||
-    Math.abs((pose.armElbow ?? 0) - DEFAULT_POSE.armElbow) > 0.1
+    Math.abs(pose.armReach - DEFAULT_POSE.armReach) > 0.1
   );
 }
 
@@ -187,13 +188,15 @@ export function useRigState({
   );
 
   const handleSelectBodyArchetype = useCallback(
-    (_id: BodyArchetypeId) => {
+    (id: BodyArchetypeId) => {
+      const def = BODY_ARCHETYPE_BY_ID[id];
+      if (!def) return;
       pushUndoCheckpoint();
       setActivePresetId(null);
-      setWardrobe((prev) => ({ ...prev, bodyArchetype: 'classic_bean' }));
-      setProportions({ ...DEFAULT_PROPORTIONS });
+      setWardrobe((prev) => ({ ...prev, bodyArchetype: id }));
+      setProportions({ ...def.proportions });
       onTriggerImpulse();
-      pushToast('Using unified core body shape');
+      pushToast(`Applied "${def.label}" body archetype`);
     },
     [onTriggerImpulse, pushUndoCheckpoint, pushToast]
   );
@@ -288,6 +291,26 @@ export function useRigState({
     onTriggerImpulse();
     pushToast('Stripped wardrobe to blank felted wool capsule');
   }, [onTriggerImpulse, pushUndoCheckpoint, pushToast]);
+
+  const handleRandomizeLook = useCallback(() => {
+    pushUndoCheckpoint();
+    const result = generateRandomCharacterLook({
+      preserveMedium: wardrobe.colorMedium,
+      inkWidth: wardrobe.inkWidth,
+    });
+    setActivePresetId(null);
+    setProportions(result.proportions);
+    setWardrobe(result.wardrobe);
+    const mappedId = mapFaceStyleToExpressionPreset(result.wardrobe.faceStyle);
+    setExpression(
+      cloneExpressionConfig(
+        EXPRESSION_PRESET_BY_ID[mappedId]?.config ?? DEFAULT_EXPRESSION
+      )
+    );
+    onTriggerImpulse();
+    playStudioSfx('snap_capture', 1.05);
+    pushToast('Randomized character look');
+  }, [onTriggerImpulse, pushToast, pushUndoCheckpoint, wardrobe.colorMedium, wardrobe.inkWidth]);
 
   const handleResetProportions = useCallback(() => {
     pushUndoCheckpoint();
@@ -430,6 +453,7 @@ export function useRigState({
     handleSelectFinish,
     handleApplyPreset,
     handleStripAll,
+    handleRandomizeLook,
     handleResetProportions,
     handleResetPose,
     handleSaveCustomPreset,

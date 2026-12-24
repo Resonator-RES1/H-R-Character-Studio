@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { getPuppetSystemUpdateManifest } from '../puppetEngine/puppetExport/runtimeBundle';
+import { getPuppetSystemUpdateManifest } from './puppetExport/runtimeBundle';
 
 type ExportTab = 'character' | 'animations' | 'system' | 'import';
 
@@ -163,15 +163,15 @@ export function ExportModal({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id="export-modal-title" className="text-sm font-semibold text-[#F7F1E5]">
-                Save &amp; Share
+                Export &amp; Updates
               </h2>
-              <p className="text-[11.5px] text-[#F7F1E5]/52 mt-0.5">
-                Download your character, pictures, animations, or open a saved file
+              <p className="text-[11.5px] text-[#F7F1E5]/50 mt-0.5">
+                Characters, full bundles, and engine-only system patches
               </p>
             </div>
             <button
               type="button"
-              aria-label="Close save dialog"
+              aria-label="Close export modal"
               onClick={onClose}
               className="p-1.5 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/10 transition-colors"
             >
@@ -181,15 +181,15 @@ export function ExportModal({
 
           <div
             role="tablist"
-            aria-label="Save options"
-            className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0A1112]"
+            aria-label="Export sections"
+            className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0B1213] border border-white/[0.06]"
           >
             {(
               [
                 { id: 'character' as const, label: 'Character' },
-                { id: 'animations' as const, label: 'Clips' },
-                { id: 'system' as const, label: 'Game Pack' },
-                { id: 'import' as const, label: 'Open File' },
+                { id: 'animations' as const, label: 'Animations' },
+                { id: 'system' as const, label: 'System' },
+                { id: 'import' as const, label: 'Import' },
               ] as const
             ).map((tab) => {
               const active = activeTab === tab.id;
@@ -223,10 +223,10 @@ export function ExportModal({
               <div className="space-y-2.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-[#F7F1E5]">
-                    Full Character Starter Kit
+                    First-Time Main-Game Bundle
                   </span>
-                  <span className="text-[11px] text-[#F7F1E5]/48">
-                    Includes all looks
+                  <span className="text-[11px] font-mono text-[#F7F1E5]/45">
+                    Includes presets
                   </span>
                 </div>
                 <button
@@ -237,10 +237,10 @@ export function ExportModal({
                   <Package className="w-4 h-4 text-[#F7F1E5] shrink-0" />
                   <div>
                     <div className="text-xs font-semibold text-[#F7F1E5]">
-                      Download Complete Starter Kit (.zip)
+                      Download Runtime Folder (.zip)
                     </div>
                     <div className="text-[11px] text-[#F7F1E5]/85">
-                      Everything needed to use your characters in a game project
+                      Engine, renderer, PixiJS v8 adapter, and saved cast presets
                     </div>
                   </div>
                 </button>
@@ -250,24 +250,24 @@ export function ExportModal({
                   className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-white/[0.09] text-xs font-medium text-[#8AE0D4] transition-colors"
                 >
                   <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                  Copy Setup Guide
+                  Copy First-Time Setup Prompt
                 </button>
               </div>
 
               <div className="pt-4 border-t border-white/[0.07] space-y-2.5">
                 <div className="text-xs font-semibold text-[#F7F1E5]">
-                  Save This Character
+                  Single Character &amp; Assets
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={onDownloadSvg}
+                    onClick={onCopyRigJson}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-white/[0.08] text-left transition-colors"
                   >
-                    <Download className="w-4 h-4 text-[#E3B261] shrink-0" />
+                    <Copy className="w-4 h-4 text-[#D4603A] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">4-Angle Picture</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Crisp picture file (.svg)</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">Copy Rig JSON</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">style4-capsule-v1</div>
                     </div>
                   </button>
 
@@ -278,20 +278,20 @@ export function ExportModal({
                   >
                     <Download className="w-4 h-4 text-[#52B3A6] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">Backup File</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Re-open anytime (.json)</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">Download JSON</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">Portable preset</div>
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={onCopyRigJson}
+                    onClick={onDownloadSvg}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-white/[0.08] text-left transition-colors"
                   >
-                    <Copy className="w-4 h-4 text-[#D4603A] shrink-0" />
+                    <Download className="w-4 h-4 text-[#E3B261] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">Copy Settings</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Ready to paste</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">Vector SVG Sheet</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">4-way turnaround</div>
                     </div>
                   </button>
 
@@ -302,8 +302,8 @@ export function ExportModal({
                   >
                     <FileJson className="w-4 h-4 text-[#7DD4C8] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">Part Order File</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Front-to-back list</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">12-Layer Map</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">Depth Z-order JSON</div>
                     </div>
                   </button>
 
@@ -315,10 +315,10 @@ export function ExportModal({
                     <Code2 className="w-4 h-4 text-[#52B3A6] shrink-0" />
                     <div>
                       <div className="text-xs font-semibold text-[#F7F1E5]">
-                        Code-Ready Character File
+                        TypeScript Preset File
                       </div>
                       <div className="text-[11px] text-[#F7F1E5]/50">
-                        For adding directly to a game project (.ts)
+                        Single preset &amp; depth tables (.ts)
                       </div>
                     </div>
                   </button>
@@ -332,12 +332,14 @@ export function ExportModal({
               <div className="space-y-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-[#F7F1E5]">
-                    Save Your Clips
+                    Stop-Motion Action Export
                   </span>
+                  <span className="font-mono text-[11px] text-[#7DD4C8]">style4-anim-v1</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#F7F1E5]/58">
-                  Save <span className="text-[#F7F1E5]/90 font-medium">{activeClipName}</span> as a
-                  picture grid or download all {activeClipCount} clips together.
+                  Export <span className="text-[#F7F1E5]/90 font-medium">{activeClipName}</span> or
+                  your entire {activeClipCount}-action sheet as game-ready JSON, or save a PNG frame
+                  contact strip for quick visual review.
                 </p>
               </div>
 
@@ -350,10 +352,10 @@ export function ExportModal({
                   <ImageIcon className="w-4 h-4 text-[#F7F1E5] shrink-0" />
                   <div>
                     <div className="text-xs font-semibold text-[#F7F1E5]">
-                      Picture Sheet, Clear Background (.png)
+                      Game Sprite Sheet (.png, Transparent)
                     </div>
                     <div className="text-[11px] text-[#F7F1E5]/85">
-                      Every moment lined up cleanly in a grid
+                      Clean uniform grid for PixiJS, Phaser, Godot, or Unity
                     </div>
                   </div>
                 </button>
@@ -366,10 +368,10 @@ export function ExportModal({
                   <ImageIcon className="w-4 h-4 text-[#E3B261] shrink-0" />
                   <div>
                     <div className="text-xs font-semibold text-[#F7F1E5]">
-                      Preview Cards Sheet (.png)
+                      Labeled Contact Sheet (.png)
                     </div>
                     <div className="text-[11px] text-[#F7F1E5]/60">
-                      Labeled cards for quick sharing and review
+                      Wrapped dark-pine studio cards with frame numbers &amp; floor datum
                     </div>
                   </div>
                 </button>
@@ -382,10 +384,10 @@ export function ExportModal({
                   <Film className="w-4 h-4 text-[#0B1213] shrink-0" />
                   <div>
                     <div className="text-xs font-bold text-[#0B1213]">
-                      Save All {activeClipCount} Clips (.json)
+                      Download Full Action Sheet (.json)
                     </div>
                     <div className="text-[11px] text-[#0B1213]/80">
-                      Every starter and custom clip in one backup file
+                      All {activeClipCount} starter &amp; saved actions in one bundle
                     </div>
                   </div>
                 </button>
@@ -398,8 +400,8 @@ export function ExportModal({
                   >
                     <Download className="w-4 h-4 text-[#52B3A6] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">This Clip Only</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Save as file (.json)</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">Active Action</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">Single clip .json</div>
                     </div>
                   </button>
 
@@ -410,8 +412,8 @@ export function ExportModal({
                   >
                     <Copy className="w-4 h-4 text-[#E3B261] shrink-0" />
                     <div>
-                      <div className="text-xs font-semibold text-[#F7F1E5]">Copy This Clip</div>
-                      <div className="text-[11px] text-[#F7F1E5]/50">Ready to paste</div>
+                      <div className="text-xs font-semibold text-[#F7F1E5]">Copy Action JSON</div>
+                      <div className="text-[11px] text-[#F7F1E5]/50">Clipboard ready</div>
                     </div>
                   </button>
                 </div>
@@ -431,7 +433,7 @@ export function ExportModal({
                   className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-dashed border-white/20 text-xs font-medium text-[#8AE0D4] transition-colors"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Open Saved Clip File
+                  Import Action / Sheet JSON
                 </button>
                 {importError && <p className="text-xs text-[#F29A7C]">{importError}</p>}
               </div>
@@ -443,14 +445,16 @@ export function ExportModal({
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-[#F7F1E5]">
-                    Update Pack for Your Game
+                    Engine Revision Patch
                   </span>
-                  <span className="text-[11px] text-[#7DD4C8]">
-                    v{systemManifest.engineVersion}
+                  <span className="font-mono text-[11px] tabular-nums text-[#7DD4C8]">
+                    {systemManifest.engineVersion}
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#F7F1E5]/60">
-                  Downloads just the character system files so you can update your game without changing any of your saved characters.
+                  Exports only the puppet engine and renderer source files with CRC-32 checksums.
+                  Drop into your main game to ship engine revisions without overwriting your saved{' '}
+                  <span className="font-mono text-[#F7F1E5]/85">presets.json</span> characters.
                 </p>
               </div>
 
@@ -463,10 +467,10 @@ export function ExportModal({
                   <RefreshCw className="w-4 h-4 text-[#0B1213] shrink-0" />
                   <div>
                     <div className="text-xs font-bold text-[#0B1213]">
-                      Download Game Update Pack (.zip)
+                      Download Puppet System Update (.zip)
                     </div>
                     <div className="text-[11px] text-[#0B1213]/80">
-                      {systemManifest.modules.length} updated files + simple guide
+                      {systemManifest.modules.length} engine modules + SYSTEM_UPDATE.json + guide
                     </div>
                   </div>
                 </button>
@@ -476,26 +480,29 @@ export function ExportModal({
                   className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-white/[0.09] text-xs font-medium text-[#8AE0D4] transition-colors"
                 >
                   <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                  Copy Update Instructions
+                  Copy Engine Update Prompt
                 </button>
               </div>
 
               <div className="pt-3 border-t border-white/[0.07] space-y-2">
                 <div className="flex items-baseline justify-between">
                   <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                    Included Files
+                    Included Modules
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-[#F7F1E5]/45">
+                    rigVersion · {systemManifest.rigVersion}
                   </span>
                 </div>
                 <ul className="divide-y divide-white/[0.06]">
                   {systemManifest.modules.map((mod) => (
                     <li key={mod.file} className="py-2 flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-[11.5px] text-[#F7F1E5] truncate">
+                        <div className="font-mono text-[11.5px] text-[#F7F1E5] truncate">
                           {mod.file}
                         </div>
                         <div className="text-[11px] text-[#F7F1E5]/48 truncate">{mod.role}</div>
                       </div>
-                      <span className="text-[10.5px] tabular-nums text-[#F7F1E5]/45 shrink-0 pt-0.5">
+                      <span className="font-mono text-[10.5px] tabular-nums text-[#F7F1E5]/45 shrink-0 pt-0.5">
                         {formatBytes(mod.bytes)}
                       </span>
                     </li>
@@ -509,7 +516,7 @@ export function ExportModal({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#F7F1E5]">
-                  Open a Saved File
+                  Load Saved Style 4 JSON
                 </span>
                 <button
                   type="button"
@@ -519,29 +526,32 @@ export function ExportModal({
                   }}
                   className="text-[11.5px] font-medium text-[#7DD4C8] hover:underline"
                 >
-                  {showPasteBox ? 'Pick a File Instead' : 'Paste Text'}
+                  {showPasteBox ? 'Upload File Instead' : 'Paste JSON'}
                 </button>
               </div>
               <p className="text-xs text-[#F7F1E5]/55 leading-relaxed">
-                Choose a saved character or clip file to load it right into the studio.
+                Import a <span className="font-mono text-[#F7F1E5]/80">style4-capsule-v1</span>{' '}
+                character preset or a{' '}
+                <span className="font-mono text-[#F7F1E5]/80">style4-anim-v1</span> action sheet.
+                Older character files without Body Archetype default cleanly to Classic Bean.
               </p>
 
               {showPasteBox ? (
                 <form onSubmit={handlePasteImport} className="space-y-2.5">
                   <textarea
-                    aria-label="Paste saved character or clip text"
+                    aria-label="Paste Style 4 preset JSON"
                     rows={6}
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
-                    placeholder="Paste your saved text here..."
-                    className="w-full p-3 rounded-lg bg-[#0B1213] border border-white/12 text-[11px] text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+                    placeholder="Paste style4-capsule-v1 JSON here..."
+                    className="w-full p-3 rounded-lg bg-[#0B1213] border border-white/12 font-mono text-[11px] text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
                   />
                   <button
                     type="submit"
                     disabled={!pasteText.trim()}
                     className="w-full py-2.5 rounded-lg bg-[#52B3A6] hover:bg-[#61C2B5] disabled:opacity-40 text-xs font-bold text-[#0B1213] transition-colors"
                   >
-                    Load Pasted Character
+                    Import Pasted JSON
                   </button>
                 </form>
               ) : (
@@ -559,7 +569,7 @@ export function ExportModal({
                     className="w-full flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-lg bg-[#0B1213] hover:bg-[#192627] border border-dashed border-white/20 text-xs font-medium text-[#F7F1E5]/85 transition-colors"
                   >
                     <Upload className="w-5 h-5 text-[#52B3A6]" />
-                    <span>Choose Saved File (.json)</span>
+                    <span>Choose Style 4 JSON File</span>
                   </button>
                 </>
               )}

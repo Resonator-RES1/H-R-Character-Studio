@@ -12,8 +12,8 @@ import {
   buildTypeScriptBundle,
   parseCapsuleRigPresetJson,
   triggerFileDownload,
-} from '../../puppetEngine/puppetExport/exporters';
-import { playStudioSfx } from '../../shell/stage/studioAudio';
+} from '../../puppetEngine/exporters';
+import { playStudioSfx } from '../../shell';
 import type { SpriteStripExportOptions } from '../PuppetViewport';
 import {
   buildMainGameIntegrationPrompt,
@@ -21,7 +21,7 @@ import {
   buildPuppetSystemUpdatePrompt,
   buildPuppetSystemUpdateZip,
   triggerBinaryDownload,
-} from '../../puppetEngine/puppetExport/runtimeBundle';
+} from '../puppetExport/runtimeBundle';
 import type {
   AnimationClip,
   AnimPresetId,

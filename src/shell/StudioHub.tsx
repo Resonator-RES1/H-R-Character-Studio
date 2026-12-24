@@ -7,90 +7,59 @@ interface StudioHubProps {
   onEnterWorkbench: (id: StudioWorkbenchId) => void;
 }
 
-/** Bespoke isometric Style 4 Puppet Trio illustration for the Puppet Studio card */
-const PuppetCardArtwork: React.FC = () => (
-  <svg
-    viewBox="0 0 360 220"
-    className="w-full h-full"
-    aria-hidden="true"
-  >
+/** Bespoke pure Ligne Claire soft-capsule miniature artwork for the Puppet Studio card */
+const SoftCapsulePuppetArtwork: React.FC = () => (
+  <svg viewBox="0 0 360 220" className="w-full h-full" aria-hidden="true">
     <defs>
-      <radialGradient id="hubGlowPuppet" cx="50%" cy="56%" r="48%">
-        <stop offset="0%" stopColor="#D4603A" stopOpacity="0.22" />
+      <radialGradient id="hubGlowSoftPuppet" cx="50%" cy="56%" r="50%">
+        <stop offset="0%" stopColor="#D4603A" stopOpacity="0.2" />
         <stop offset="100%" stopColor="#0E1718" stopOpacity="0" />
       </radialGradient>
     </defs>
-    <rect width="360" height="220" fill="url(#hubGlowPuppet)" />
-    {/* Isometric turntable compass rings */}
-    <ellipse cx="180" cy="166" rx="126" ry="34" fill="none" stroke="#3E615E" strokeWidth="1" strokeDasharray="3 4" opacity="0.7" />
-    <ellipse cx="180" cy="166" rx="92" ry="24" fill="#132223" stroke="#52B3A6" strokeWidth="1" opacity="0.55" />
-    <line x1="56" y1="166" x2="304" y2="166" stroke="#3E615E" strokeWidth="0.75" opacity="0.45" />
-    <line x1="180" y1="128" x2="180" y2="202" stroke="#3E615E" strokeWidth="0.75" opacity="0.45" />
+    <rect width="360" height="220" fill="url(#hubGlowSoftPuppet)" />
+    {/* Isometric ground grid hint */}
+    <polygon points="180,124 276,168 180,212 84,168" fill="none" stroke="#224143" strokeWidth="1.2" />
+    {/* Ground-Plane Master Root Ring + Integrated Facing Arrow */}
+    <ellipse cx="180" cy="170" rx="54" ry="18" fill="#52B3A6" fillOpacity="0.08" stroke="#52B3A6" strokeWidth="2.1" />
+    <line x1="226" y1="180" x2="245" y2="191" stroke="#52B3A6" strokeWidth="2.8" strokeLinecap="round" />
+    <polygon points="256,197 238,194 245,183" fill="#52B3A6" />
 
-    {/* Left Barista Capsule */}
-    <g transform="translate(88, 66)">
-      <ellipse cx="26" cy="96" rx="22" ry="7" fill="#070D0E" opacity="0.65" />
-      <rect x="13" y="80" width="9" height="14" rx="4" fill="#F2DEC2" stroke="#2B1B17" strokeWidth="2.4" />
-      <rect x="30" y="80" width="9" height="14" rx="4" fill="#F2DEC2" stroke="#2B1B17" strokeWidth="2.4" />
-      <rect x="6" y="18" width="40" height="66" rx="19" fill="#F5E5CC" stroke="#2B1B17" strokeWidth="2.6" />
+    {/* Contact Shadow */}
+    <ellipse cx="180" cy="170" rx="34" ry="10" fill="#070E0F" opacity="0.6" />
+
+    {/* Pear-shaped Ligne Claire Soft-Capsule Character */}
+    <g transform="translate(180, 168)">
+      {/* Far Arm */}
+      <path d="M 19 -62 C 30 -50, 34 -37, 29 -28 C 23 -25, 16 -33, 14 -48 Z" fill="#E6D4B8" stroke="#2B1B17" strokeWidth="2.5" strokeLinejoin="round" />
+      {/* Far Leg */}
+      <path d="M 4 -24 L 4 -4 Q 4 1 11 1 L 19 1 Q 24 1 23 -6 L 21 -24 Z" fill="#E6D4B8" stroke="#2B1B17" strokeWidth="2.5" strokeLinejoin="round" />
+      {/* Pear Torso */}
+      <path d="M -18 -72 C -29 -56, -34 -32, -26 -16 Q -14 -8 0 -10 Q 14 -8 26 -16 C 34 -32, 29 -56, 18 -72 Z" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.6" strokeLinejoin="round" />
+      {/* Hard-edged Cel Shadow Crescent on Torso */}
+      <path d="M 10 -68 C 22 -52, 26 -30, 19 -15 Q 10 -10 2 -12 C 13 -24, 16 -46, 10 -68 Z" fill="#E6D4B8" />
+      {/* Near Contiguous Stubby Leg */}
+      <path d="M -21 -24 L -22 -5 Q -22 2 -14 2 L -6 2 Q -1 2 -2 -5 L -2 -24 Z" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.5" strokeLinejoin="round" />
+      <ellipse cx="-11.5" cy="-23" rx="10" ry="6" fill="#FAF0DE" />
+      {/* Barista Apron */}
+      <path d="M -14 -56 L 14 -56 C 23 -42, 23 -22, 18 -14 Q 0 -10 -18 -14 C -23 -22, -23 -42, -14 -56 Z" fill="#714D37" stroke="#2B1B17" strokeWidth="2.2" strokeLinejoin="round" />
+      <rect x="-9" y="-34" width="18" height="11" rx="3" fill="#563927" stroke="#2B1B17" strokeWidth="1.7" />
+      {/* Nested Soft Round Head */}
+      <ellipse cx="0" cy="-104" rx="34" ry="31" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.7" />
+      <path d="M 11 -132 A 31 29 0 0 1 11 -75 A 25 27 0 0 0 11 -132 Z" fill="#E6D4B8" />
       {/* Knit Beanie */}
-      <path d="M8 26 C8 9, 44 9, 44 26 Z" fill="#C95937" stroke="#2B1B17" strokeWidth="2.4" />
-      <rect x="5" y="22" width="42" height="9" rx="4.5" fill="#B24A2D" stroke="#2B1B17" strokeWidth="2.2" />
-      <circle cx="26" cy="9" r="5" fill="#E99B62" stroke="#2B1B17" strokeWidth="2.2" />
-      {/* Apron */}
-      <path d="M10 50 L42 50 L44 80 C44 84, 8 84, 8 80 Z" fill="#466F67" stroke="#2B1B17" strokeWidth="2.3" />
-      <rect x="19" y="61" width="14" height="11" rx="3" fill="#375952" stroke="#2B1B17" strokeWidth="1.8" />
-      {/* Face */}
-      <circle cx="19" cy="40" r="2.2" fill="#2B1B17" />
-      <circle cx="33" cy="40" r="2.2" fill="#2B1B17" />
-      <path d="M23 44 Q26 47 29 44" fill="none" stroke="#2B1B17" strokeWidth="1.8" strokeLinecap="round" />
-    </g>
-
-    {/* Right Guest Capsule */}
-    <g transform="translate(218, 66)">
-      <ellipse cx="26" cy="96" rx="22" ry="7" fill="#070D0E" opacity="0.65" />
-      <rect x="13" y="80" width="9" height="14" rx="4" fill="#D5A67E" stroke="#2B1B17" strokeWidth="2.4" />
-      <rect x="30" y="80" width="9" height="14" rx="4" fill="#D5A67E" stroke="#2B1B17" strokeWidth="2.4" />
-      <rect x="6" y="18" width="40" height="66" rx="19" fill="#E3BC97" stroke="#2B1B17" strokeWidth="2.6" />
-      {/* Beret */}
-      <ellipse cx="26" cy="18" rx="22" ry="8" fill="#5D4A3F" stroke="#2B1B17" strokeWidth="2.3" />
-      <path d="M10 49 L42 49 L45 81 C45 85, 7 85, 7 81 Z" fill="#D78E45" stroke="#2B1B17" strokeWidth="2.3" />
-      {/* Scarf */}
-      <rect x="7" y="45" width="38" height="8" rx="4" fill="#F2DEC2" stroke="#2B1B17" strokeWidth="2" />
-      {/* Face */}
-      <circle cx="19" cy="37" r="2.2" fill="#2B1B17" />
-      <circle cx="33" cy="37" r="2.2" fill="#2B1B17" />
-      <path d="M23 41 Q26 44 29 41" fill="none" stroke="#2B1B17" strokeWidth="1.8" strokeLinecap="round" />
-    </g>
-
-    {/* Center Hero Capsule Barista */}
-    <g transform="translate(148, 44)">
-      <ellipse cx="32" cy="126" rx="30" ry="9" fill="#070D0E" opacity="0.75" />
-      <rect x="17" y="106" width="11" height="17" rx="5" fill="#F6E9D2" stroke="#2B1B17" strokeWidth="2.8" />
-      <rect x="36" y="106" width="11" height="17" rx="5" fill="#F6E9D2" stroke="#2B1B17" strokeWidth="2.8" />
-      <rect x="8" y="24" width="48" height="86" rx="23" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="3" />
-      {/* Ribbed Cream Beanie */}
-      <path d="M10 34 C10 11, 54 11, 54 34 Z" fill="#F2E2C7" stroke="#2B1B17" strokeWidth="2.8" />
-      <line x1="22" y1="16" x2="20" y2="33" stroke="#BDA68A" strokeWidth="1.8" />
-      <line x1="32" y1="14" x2="32" y2="33" stroke="#BDA68A" strokeWidth="1.8" />
-      <line x1="42" y1="16" x2="44" y2="33" stroke="#BDA68A" strokeWidth="1.8" />
-      <rect x="6" y="30" width="52" height="11" rx="5" fill="#E8D3B3" stroke="#2B1B17" strokeWidth="2.5" />
-      <circle cx="32" cy="10" r="6.5" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.5" />
-      {/* Terracotta Apron */}
-      <path d="M12 64 L52 64 L56 105 C56 110, 8 110, 8 105 Z" fill="#CE5E3A" stroke="#2B1B17" strokeWidth="2.8" />
-      <rect x="22" y="79" width="20" height="15" rx="4" fill="#B64E2D" stroke="#2B1B17" strokeWidth="2" />
-      {/* Cozy Neck Scarf */}
-      <rect x="9" y="59" width="46" height="9" rx="4.5" fill="#A94528" stroke="#2B1B17" strokeWidth="2.3" />
-      {/* Ceramic Mug held right */}
-      <rect x="52" y="74" width="13" height="13" rx="3" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.2" />
-      <path d="M65 77 C70 77, 70 84, 65 84" fill="none" stroke="#2B1B17" strokeWidth="2.2" />
-      <rect x="54" y="76" width="9" height="3" rx="1" fill="#6A3E24" />
-      {/* Eyes + Blush + Smile */}
-      <ellipse cx="18" cy="52" rx="3.4" ry="2" fill="#E89A7F" opacity="0.65" />
-      <ellipse cx="46" cy="52" rx="3.4" ry="2" fill="#E89A7F" opacity="0.65" />
-      <circle cx="23" cy="49" r="2.7" fill="#2B1B17" />
-      <circle cx="41" cy="49" r="2.7" fill="#2B1B17" />
-      <path d="M28 53 Q32 57 36 53" fill="none" stroke="#2B1B17" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="0" cy="-140" r="8" fill="#D4603A" stroke="#2B1B17" strokeWidth="2.3" />
+      <path d="M -33 -115 C -33 -143, 33 -143, 33 -115 Z" fill="#D4603A" stroke="#2B1B17" strokeWidth="2.4" />
+      <path d="M -35 -118 Q 0 -124 35 -118 Q 37 -111 33 -108 Q 0 -114 -33 -108 Q -37 -111 -35 -118 Z" fill="#B34B2A" stroke="#2B1B17" strokeWidth="2.3" />
+      {/* Front SE Face */}
+      <ellipse cx="-5" cy="-93" rx="4.6" ry="2.8" fill="#F2A798" opacity="0.85" />
+      <ellipse cx="22" cy="-93" rx="4.2" ry="2.6" fill="#F2A798" opacity="0.85" />
+      <ellipse cx="1" cy="-100" rx="2.7" ry="3.5" fill="#2B1B17" />
+      <ellipse cx="18" cy="-100" rx="2.4" ry="3.3" fill="#2B1B17" />
+      <path d="M 6 -94 Q 10 -90 14 -94" fill="none" stroke="#2B1B17" strokeWidth="2" strokeLinecap="round" />
+      {/* Near Articulated Arm + Coffee Mug */}
+      <path d="M -18 -62 C -28 -48, -26 -34, -14 -28 C -9 -26, -6 -32, -10 -44 Z" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.5" strokeLinejoin="round" />
+      <rect x="-11" y="-39" width="13" height="14" rx="2.8" fill="#FAF0DE" stroke="#2B1B17" strokeWidth="2.1" />
+      <ellipse cx="-4.5" cy="-38.5" rx="6" ry="2.2" fill="#5C3622" stroke="#2B1B17" strokeWidth="1.6" />
     </g>
   </svg>
 );
@@ -257,9 +226,9 @@ const HUB_CARDS: readonly {
   {
     id: 'PUPPET',
     title: 'Puppet Studio',
-    description: 'Characters, rigs, wardrobe palettes, expressions, and stop-motion turnaround animations.',
+    description: 'Capsule character rig, 4-angle PixiJS 2D/3D stage, modular wardrobe, expressions, and stop-motion timeline.',
     cta: 'Enter Puppet Studio',
-    artwork: PuppetCardArtwork,
+    artwork: SoftCapsulePuppetArtwork,
   },
   {
     id: 'ROOMS',
@@ -278,7 +247,7 @@ const HUB_CARDS: readonly {
 ];
 
 /**
- * Welcoming Title / Hub landing screen routing into the three Studio workbenches.
+ * Welcoming Title / Hub landing screen routing into the Studio workbenches.
  */
 export const StudioHub: React.FC<StudioHubProps> = ({ onEnterWorkbench }) => {
   const handleEnter = (id: StudioWorkbenchId) => {
@@ -310,7 +279,7 @@ export const StudioHub: React.FC<StudioHubProps> = ({ onEnterWorkbench }) => {
             Diorama Asset Studio
           </p>
           <p className="mt-3 text-sm text-[#95AFAD] leading-relaxed">
-            Author capsule puppets, inspect cutaway room architecture, and tune 3D café props in one cohesive drafting workbench.
+            Draft 2D/2.5D Ligne Claire characters, inspect cutaway room architecture, and tune 3D café props in one cohesive drafting workbench.
           </p>
         </div>
 

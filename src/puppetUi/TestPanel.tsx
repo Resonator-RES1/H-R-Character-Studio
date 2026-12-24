@@ -1,16 +1,23 @@
 import React from 'react';
 import {
   Bug,
+  CircleDot,
   Crosshair,
+  Cuboid,
+  Diamond,
   Ghost,
+  Grid,
+  Link2,
   Pause,
   Play,
   RotateCcw,
+  Ruler,
   Sparkles,
   Wind,
 } from 'lucide-react';
 import { DIRECTION_META, SIMULATION_ANIM_PRESETS } from '../puppetEngine/constants';
-import { StudioSlider } from '../shell/StudioSlider';
+import type { IsoStageOverlays } from '../puppetEngine/isoWorldGrid';
+import { StudioSlider } from '../shell';
 import type { ActiveViewFilter, AnimPresetId } from '../puppetEngine/types';
 
 interface TestPanelProps {
@@ -39,6 +46,10 @@ interface TestPanelProps {
   onToggleDebugDepth: () => void;
   useStickerFilter: boolean;
   onToggleSticker: () => void;
+  isoOverlays: IsoStageOverlays;
+  onToggleIsoOverlay: (key: keyof IsoStageOverlays) => void;
+  linkedCamera: boolean;
+  onToggleLinkedCamera: () => void;
 }
 
 const VIEW_OPTIONS: { id: ActiveViewFilter; label: string; sub: string }[] = [
@@ -135,6 +146,10 @@ export const TestPanel = React.memo(function TestPanel({
   onToggleDebugDepth,
   useStickerFilter,
   onToggleSticker,
+  isoOverlays,
+  onToggleIsoOverlay,
+  linkedCamera,
+  onToggleLinkedCamera,
 }: TestPanelProps) {
   const activeAnimDef = SIMULATION_ANIM_PRESETS.find((p) => p.id === animPreset);
 
@@ -309,7 +324,59 @@ export const TestPanel = React.memo(function TestPanel({
           </div>
         </section>
 
-        {/* 3. Overlays & Inspection */}
+        {/* 3. World-Space Grid & Scale Overlays */}
+        <section className="pt-5 border-t border-white/[0.07] space-y-1">
+          <h3 className="text-xs font-semibold text-[#F7F1E5]/85 pb-1">
+            Isometric Grid &amp; Scale
+          </h3>
+          <div className="divide-y divide-white/[0.05]">
+            <OverlayToggleRow
+              icon={Grid}
+              label="Isometric Grid"
+              desc="World-locked 2:1 floor grid per quadrant"
+              checked={isoOverlays.isometricGrid}
+              onToggle={() => onToggleIsoOverlay('isometricGrid')}
+            />
+            <OverlayToggleRow
+              icon={Diamond}
+              label="1×1 Tile Footprint"
+              desc="Active ground tile diamond centered at (0,0)"
+              checked={isoOverlays.tileFootprint}
+              onToggle={() => onToggleIsoOverlay('tileFootprint')}
+            />
+            <OverlayToggleRow
+              icon={Ruler}
+              label="Height Ruler (2.5H)"
+              desc="World ticks at 0.00H, 1.10H, and 2.50H"
+              checked={isoOverlays.heightRuler}
+              onToggle={() => onToggleIsoOverlay('heightRuler')}
+            />
+            <OverlayToggleRow
+              icon={CircleDot}
+              label="Master Root Ring"
+              desc="Floor anchor ring and directional facing arrow"
+              checked={isoOverlays.masterRootRing}
+              onToggle={() => onToggleIsoOverlay('masterRootRing')}
+            />
+            <OverlayToggleRow
+              icon={Cuboid}
+              label="Ghost Workstation"
+              desc="1×1 × 1.10H counter cube on adjacent front tile"
+              checked={isoOverlays.ghostWorkstation}
+              accent="warm"
+              onToggle={() => onToggleIsoOverlay('ghostWorkstation')}
+            />
+            <OverlayToggleRow
+              icon={Link2}
+              label="Linked Camera"
+              desc="Sync pan & zoom across all 4 angles"
+              checked={linkedCamera}
+              onToggle={onToggleLinkedCamera}
+            />
+          </div>
+        </section>
+
+        {/* 4. Overlays & Inspection */}
         <section className="pt-5 border-t border-white/[0.07] space-y-1">
           <h3 className="text-xs font-semibold text-[#F7F1E5]/85 pb-1">Overlays &amp; Bones</h3>
           <div className="divide-y divide-white/[0.05]">

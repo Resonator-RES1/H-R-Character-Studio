@@ -10,43 +10,14 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
-import { LAYER_BY_ID, LAYER_GROUPS } from '../puppetEngine/constants';
-import { StudioSlider } from '../shell/StudioSlider';
+import { DIRECTION_META, LAYER_BY_ID, LAYER_GROUPS } from '../puppetEngine/constants';
+import { StudioSlider } from '../shell';
 import type {
   CapsuleLayerId,
   Direction4,
   LayerGroupId,
   SolvedCapsuleDepthResult,
 } from '../puppetEngine/types';
-
-const FRIENDLY_DIRECTION: Record<Direction4, string> = {
-  SE: 'Front Right',
-  SW: 'Front Left',
-  NE: 'Back Right',
-  NW: 'Back Left',
-};
-
-const FRIENDLY_GROUP_LABELS: Record<LayerGroupId, string> = {
-  BASE: 'Feet & Shadow',
-  BODY: 'Body & Clothes',
-  FACE_HAIR: 'Face & Hair',
-  PROPS: 'Hands & Items',
-};
-
-const FRIENDLY_LAYER_LABELS: Record<CapsuleLayerId, string> = {
-  L01: 'Floor Shadow',
-  L02: 'Feet',
-  L03: 'Back Hair',
-  L04: 'Back Arm',
-  L05: 'Body',
-  L06: 'Clothes',
-  L07: 'Apron & Scarf',
-  L08: 'Face',
-  L09: 'Bangs & Front Hair',
-  L10: 'Hat',
-  L11: 'Front Arm',
-  L12: 'Held Item',
-};
 
 interface LayersPanelProps {
   inspectDir: Direction4;
@@ -65,7 +36,7 @@ interface LayersPanelProps {
   onNudgeLayerOrder: (id: CapsuleLayerId, delta: -1 | 1) => void;
   onChangeLayerOpacity: (id: CapsuleLayerId, opacity: number) => void;
   onResetLayers: () => void;
-  embedded?: boolean;
+  hatEquipped?: boolean;
 }
 
 export const LayersPanel = React.memo(function LayersPanel({
@@ -85,7 +56,7 @@ export const LayersPanel = React.memo(function LayersPanel({
   onNudgeLayerOrder,
   onChangeLayerOpacity,
   onResetLayers,
-  embedded = false,
+  hatEquipped = false,
 }: LayersPanelProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<LayerGroupId>>(new Set());
   const [draggedLayerId, setDraggedLayerId] = useState<CapsuleLayerId | null>(null);
@@ -104,76 +75,76 @@ export const LayersPanel = React.memo(function LayersPanel({
   const normalizedQuery = layerQuery.trim().toLowerCase();
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#111A1B]">
-      <div className="shrink-0 px-4 py-3 border-b border-white/[0.07] space-y-2.5">
+    <div className="flex flex-col h-full min-h-0 bg-[#131D1E]">
+      <div className="shrink-0 p-4 pb-3 border-b border-white/[0.07] space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            {!embedded && <h2 className="text-xs font-semibold text-[#F7F1E5]">Part Order</h2>}
-            <p className="text-[11px] text-[#F7F1E5]/50 truncate">
-              {FRIENDLY_DIRECTION[inspectDir]} ·{' '}
-              {useManualOrderOverride ? 'Custom Order' : 'Automatic'}
+          <div>
+            <h2 className="text-xs font-semibold text-[#F7F1E5]">16-Layer Stack</h2>
+            <p className="text-[11px] text-[#F7F1E5]/50">
+              {DIRECTION_META[inspectDir].shortLabel} ·{' '}
+              {useManualOrderOverride ? 'Manual Order' : 'Auto Depth'}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5">
             {soloLayers.size > 0 && (
               <button
                 type="button"
                 onClick={onClearSolo}
                 className="px-2 py-1 rounded-md bg-[#D4603A]/20 text-[#F29A7C] text-[11px] font-medium hover:bg-[#D4603A]/30 whitespace-nowrap"
               >
-                Show All
+                Clear Solo
               </button>
             )}
             <button
               type="button"
-              aria-label="Reset part order"
+              aria-label="Reset all layers"
               onClick={onResetLayers}
-              title="Reset order, visibility, and fade"
-              className="p-1.5 rounded-md text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/10 transition-colors"
+              title="Reset layer order, visibility, and opacity"
+              className="p-1.5 rounded-md text-[#F7F1E5]/60 hover:text-[#F7F1E5] hover:bg-white/10 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0A1112]">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]">
           <button
             type="button"
             onClick={() => {
               if (useManualOrderOverride) onToggleManualOrderOverride();
             }}
-            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
               !useManualOrderOverride
                 ? 'bg-[#1D2E30] text-[#F7F1E5]'
                 : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
             }`}
           >
-            Automatic
+            Auto Depth
           </button>
           <button
             type="button"
             onClick={() => {
               if (!useManualOrderOverride) onToggleManualOrderOverride();
             }}
-            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
               useManualOrderOverride
                 ? 'bg-[#1D2E30] text-[#F7F1E5]'
                 : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
             }`}
           >
-            Custom Order
+            Manual Order
           </button>
         </div>
 
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[#F7F1E5]/35 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[#F7F1E5]/40 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            aria-label="Find a part"
+            aria-label="Filter layers"
             value={layerQuery}
             onChange={(e) => setLayerQuery(e.target.value)}
-            placeholder="Find a part..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.08] text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
+            placeholder="Search 16 layers..."
+            className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#0E1617] border border-white/10 text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
           />
         </div>
       </div>
@@ -188,13 +159,12 @@ export const LayersPanel = React.memo(function LayersPanel({
                 m &&
                 m.group === group.id &&
                 (!normalizedQuery ||
-                  FRIENDLY_LAYER_LABELS[m.id].toLowerCase().includes(normalizedQuery) ||
-                  m.label.toLowerCase().includes(normalizedQuery))
+                  m.label.toLowerCase().includes(normalizedQuery) ||
+                  m.id.toLowerCase().includes(normalizedQuery))
             );
           if (entries.length === 0) return null;
 
           const allHidden = entries.every((m) => hiddenLayers.has(m.id));
-          const groupTitle = FRIENDLY_GROUP_LABELS[group.id] ?? group.label;
 
           return (
             <div key={group.id}>
@@ -209,14 +179,14 @@ export const LayersPanel = React.memo(function LayersPanel({
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
                   )}
-                  <span className="truncate">{groupTitle}</span>
-                  <span className="text-[10.5px] text-[#F7F1E5]/40 tabular-nums">
+                  <span className="truncate">{group.label}</span>
+                  <span className="font-mono text-[10px] text-[#F7F1E5]/40 tabular-nums">
                     {entries.length}
                   </span>
                 </button>
                 <button
                   type="button"
-                  aria-label={`Show or hide ${groupTitle}`}
+                  aria-label={`Toggle visibility for ${group.label}`}
                   onClick={() => onToggleGroupVisibility(group.id)}
                   className="p-1 rounded hover:bg-white/10"
                 >
@@ -265,27 +235,31 @@ export const LayersPanel = React.memo(function LayersPanel({
                             {useManualOrderOverride && (
                               <GripVertical className="w-3.5 h-3.5 text-[#F7F1E5]/30 cursor-grab shrink-0" />
                             )}
+                            <span className="font-mono text-[10px] tabular-nums text-[#52B3A6]/85 shrink-0">
+                              {entry.id}
+                            </span>
                             <span className="text-xs text-[#F7F1E5]/90 truncate">
-                              {FRIENDLY_LAYER_LABELS[entry.id] ?? entry.label}
+                              {entry.label}
                             </span>
                           </div>
 
                           <div className="flex items-center gap-0.5 shrink-0">
-                            {(isCulled || rank === null) ? (
-                              <span className="text-[10px] text-[#F29A7C]/70 mr-1 whitespace-nowrap">
-                                Hidden
-                              </span>
-                            ) : useManualOrderOverride ? (
-                              <span className="text-[10px] tabular-nums text-[#F7F1E5]/40 mr-1">
-                                #{rank}
-                              </span>
-                            ) : null}
+                            <span
+                              className={`font-mono text-[10px] tabular-nums mr-1 ${
+                                isCulled ? 'text-[#F29A7C]/70' : 'text-[#F7F1E5]/45'
+                              }`}
+                            >
+                              {isCulled || rank === null
+                                ? entry.id === 'L13' && hatEquipped
+                                  ? 'Hat Hide'
+                                  : 'Culled'
+                                : `Z${String(rank).padStart(2, '0')}`}
+                            </span>
                             {useManualOrderOverride && (
                               <>
                                 <button
                                   type="button"
-                                  aria-label={`Move ${FRIENDLY_LAYER_LABELS[entry.id]} behind`}
-                                  title="Move behind"
+                                  aria-label={`Move ${entry.label} up`}
                                   onClick={() => onNudgeLayerOrder(entry.id, -1)}
                                   className="p-1 rounded hover:bg-white/10 text-[#F7F1E5]/50 hover:text-[#F7F1E5]"
                                 >
@@ -293,8 +267,7 @@ export const LayersPanel = React.memo(function LayersPanel({
                                 </button>
                                 <button
                                   type="button"
-                                  aria-label={`Move ${FRIENDLY_LAYER_LABELS[entry.id]} in front`}
-                                  title="Move in front"
+                                  aria-label={`Move ${entry.label} down`}
                                   onClick={() => onNudgeLayerOrder(entry.id, 1)}
                                   className="p-1 rounded hover:bg-white/10 text-[#F7F1E5]/50 hover:text-[#F7F1E5]"
                                 >
@@ -304,8 +277,8 @@ export const LayersPanel = React.memo(function LayersPanel({
                             )}
                             <button
                               type="button"
-                              aria-label={`Adjust fade for ${FRIENDLY_LAYER_LABELS[entry.id]}`}
-                              title="Fade"
+                              aria-label={`Adjust opacity for ${entry.label}`}
+                              title="Opacity"
                               onClick={() =>
                                 setExpandedOpacityId((cur) => (cur === entry.id ? null : entry.id))
                               }
@@ -319,20 +292,20 @@ export const LayersPanel = React.memo(function LayersPanel({
                             </button>
                             <button
                               type="button"
-                              aria-label={`Show only ${FRIENDLY_LAYER_LABELS[entry.id]}`}
-                              title="Show only this part"
+                              aria-label={`Solo ${entry.label}`}
+                              title="Solo layer"
                               onClick={() => onToggleLayerSolo(entry.id)}
-                              className={`px-1.5 h-5 rounded text-[10px] font-medium transition-colors ${
+                              className={`w-5 h-5 rounded text-[10px] font-mono font-semibold transition-colors ${
                                 isSolo
                                   ? 'bg-[#D4603A] text-[#F7F1E5]'
                                   : 'text-[#F7F1E5]/50 hover:text-[#F7F1E5] hover:bg-white/10'
                               }`}
                             >
-                              Only
+                              S
                             </button>
                             <button
                               type="button"
-                              aria-label={`Show or hide ${FRIENDLY_LAYER_LABELS[entry.id]}`}
+                              aria-label={`Toggle ${entry.label} visibility`}
                               onClick={() => onToggleLayerHidden(entry.id)}
                               className="p-1 rounded hover:bg-white/10"
                             >
@@ -346,10 +319,10 @@ export const LayersPanel = React.memo(function LayersPanel({
                         </div>
 
                         {showOpacity && (
-                          <div className="pl-2 pr-1 pt-0.5">
+                          <div className="pl-4 pr-1 pt-0.5">
                             <StudioSlider
-                              label="Fade"
-                              ariaLabel={`${FRIENDLY_LAYER_LABELS[entry.id]} fade`}
+                              label="Opacity"
+                              ariaLabel={`${entry.label} opacity`}
                               value={opacityVal}
                               defaultValue={1}
                               min={0}

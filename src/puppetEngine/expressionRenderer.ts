@@ -24,60 +24,10 @@ function drawFourPointStar(
   ctx.closePath();
 }
 
-function drawHeartPath(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  size: number
-): void {
-  ctx.beginPath();
-  ctx.moveTo(cx, cy + size * 0.82);
-  ctx.bezierCurveTo(
-    cx - size * 1.18,
-    cy + size * 0.14,
-    cx - size * 1.16,
-    cy - size * 0.88,
-    cx - size * 0.52,
-    cy - size * 0.88
-  );
-  ctx.bezierCurveTo(
-    cx - size * 0.14,
-    cy - size * 0.88,
-    cx,
-    cy - size * 0.5,
-    cx,
-    cy - size * 0.36
-  );
-  ctx.bezierCurveTo(
-    cx,
-    cy - size * 0.5,
-    cx + size * 0.14,
-    cy - size * 0.88,
-    cx + size * 0.52,
-    cy - size * 0.88
-  );
-  ctx.bezierCurveTo(
-    cx + size * 1.16,
-    cy - size * 0.88,
-    cx + size * 1.18,
-    cy + size * 0.14,
-    cx,
-    cy + size * 0.82
-  );
-  ctx.closePath();
-}
-
-export interface ExpressiveFaceRenderOptions {
-  /** Minimum safe Y coordinate in face-local space so raised brows never collide with front bangs */
-  browSafeMinY?: number;
-  /** Subtle outline thickness multiplier adapted to body scale */
-  outlineScale?: number;
-}
-
 /**
  * Renders the bespoke parametric Hearth & Roast expressive face onto the L08 face coordinate frame.
  * Supports independent left/right eyelids, gaze tracking, cheek-push squint, tapered expressive brows,
- * dynamic blush + shy hash marks, 10 eye topologies, and 10 parametric mouth topologies.
+ * dynamic blush + shy hash marks, and 6 distinct parametric mouth topologies.
  */
 export function drawExpressiveFace(
   ctx: CanvasRenderingContext2D,
@@ -85,62 +35,38 @@ export function drawExpressiveFace(
   leftEyeX: number,
   rightEyeX: number,
   inkHex: string,
-  finish: MannequinFinishId,
-  options?: ExpressiveFaceRenderOptions
+  finish: MannequinFinishId
 ): void {
   const grey = isGrey(finish);
-  const browSafeMinY = options?.browSafeMinY ?? -9.6;
-  const inkScale = clamp(options?.outlineScale ?? 1.0, 0.85, 1.2);
 
-  const cheekPuff = clamp(expr.cheekPuff ?? 0, -0.3, 1.0);
-  const eyeMoisture = clamp(expr.eyeMoisture ?? 0, 0, 1.0);
-  const browFurrow = clamp(expr.browFurrow ?? 0, 0, 1.0);
-  const mouthPucker = clamp(expr.mouthPucker ?? 0, 0, 1.0);
-
-  // 1. Soft airbrushed rosy-peach cheek blush + plush Duchenne cheek-puff cushions
+  // 1. Dynamic felted-wool cheek blush (scales with blushIntensity & lifts subtly on Duchenne squint)
   const blushAmt = clamp(expr.blushIntensity, 0, 1.6);
-  if (blushAmt > 0.04 || cheekPuff > 0.2) {
-    const blushY = 5.4 - expr.eyeSquint * 0.95 - Math.max(0, cheekPuff) * 0.95;
-    const blushRx = 6.8 + blushAmt * 1.45 + Math.max(0, cheekPuff) * 1.35;
-    const blushRy = 4.2 + blushAmt * 0.85 + Math.max(0, cheekPuff) * 0.85;
-    const baseAlpha = Math.min(0.82, 0.46 * blushAmt);
+  if (blushAmt > 0.04) {
+    const blushY = 6.4 - expr.eyeSquint * 1.1;
+    const blushRx = 6.2 + blushAmt * 1.6;
+    const blushRy = 3.8 + blushAmt * 0.9;
+    const baseAlpha = Math.min(0.84, 0.42 * blushAmt);
 
-    for (const bx of [leftEyeX - 3.6, rightEyeX + 3.4]) {
-      if (blushAmt > 0.04) {
-        const grad = ctx.createRadialGradient(bx, blushY, 0.5, bx, blushY, blushRx);
-        if (grey) {
-          grad.addColorStop(0, `rgba(116, 126, 134, ${(baseAlpha * 0.68).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(116, 126, 134, 0)');
-        } else {
-          grad.addColorStop(0, `rgba(238, 138, 126, ${baseAlpha.toFixed(3)})`);
-          grad.addColorStop(0.58, `rgba(238, 148, 136, ${(baseAlpha * 0.46).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(238, 148, 136, 0)');
-        }
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(bx, blushY, blushRx, blushRy, 0, 0, Math.PI * 2);
-        ctx.fill();
+    for (const bx of [leftEyeX - 4.7, rightEyeX + 4.3]) {
+      const grad = ctx.createRadialGradient(bx, blushY, 0.4, bx, blushY, blushRx);
+      if (grey) {
+        grad.addColorStop(0, `rgba(116, 126, 134, ${(baseAlpha * 0.72).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(116, 126, 134, 0)');
+      } else {
+        grad.addColorStop(0, `rgba(234, 124, 112, ${baseAlpha.toFixed(3)})`);
+        grad.addColorStop(0.65, `rgba(232, 132, 118, ${(baseAlpha * 0.45).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(232, 132, 118, 0)');
       }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(bx, blushY, blushRx, blushRy, 0, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Soft plush cheek-puff volume highlight & pout curve when cheekPuff is active
-      if (cheekPuff > 0.34) {
-        ctx.save();
-        ctx.strokeStyle = grey
-          ? `rgba(104, 112, 118, ${((cheekPuff - 0.25) * 0.42).toFixed(3)})`
-          : `rgba(178, 106, 90, ${((cheekPuff - 0.25) * 0.44).toFixed(3)})`;
-        ctx.lineWidth = 1.2 * inkScale;
-        ctx.lineCap = 'round';
-        const sideSign = bx < 0 ? -1 : 1;
+      if (blushAmt > 0.35) {
+        ctx.fillStyle = `rgba(255, 248, 244, ${Math.min(0.55, blushAmt * 0.42).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(
-          bx + sideSign * 0.8,
-          blushY + 0.5,
-          3.4 + cheekPuff * 1.35,
-          sideSign < 0 ? Math.PI * 0.65 : -Math.PI * 0.12,
-          sideSign < 0 ? Math.PI * 1.12 : Math.PI * 0.35
-        );
-        ctx.stroke();
-        ctx.restore();
+        ctx.arc(bx - 1.2, blushY - 0.9, 0.85, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Shy / flustered storybook blush hash ticks when blush is intense
@@ -149,7 +75,7 @@ export function drawExpressiveFace(
         ctx.strokeStyle = grey
           ? 'rgba(92, 100, 108, 0.45)'
           : `rgba(206, 86, 78, ${Math.min(0.62, (blushAmt - 0.9) * 0.9).toFixed(3)})`;
-        ctx.lineWidth = 1.05 * inkScale;
+        ctx.lineWidth = 1.05;
         ctx.lineCap = 'round';
         for (const ox of [-2.4, 0, 2.4]) {
           ctx.beginPath();
@@ -185,8 +111,8 @@ export function drawExpressiveFace(
     },
   ];
 
-  const gazeShiftX = expr.gazeX * 2.1;
-  const gazeShiftY = expr.gazeY * 1.5;
+  const gazeShiftX = expr.gazeX * 2.15;
+  const gazeShiftY = expr.gazeY * 1.55;
   const squint = clamp(expr.eyeSquint, 0, 1);
 
   for (const spec of eyeSpecs) {
@@ -197,21 +123,24 @@ export function drawExpressiveFace(
     if (open <= 0.14) {
       ctx.save();
       ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 2.35 * inkScale;
+      ctx.lineWidth = 2.35;
       if (expr.eyeShape === 'happy_arc' || expr.mouthCurve > 0.35) {
+        // Joyful upward curved shut eye (e.g. wink or beaming laugh)
         ctx.beginPath();
         ctx.arc(ex, eyeCenterY + 1.8, 4.1, Math.PI * 1.12, Math.PI * 1.88);
         ctx.stroke();
       } else if (expr.eyeShape === 'soft_droop') {
+        // Calm resting downward U-lid
         ctx.beginPath();
         ctx.arc(ex, eyeCenterY - 1.0, 3.8, Math.PI * 0.14, Math.PI * 0.86);
         ctx.stroke();
       } else {
+        // Clean organic blink line with subtle outer lash flick
         ctx.beginPath();
         ctx.moveTo(ex - 4.1, eyeCenterY + 0.4);
         ctx.quadraticCurveTo(ex, eyeCenterY + 2.0, ex + 4.1, eyeCenterY + 0.4);
         ctx.stroke();
-        ctx.lineWidth = 1.4 * inkScale;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(ex + sideSign * 3.8, eyeCenterY + 0.5);
         ctx.lineTo(ex + sideSign * 5.2, eyeCenterY - 0.5);
@@ -219,85 +148,36 @@ export function drawExpressiveFace(
       }
       ctx.restore();
     } else if (expr.eyeShape === 'happy_arc') {
+      // Smiling crescent arcs scaled smoothly by openness
       ctx.save();
       ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 2.45 * inkScale;
+      ctx.lineWidth = 2.45;
       const arcR = 3.9 + clamp(open - 0.8, -0.25, 0.35) * 1.4;
       ctx.beginPath();
       ctx.arc(ex, eyeCenterY + 1.4, arcR, Math.PI * 1.1, Math.PI * 1.9);
       ctx.stroke();
+      // Subtle cheek crease accent under smiling eye
       if (squint > 0.35) {
         ctx.strokeStyle = grey ? 'rgba(92,98,104,0.35)' : 'rgba(182, 108, 92, 0.35)';
-        ctx.lineWidth = 1.1 * inkScale;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.arc(ex, eyeCenterY + 4.2, 3.1, Math.PI * 1.18, Math.PI * 1.82);
         ctx.stroke();
       }
       ctx.restore();
-    } else if (expr.eyeShape === 'tight_squeeze') {
-      // Joyful / cheeky `> <` squeeze chevrons with crisp curved arms
-      ctx.save();
-      ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 2.4 * inkScale;
-      const dir = -sideSign; // left eye points right (>), right eye points left (<)
-      const tipX = ex + dir * 2.8;
-      const outerX = ex - dir * 3.2;
-      ctx.beginPath();
-      ctx.moveTo(outerX, eyeCenterY - 2.9);
-      ctx.quadraticCurveTo(ex + dir * 0.4, eyeCenterY - 1.2, tipX, eyeCenterY + 0.1);
-      ctx.quadraticCurveTo(ex + dir * 0.4, eyeCenterY + 1.4, outerX, eyeCenterY + 3.1);
-      ctx.stroke();
-      // Subtle cheek crinkle under outer corner
-      ctx.strokeStyle = grey ? 'rgba(92,98,104,0.32)' : 'rgba(182, 108, 92, 0.34)';
-      ctx.lineWidth = 1.05 * inkScale;
-      ctx.beginPath();
-      ctx.moveTo(outerX - dir * 0.4, eyeCenterY + 4.2);
-      ctx.quadraticCurveTo(ex, eyeCenterY + 3.6, tipX - dir * 0.4, eyeCenterY + 4.0);
-      ctx.stroke();
-      ctx.restore();
-    } else if (expr.eyeShape === 'heart') {
-      // Velvety heart-shaped starry eyes with warm specular glint
-      ctx.save();
-      const ix = ex + gazeShiftX * 0.55;
-      const iy = eyeCenterY + gazeShiftY * 0.55;
-      const sz = 4.5 * clamp(expr.pupilScale, 0.82, 1.22);
-      const heartGrad = ctx.createRadialGradient(ix - 1.2, iy - 1.5, 0.4, ix, iy, sz * 1.2);
-      if (grey) {
-        heartGrad.addColorStop(0, '#969FA6');
-        heartGrad.addColorStop(1, '#4C535A');
-      } else {
-        heartGrad.addColorStop(0, '#F5858D');
-        heartGrad.addColorStop(0.55, '#DF5665');
-        heartGrad.addColorStop(1, '#9E2F3E');
-      }
-      ctx.fillStyle = heartGrad;
-      ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 1.45 * inkScale;
-      drawHeartPath(ctx, ix, iy, sz);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#FFFDF8';
-      ctx.beginPath();
-      ctx.arc(ix - sz * 0.36, iy - sz * 0.28, 1.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.beginPath();
-      ctx.arc(ix + sz * 0.28, iy + sz * 0.16, 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     } else if (expr.eyeShape === 'dizzy') {
+      // Comic concentric spiral eye
       ctx.save();
       ctx.translate(ex + gazeShiftX * 0.45, eyeCenterY + gazeShiftY * 0.45);
       ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 1.75 * inkScale;
+      ctx.lineWidth = 1.7;
       ctx.beginPath();
       const turns = 2.15;
       const steps = 26;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = t * turns * Math.PI * 2 * sideSign;
-        const r = 0.5 + t * 3.85;
+        const r = 0.5 + t * 3.8;
         const px = Math.cos(a) * r;
         const py = Math.sin(a) * r;
         if (i === 0) ctx.moveTo(px, py);
@@ -306,74 +186,48 @@ export function drawExpressiveFace(
       ctx.stroke();
       ctx.restore();
     } else {
-      // Glossy bead / wide / sparkle / teary_gloss / side_glint / soft_droop parametric eye
+      // Glossy bead / sclera / sparkle / soft-droop parametric eye
       const isWide = expr.eyeShape === 'wide';
       const isSparkle = expr.eyeShape === 'sparkle';
-      const isTeary = expr.eyeShape === 'teary_gloss';
-      const isSideGlint = expr.eyeShape === 'side_glint';
       const isDroop = expr.eyeShape === 'soft_droop';
 
-      const baseRx = isWide ? 4.3 : isTeary ? 3.85 : isSparkle ? 3.7 : isSideGlint ? 3.6 : 3.2;
-      const baseRy = isWide ? 4.7 : isTeary ? 4.45 : isSparkle ? 4.2 : isSideGlint ? 3.3 : 3.9;
+      const baseRx = isWide ? 4.35 : isSparkle ? 3.85 : 3.35;
+      const baseRy = isWide ? 4.85 : isSparkle ? 4.25 : 3.75;
       const openRy = Math.max(1.25, baseRy * clamp(open, 0.22, 1.38));
       const squintLift = squint * 1.55;
       const clippedRy = Math.max(1.1, openRy - squintLift * 0.45);
 
       ctx.save();
 
+      // Wide startled sclera white ring behind contracted pupil
       if (isWide) {
-        // Painterly wide startled eye: soft warm sclera + upper lid shadow + crisp iris + dual catchlight
-        ctx.save();
+        ctx.fillStyle = grey ? '#F4F6F8' : '#FFFBF5';
+        ctx.strokeStyle = inkHex;
+        ctx.lineWidth = 1.75;
         ctx.beginPath();
         ctx.ellipse(ex, eyeCenterY, baseRx, clippedRy, 0, 0, Math.PI * 2);
-        ctx.fillStyle = grey ? '#F4F6F8' : '#FFFDF8';
         ctx.fill();
+        ctx.stroke();
 
-        ctx.save();
-        ctx.clip();
-        // Subtle warm upper-lid shadow inside sclera so eye never looks like a flat white sticker
-        const scleraShade = ctx.createLinearGradient(ex, eyeCenterY - clippedRy, ex, eyeCenterY + clippedRy);
-        scleraShade.addColorStop(0, grey ? 'rgba(68,74,80,0.20)' : 'rgba(92, 60, 44, 0.18)');
-        scleraShade.addColorStop(0.32, 'rgba(92, 60, 44, 0)');
-        ctx.fillStyle = scleraShade;
-        ctx.fillRect(ex - baseRx - 1, eyeCenterY - clippedRy - 1, baseRx * 2 + 2, clippedRy * 2 + 2);
-
-        // Contracted startled iris with warm rim and crisp catchlight
-        const pupilR = clamp(2.15 * expr.pupilScale, 1.2, 2.95);
-        const px = ex + gazeShiftX * 0.82;
-        const py = eyeCenterY + gazeShiftY * 0.82;
+        // Contracted startled iris + crisp catchlight
+        const pupilR = clamp(1.95 * expr.pupilScale, 1.15, 2.95);
         ctx.fillStyle = inkHex;
         ctx.beginPath();
-        ctx.arc(px, py, pupilR, 0, Math.PI * 2);
+        ctx.arc(ex + gazeShiftX * 0.85, eyeCenterY + gazeShiftY * 0.85, pupilR, 0, Math.PI * 2);
         ctx.fill();
-
-        if (!grey && pupilR > 1.45) {
-          ctx.fillStyle = 'rgba(138, 88, 62, 0.42)';
-          ctx.beginPath();
-          ctx.arc(px, py + pupilR * 0.34, pupilR * 0.56, 0, Math.PI * 2);
-          ctx.fill();
-        }
 
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(px - pupilR * 0.36, py - pupilR * 0.36, Math.max(0.65, pupilR * 0.34), 0, Math.PI * 2);
+        ctx.arc(
+          ex + gazeShiftX * 0.85 - pupilR * 0.38,
+          eyeCenterY + gazeShiftY * 0.85 - pupilR * 0.38,
+          0.72,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
-        ctx.restore();
-
-        // Crisp tapered upper-heavy outer contour
-        ctx.strokeStyle = inkHex;
-        ctx.lineWidth = 1.65 * inkScale;
-        ctx.beginPath();
-        ctx.ellipse(ex, eyeCenterY, baseRx, clippedRy, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.lineWidth = 2.15 * inkScale;
-        ctx.beginPath();
-        ctx.ellipse(ex, eyeCenterY, baseRx, clippedRy, 0, Math.PI * 1.12, Math.PI * 1.88);
-        ctx.stroke();
-        ctx.restore();
       } else {
-        // Clip to the organic eye aperture (allows crisp upper-lid half-close & lower-lid cheek squint)
+        // Clip to the organic eye aperture (allows crisp upper-lid half-close & lower-lid cheek squint!)
         ctx.save();
         ctx.beginPath();
         const topLidY = eyeCenterY - openRy;
@@ -383,17 +237,10 @@ export function drawExpressiveFace(
         ctx.ellipse(ex, midY, baseRx + 0.3, halfH + 0.25, 0, 0, Math.PI * 2);
         ctx.clip();
 
-        // Soft warm sclera edge peek on sly side-glint eyes
-        if (isSideGlint) {
-          ctx.fillStyle = grey ? '#EEF1F4' : '#FFFBF3';
-          ctx.fillRect(ex - baseRx - 1, midY - halfH - 1, baseRx * 2 + 2, halfH * 2 + 2);
-        }
-
         // Dark espresso iris body shifted by gaze
-        const irisScale = isSideGlint ? 0.88 : 1.0;
-        const irisRx = baseRx * clamp(expr.pupilScale, 0.72, 1.18) * irisScale;
-        const irisRy = baseRy * clamp(expr.pupilScale, 0.72, 1.18) * irisScale;
-        const ix = ex + gazeShiftX * (isSideGlint ? 1.18 : 1.0);
+        const irisRx = baseRx * clamp(expr.pupilScale, 0.72, 1.18);
+        const irisRy = baseRy * clamp(expr.pupilScale, 0.72, 1.18);
+        const ix = ex + gazeShiftX;
         const iy = eyeCenterY + gazeShiftY;
 
         ctx.fillStyle = inkHex;
@@ -401,166 +248,96 @@ export function drawExpressiveFace(
         ctx.ellipse(ix, iy, irisRx, irisRy, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Warm roast lower iris reflection crescent
-        if (!grey && open > 0.42) {
-          ctx.fillStyle = isSparkle
-            ? 'rgba(244, 198, 114, 0.54)'
-            : isTeary
-              ? 'rgba(168, 214, 245, 0.52)'
-              : 'rgba(138, 88, 62, 0.45)';
+        // Warm roast lower iris reflection crescent (adds jewel-like life to eyes)
+        if (!grey && open > 0.45) {
+          ctx.fillStyle = isSparkle ? 'rgba(244, 198, 114, 0.52)' : 'rgba(138, 88, 62, 0.45)';
           ctx.beginPath();
-          ctx.ellipse(ix, iy + irisRy * 0.42, irisRx * 0.65, irisRy * 0.36, 0, 0, Math.PI * 2);
+          ctx.ellipse(ix, iy + irisRy * 0.42, irisRx * 0.62, irisRy * 0.34, 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Catchlights
+        // Catchlights / Sparkle star highlight
         if (isSparkle) {
           ctx.fillStyle = grey ? '#FFFFFF' : '#FFF7D6';
-          drawFourPointStar(ctx, ix - 0.55, iy - 0.8, 2.35, 0.72);
+          drawFourPointStar(ctx, ix - 0.6, iy - 0.8, 2.35, 0.72);
           ctx.fill();
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(ix + 1.35, iy + 1.25, 0.75, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (isTeary) {
-          // Big luminous double catchlights for sincere emotional eyes
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(ix - irisRx * 0.34, iy - irisRy * 0.34, Math.min(1.5, irisRx * 0.42), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-          ctx.beginPath();
-          ctx.arc(ix + irisRx * 0.34, iy + irisRy * 0.28, 0.82, 0, Math.PI * 2);
+          ctx.arc(ix + 1.35, iy + 1.25, 0.72, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.fillStyle = '#FFFDF7';
+          ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(
-            ix - irisRx * 0.34,
-            iy - irisRy * 0.38,
-            Math.min(1.2, irisRx * 0.36),
-            0,
-            Math.PI * 2
-          );
+          ctx.arc(ix - irisRx * 0.34, iy - irisRy * 0.36, Math.min(1.3, irisRx * 0.37), 0, Math.PI * 2);
           ctx.fill();
-        }
-
-        // Emotional eye-moisture tear meniscus & crystalline lower rim shimmer
-        const effMoisture = isTeary ? Math.max(0.72, eyeMoisture) : eyeMoisture;
-        if (effMoisture > 0.16 && open > 0.35) {
-          const moistAlpha = Math.min(0.88, effMoisture * 0.88);
-          ctx.strokeStyle = grey
-            ? `rgba(240, 245, 250, ${moistAlpha.toFixed(3)})`
-            : `rgba(232, 247, 255, ${moistAlpha.toFixed(3)})`;
-          ctx.lineWidth = (1.15 + effMoisture * 0.65) * inkScale;
-          ctx.beginPath();
-          ctx.arc(ix, iy + irisRy * 0.14, irisRx * 0.72, Math.PI * 0.16, Math.PI * 0.84);
-          ctx.stroke();
-
-          if (effMoisture > 0.42) {
-            ctx.fillStyle = `rgba(255, 255, 255, ${(moistAlpha * 0.94).toFixed(3)})`;
+          if (open > 0.55) {
             ctx.beginPath();
-            ctx.arc(
-              ix + sideSign * irisRx * 0.44,
-              iy + irisRy * 0.36,
-              0.72 + effMoisture * 0.35,
-              0,
-              Math.PI * 2
-            );
+            ctx.arc(ix + irisRx * 0.32, iy + irisRy * 0.28, 0.52, 0, Math.PI * 2);
             ctx.fill();
           }
         }
         ctx.restore();
 
-        // Expressive upper eyelid arc when half-lidded, soft-drooped, or side-glint
-        const lidSlant = isDroop ? sideSign * 0.95 : isSideGlint ? -sideSign * 0.55 : 0;
+        // Crisp upper eyelid arc (bold & expressive on half-lids & soft_droop, snug & delicate when wide open)
+        const lidSlant = isDroop ? sideSign * 0.95 : 0;
         const lidTopY = eyeCenterY - openRy;
-        if (open < 0.78 || isDroop || isSideGlint) {
+        if (open < 0.82 || isDroop) {
           ctx.strokeStyle = inkHex;
-          ctx.lineWidth = (open < 0.68 || isDroop || isSideGlint ? 2.05 : 1.5) * inkScale;
+          ctx.lineWidth = open < 0.72 || isDroop ? 2.15 : 1.55;
           ctx.beginPath();
-          ctx.moveTo(ex - baseRx - 0.5, lidTopY + 1.35 - lidSlant);
-          ctx.quadraticCurveTo(ex, lidTopY - 0.3, ex + baseRx + 0.5, lidTopY + 1.35 + lidSlant);
+          ctx.moveTo(ex - baseRx - 0.6, lidTopY + 1.5 - lidSlant);
+          ctx.quadraticCurveTo(ex, lidTopY - 0.35, ex + baseRx + 0.6, lidTopY + 1.5 + lidSlant);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = inkHex;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(ex, eyeCenterY, baseRx + 0.35, Math.PI * 1.18, Math.PI * 1.82);
           ctx.stroke();
         }
 
         // Lower lid squint cheek-push arc when squinting / smirking / skeptical
-        if (squint > 0.22 || isSideGlint) {
+        if (squint > 0.22) {
           const lowerY = eyeCenterY + openRy - squintLift * 1.1;
           ctx.strokeStyle = inkHex;
-          ctx.lineWidth = 1.35 * inkScale;
+          ctx.lineWidth = 1.35;
           ctx.beginPath();
-          ctx.moveTo(ex - baseRx + 0.2, lowerY + 0.65);
-          ctx.quadraticCurveTo(ex, lowerY - 0.8 * Math.max(squint, 0.25), ex + baseRx - 0.2, lowerY + 0.65);
+          ctx.moveTo(ex - baseRx + 0.2, lowerY + 0.7);
+          ctx.quadraticCurveTo(ex, lowerY - 0.8 * squint, ex + baseRx - 0.2, lowerY + 0.7);
           ctx.stroke();
         }
       }
       ctx.restore();
     }
 
-    // 3. Adaptive Expressive Eyebrow — clamped safely below bangs on every body shape
-    const browDrive = Math.max(
-      Math.abs(spec.browH - 0.08),
-      Math.abs(spec.browTilt) * 1.4,
-      browFurrow * 1.35,
-      squint > 0.26 ? (squint - 0.22) * 1.1 : 0,
-      open < 0.68 && expr.eyeShape !== 'happy_arc' && expr.eyeShape !== 'tight_squeeze'
-        ? (0.72 - open) * 1.1
-        : 0
-    );
-    const browAlpha = clamp((browDrive - 0.14) / 0.26, 0, 1);
-    if (browAlpha > 0.04) {
-      const browBaseY = Math.max(browSafeMinY, -6.7 - spec.browH * 3.1);
-      const browHalfW = 3.45;
-      const innerDrop = spec.browTilt * 2.15;
-      const outerDrop = -spec.browTilt * 1.05;
-      const innerX = ex - sideSign * browHalfW;
-      const outerX = ex + sideSign * browHalfW;
-      const archLift = -0.75 - Math.max(0, spec.browH) * 0.72 - Math.max(0, spec.browTilt) * 0.38;
+    // 3. Independent Tapered Expressive Eyebrow
+    const browBaseY = -6.7 - spec.browH * 3.7;
+    const browHalfW = 3.6;
+    // +1 tilts INNER corner down (determined/furrowed V); -1 tilts OUTER corner down (worried/soft)
+    const innerDrop = spec.browTilt * 2.25;
+    const outerDrop = -spec.browTilt * 1.15;
+    const innerX = ex - sideSign * browHalfW;
+    const outerX = ex + sideSign * browHalfW;
+    const archLift = -0.85 - Math.max(0, spec.browH) * 0.85 - Math.max(0, spec.browTilt) * 0.45;
 
-      ctx.save();
-      ctx.globalAlpha *= browAlpha;
-      ctx.strokeStyle = inkHex;
-      ctx.lineWidth = (1.6 + browAlpha * 0.35) * inkScale;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(innerX, browBaseY + innerDrop);
-      ctx.quadraticCurveTo(ex, browBaseY + archLift, outerX, browBaseY + outerDrop);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // 3b. Refined Inner Glabella Brow-Furrow Crease (cleanly spaced, never cramped)
-  if (browFurrow > 0.2) {
-    const midBrowX = (leftEyeX + rightEyeX) * 0.5 + 0.35;
-    const avgBrowH = (expr.browLeftHeight + expr.browRightHeight) * 0.5;
-    const furrowY = Math.max(browSafeMinY + 1.2, -5.4 - avgBrowH * 2.5);
-    const furrowAlpha = Math.min(0.62, (browFurrow - 0.16) * 0.72);
     ctx.save();
-    ctx.strokeStyle = grey
-      ? `rgba(68, 74, 80, ${furrowAlpha.toFixed(3)})`
-      : `rgba(98, 62, 46, ${furrowAlpha.toFixed(3)})`;
-    ctx.lineWidth = 1.1 * inkScale;
+    ctx.strokeStyle = inkHex;
+    ctx.lineWidth = 1.95;
     ctx.lineCap = 'round';
-    const spread = 2.05 - browFurrow * 0.25;
     ctx.beginPath();
-    ctx.moveTo(midBrowX - spread, furrowY - 1.2);
-    ctx.quadraticCurveTo(midBrowX - spread * 0.72, furrowY + 0.2, midBrowX - spread * 0.92, furrowY + 1.5);
-    ctx.moveTo(midBrowX + spread, furrowY - 1.2);
-    ctx.quadraticCurveTo(midBrowX + spread * 0.72, furrowY + 0.2, midBrowX + spread * 0.92, furrowY + 1.5);
+    ctx.moveTo(innerX, browBaseY + innerDrop);
+    ctx.quadraticCurveTo(ex, browBaseY + archLift, outerX, browBaseY + outerDrop);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 4. Parametric Mouth (10 crisp expressive topologies)
-  const cx = 0.65 + expr.mouthSkew * 1.85;
-  const cy = 5.15 + expr.mouthOpen * 0.65 - mouthPucker * 0.42;
-  const puckerWidthScale = 1 - mouthPucker * 0.34;
-  const hw = 4.35 * clamp(expr.mouthWidth, 0.5, 1.5) * puckerWidthScale;
+  // 4. Parametric Mouth (6 topologies + asymmetry skew + interior/tongue/teeth)
+  const cx = 0.85 + expr.mouthSkew * 1.85;
+  const cy = 6.15 + expr.mouthOpen * 0.65;
+  const hw = 4.65 * clamp(expr.mouthWidth, 0.5, 1.5);
   const curve = clamp(expr.mouthCurve, -1, 1);
   const mOpen = clamp(expr.mouthOpen, 0, 1);
-  const skewY = expr.mouthSkew * 1.85;
+  const skewY = expr.mouthSkew * 1.9;
   const mouthInterior = grey ? '#636B73' : '#7E3530';
   const tongueFill = grey ? '#9EA6AE' : '#DE7B74';
 
@@ -571,7 +348,7 @@ export function drawExpressiveFace(
 
   if (expr.mouthShape === 'o_sip') {
     const rx = Math.max(1.8, (2.1 + mOpen * 2.2) * clamp(expr.mouthWidth, 0.7, 1.35));
-    const ry = Math.max(2.0, 2.3 + mOpen * 3.4);
+    const ry = Math.max(2.0, 2.3 + mOpen * 3.5);
     ctx.fillStyle = mouthInterior;
     ctx.beginPath();
     ctx.ellipse(cx, cy + 0.5, rx, ry, expr.mouthSkew * 0.18, 0, Math.PI * 2);
@@ -582,97 +359,12 @@ export function drawExpressiveFace(
       ctx.ellipse(cx, cy + 0.5 + ry * 0.45, rx * 0.65, ry * 0.36, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.lineWidth = 1.95 * inkScale;
+    ctx.lineWidth = 1.95;
     ctx.beginPath();
     ctx.ellipse(cx, cy + 0.5, rx, ry, expr.mouthSkew * 0.18, 0, Math.PI * 2);
     ctx.stroke();
-  } else if (expr.mouthShape === 'whistle') {
-    // Cute puckered whistle lip curl + tiny O opening
-    const rx = Math.max(1.55, 1.95 + mOpen * 0.8);
-    const ry = Math.max(1.65, 2.05 + mOpen * 0.9);
-    ctx.fillStyle = mouthInterior;
-    ctx.beginPath();
-    ctx.ellipse(cx + 0.5, cy + 0.2, rx, ry, 0.12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 1.9 * inkScale;
-    ctx.stroke();
-    // Little puckered cheek tuck beside whistle
-    ctx.lineWidth = 1.3 * inkScale;
-    ctx.beginPath();
-    ctx.arc(cx - rx - 1.3, cy + 0.2, 1.4, -Math.PI * 0.45, Math.PI * 0.45);
-    ctx.stroke();
-  } else if (expr.mouthShape === 'yawn') {
-    // Big tall cozy yawn with warm depth & rosy tongue cushion
-    const rx = Math.max(2.6, 3.0 + mOpen * 1.8) * clamp(expr.mouthWidth, 0.75, 1.25);
-    const ry = Math.max(3.6, 3.8 + mOpen * 3.8);
-    const traceYawn = () => {
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 1.0, rx, ry, 0, 0, Math.PI * 2);
-    };
-    ctx.fillStyle = mouthInterior;
-    traceYawn();
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = tongueFill;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 1.0 + ry * 0.54, rx * 0.82, ry * 0.48, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.lineWidth = 2.0 * inkScale;
-    traceYawn();
-    ctx.stroke();
-  } else if (expr.mouthShape === 'beaming_d') {
-    // Classic joyful crisp D-grin with warm ivory top teeth & rosy tongue
-    const dW = Math.max(4.4, hw * 1.15);
-    const dH = Math.max(3.8, 3.6 + mOpen * 4.4);
-    const topY = cy - 1.3;
-    const traceD = () => {
-      ctx.beginPath();
-      ctx.moveTo(cx - dW, topY - skewY * 0.35);
-      ctx.quadraticCurveTo(cx, topY + 0.7, cx + dW, topY + skewY * 0.35);
-      ctx.bezierCurveTo(cx + dW * 0.92, topY + dH * 1.15, cx - dW * 0.92, topY + dH * 1.15, cx - dW, topY - skewY * 0.35);
-      ctx.closePath();
-    };
-    ctx.fillStyle = mouthInterior;
-    traceD();
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    // Rosy tongue along bottom curve
-    ctx.fillStyle = tongueFill;
-    ctx.beginPath();
-    ctx.ellipse(cx, topY + dH * 0.88, dW * 0.68, dH * 0.46, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Clean curved warm-cream top teeth band
-    ctx.fillStyle = grey ? '#F4F6F8' : '#FFFBF5';
-    ctx.fillRect(cx - dW, topY - 1.2, dW * 2, 2.35);
-    ctx.restore();
-    ctx.lineWidth = 1.95 * inkScale;
-    traceD();
-    ctx.stroke();
-  } else if (expr.mouthShape === 'gritted') {
-    // Expressive clenched teeth grimace (fierce hustle / shocked freeze)
-    const gW = Math.max(4.4, hw * 1.08);
-    const gH = Math.max(2.6, 2.3 + mOpen * 2.4);
-    const topY = cy - gH * 0.45;
-    ctx.fillStyle = grey ? '#F2F5F7' : '#FFFBF4';
-    ctx.beginPath();
-    ctx.roundRect(cx - gW, topY, gW * 2, gH, gH * 0.44);
-    ctx.fill();
-    ctx.lineWidth = 1.85 * inkScale;
-    ctx.stroke();
-    // Center horizontal bite line + crisp subtle tooth dividers
-    ctx.lineWidth = 1.05 * inkScale;
-    ctx.beginPath();
-    ctx.moveTo(cx - gW + 1.4, topY + gH * 0.5);
-    ctx.lineTo(cx + gW - 1.4, topY + gH * 0.5);
-    for (const fx of [-0.42, 0, 0.42]) {
-      ctx.moveTo(cx + fx * gW, topY + 0.6);
-      ctx.lineTo(cx + fx * gW, topY + gH - 0.6);
-    }
-    ctx.stroke();
   } else if (expr.mouthShape === 'cat') {
+    // Cozy `:3` double-scallop cat smile (+ optional playful open triangle)
     const dip = 2.6 + Math.max(0, curve) * 1.5;
     if (mOpen > 0.22) {
       ctx.fillStyle = tongueFill;
@@ -681,10 +373,10 @@ export function drawExpressiveFace(
       ctx.quadraticCurveTo(cx, cy + 1.5 + mOpen * 4.8, cx + hw * 0.38, cy + 0.5);
       ctx.closePath();
       ctx.fill();
-      ctx.lineWidth = 1.65 * inkScale;
+      ctx.lineWidth = 1.65;
       ctx.stroke();
     }
-    ctx.lineWidth = 2.05 * inkScale;
+    ctx.lineWidth = 2.05;
     ctx.beginPath();
     ctx.moveTo(cx - hw, cy - 0.5 - skewY * 0.4);
     ctx.quadraticCurveTo(cx - hw * 0.48, cy + dip, cx, cy - 0.2);
@@ -692,13 +384,28 @@ export function drawExpressiveFace(
     ctx.stroke();
   } else if (expr.mouthShape === 'wavy') {
     const amp = 1.45 + mOpen * 1.65;
-    ctx.lineWidth = 2.05 * inkScale;
+    ctx.lineWidth = 2.05;
     ctx.beginPath();
     ctx.moveTo(cx - hw, cy + skewY * 0.3);
-    ctx.bezierCurveTo(cx - hw * 0.55, cy - amp, cx - hw * 0.15, cy + amp, cx, cy);
-    ctx.bezierCurveTo(cx + hw * 0.15, cy - amp, cx + hw * 0.55, cy + amp, cx + hw, cy - skewY * 0.3);
+    ctx.bezierCurveTo(
+      cx - hw * 0.55,
+      cy - amp,
+      cx - hw * 0.15,
+      cy + amp,
+      cx,
+      cy
+    );
+    ctx.bezierCurveTo(
+      cx + hw * 0.15,
+      cy - amp,
+      cx + hw * 0.55,
+      cy + amp,
+      cx + hw,
+      cy - skewY * 0.3
+    );
     ctx.stroke();
   } else if (expr.mouthShape === 'tongue') {
+    // Cheeky smile + peeking rosy tongue
     const leftY = cy - curve * 1.3 - skewY * 0.45;
     const rightY = cy - curve * 1.3 + skewY * 0.45;
     const midY = cy + curve * 2.8;
@@ -712,16 +419,18 @@ export function drawExpressiveFace(
     ctx.quadraticCurveTo(tongueX + 2.6, midY + tongueH, tongueX + 2.4, midY - 0.6);
     ctx.closePath();
     ctx.fill();
-    ctx.lineWidth = 1.65 * inkScale;
+    ctx.lineWidth = 1.65;
     ctx.stroke();
 
-    ctx.lineWidth = 1.05 * inkScale;
+    // Subtle center crease on tongue
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.moveTo(tongueX, midY + 0.4);
     ctx.lineTo(tongueX, midY + tongueH * 0.62);
     ctx.stroke();
 
-    ctx.lineWidth = 2.15 * inkScale;
+    // Upper smile curve overlapping tongue root
+    ctx.lineWidth = 2.15;
     ctx.beginPath();
     ctx.moveTo(cx - hw, leftY);
     ctx.quadraticCurveTo(cx, midY, cx + hw, rightY);
@@ -735,17 +444,17 @@ export function drawExpressiveFace(
       ctx.beginPath();
       ctx.roundRect(cx - hw * 0.85, cy - boxH * 0.5, hw * 1.7, boxH, 1.8);
       ctx.fill();
-      ctx.lineWidth = 1.75 * inkScale;
+      ctx.lineWidth = 1.75;
       ctx.stroke();
     } else {
-      ctx.lineWidth = 2.05 * inkScale;
+      ctx.lineWidth = 2.05;
       ctx.beginPath();
       ctx.moveTo(cx - hw * 0.88, leftY);
       ctx.quadraticCurveTo(cx, cy + curve * 1.2, cx + hw * 0.88, rightY);
       ctx.stroke();
     }
   } else {
-    // 'curve' — flagship expressive smile / frown / open laugh
+    // 'curve' — flagship expressive smile / frown / open laugh / shocked gasp
     const leftY = cy - curve * 1.55 - skewY * 0.65;
     const rightY = cy - curve * 1.55 + skewY * 0.65;
     const midY = cy + curve * 3.85;
@@ -755,69 +464,57 @@ export function drawExpressiveFace(
       const upperCtrlY = curve >= 0 ? cy - curve * 0.9 : cy - openDepth * 0.45;
       const lowerCtrlY = curve >= 0 ? cy + openDepth + curve * 1.5 : cy + openDepth * 0.72;
 
-      const traceOpenMouth = () => {
-        ctx.beginPath();
-        ctx.moveTo(cx - hw, leftY);
-        ctx.quadraticCurveTo(cx, upperCtrlY, cx + hw, rightY);
-        ctx.quadraticCurveTo(cx, lowerCtrlY, cx - hw, leftY);
-        ctx.closePath();
-      };
-
       ctx.save();
-      traceOpenMouth();
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, leftY);
+      ctx.quadraticCurveTo(cx, upperCtrlY, cx + hw, rightY);
+      ctx.quadraticCurveTo(cx, lowerCtrlY, cx - hw, leftY);
+      ctx.closePath();
+
       ctx.fillStyle = mouthInterior;
       ctx.fill();
 
       ctx.save();
       ctx.clip();
+      // Warm rosy tongue tucked along bottom of open mouth
       ctx.fillStyle = tongueFill;
       ctx.beginPath();
       ctx.ellipse(cx, lowerCtrlY - 0.6, hw * 0.64, openDepth * 0.46, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Tiny cream upper tooth bar on big joyful open laughs
       if (curve > 0.25 && mOpen > 0.34) {
         ctx.fillStyle = grey ? '#F4F6F8' : '#FFFBF5';
         ctx.fillRect(cx - hw * 0.72, Math.min(leftY, rightY) - 1.2, hw * 1.44, 2.35);
       }
       ctx.restore();
 
-      traceOpenMouth();
-      ctx.lineWidth = 1.95 * inkScale;
+      ctx.lineWidth = 1.95;
       ctx.stroke();
       ctx.restore();
     } else {
-      ctx.lineWidth = 1.95 * inkScale;
+      ctx.lineWidth = 2.15;
       ctx.beginPath();
       ctx.moveTo(cx - hw, leftY);
       ctx.quadraticCurveTo(cx, midY, cx + hw, rightY);
       ctx.stroke();
 
-      if (curve > 0.62) {
-        ctx.lineWidth = 1.1 * inkScale;
+      // Cozy corner dimple tick on warm smiles
+      if (curve > 0.45) {
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(cx + hw + 1.1, rightY - 0.6, 1.0, Math.PI * 0.85, Math.PI * 1.45);
+        ctx.arc(cx + hw + 1.1, rightY - 0.6, 1.1, Math.PI * 0.85, Math.PI * 1.45);
         ctx.stroke();
       }
     }
-  }
-
-  // Subtle plush lower-lip shadow crescent when mouthPucker is elevated
-  if (mouthPucker > 0.24) {
-    ctx.strokeStyle = grey
-      ? `rgba(88, 96, 102, ${(mouthPucker * 0.42).toFixed(3)})`
-      : `rgba(148, 86, 72, ${(mouthPucker * 0.45).toFixed(3)})`;
-    ctx.lineWidth = 1.2 * inkScale;
-    ctx.beginPath();
-    ctx.arc(cx, cy + 3.4 + mOpen * 1.8, 1.8 + mouthPucker * 0.9, Math.PI * 0.18, Math.PI * 0.82);
-    ctx.stroke();
   }
 
   ctx.restore();
 }
 
 /**
- * Renders animated diegetic micro-tells (14 tells including lightbulb, exclamation,
- * flower_bloom, and gloom_lines) anchored cleanly in puppet space.
+ * Renders animated diegetic micro-tells (sweat drop, sparkle, sigh cloud, question mark,
+ * heart pop, steam puff, anger vein, sleep zzz, music note) anchored in puppet space.
  */
 export function drawExpressionTell(
   ctx: CanvasRenderingContext2D,
@@ -831,9 +528,10 @@ export function drawExpressionTell(
 ): void {
   if (expr.tellId === 'none') return;
   const grey = isGrey(finish);
-  const p = expr.tellPhase;
+  const p = expr.tellPhase; // continuous radians
   const side = isFront ? 1 : -1;
 
+  // Base anchor hovering cleanly beside upper-right temple/crown (unclipped by hats)
   const anchorX = crownAnchor.x + side * (m.cheekHalfW * 0.88 + 6);
   const anchorY = crownAnchor.y + 10;
 
@@ -963,125 +661,6 @@ export function drawExpressionTell(
       break;
     }
 
-    case 'exclamation': {
-      const pop = 0.92 + Math.abs(Math.sin(p * 2.2)) * 0.16;
-      ctx.translate(anchorX + side * 2, anchorY - 12);
-      ctx.scale(pop, pop);
-      ctx.rotate(side * 0.12);
-      // Tapered crisp exclamation stroke
-      ctx.fillStyle = grey ? '#ECEFF1' : '#FF8A72';
-      ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-2.5, -8.5);
-      ctx.quadraticCurveTo(0, -10.0, 2.5, -8.5);
-      ctx.lineTo(1.5, 2.0);
-      ctx.quadraticCurveTo(0, 3.0, -1.5, 2.0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 6.2, 1.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-
-    case 'lightbulb': {
-      const glow = 0.88 + Math.sin(p * 1.8) * 0.14;
-      const bx = anchorX + side * 3;
-      const by = anchorY - 13 + Math.sin(p * 1.2) * 1.8;
-      ctx.translate(bx, by);
-      ctx.scale(glow, glow);
-
-      // Soft warm golden glow rays
-      ctx.strokeStyle = grey ? 'rgba(235,240,245,0.75)' : 'rgba(255, 224, 118, 0.9)';
-      ctx.lineWidth = 1.5;
-      for (const a of [-2.4, -1.57, -0.74, 0.05, 3.09]) {
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 7.8, Math.sin(a) * 7.8 - 1.5);
-        ctx.lineTo(Math.cos(a) * 10.6, Math.sin(a) * 10.6 - 1.5);
-        ctx.stroke();
-      }
-
-      // Bulb glass
-      ctx.fillStyle = grey ? '#ECEFF1' : '#FFE478';
-      ctx.strokeStyle = inkHex;
-      ctx.lineWidth = 1.55;
-      ctx.beginPath();
-      ctx.arc(0, -1.8, 5.4, Math.PI * 0.72, Math.PI * 2.28);
-      ctx.lineTo(2.4, 5.0);
-      ctx.lineTo(-2.4, 5.0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Screw base
-      ctx.fillStyle = grey ? '#B2BCC2' : '#C89E72';
-      ctx.beginPath();
-      ctx.roundRect(-2.4, 5.0, 4.8, 3.2, 1.2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Crisp glass shine
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-      ctx.beginPath();
-      ctx.arc(-1.8, -3.4, 1.35, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-
-    case 'flower_bloom': {
-      const petals = [
-        { ox: 0, oy: -8, scale: 0.96, phaseOff: 0, col: grey ? '#E0E5E9' : '#F9C4CC' },
-        { ox: side * 10, oy: -18, scale: 0.72, phaseOff: 1.4, col: grey ? '#CED6DC' : '#FBE39C' },
-      ];
-      for (const fl of petals) {
-        const bob = Math.sin(p * 1.25 + fl.phaseOff) * 2.2;
-        const rot = p * 0.45 + fl.phaseOff;
-        ctx.save();
-        ctx.translate(anchorX + fl.ox, anchorY + fl.oy + bob);
-        ctx.rotate(rot);
-        ctx.scale(fl.scale, fl.scale);
-        ctx.fillStyle = fl.col;
-        ctx.strokeStyle = inkHex;
-        ctx.lineWidth = 1.25;
-        for (let k = 0; k < 5; k++) {
-          const a = (k * Math.PI * 2) / 5;
-          ctx.beginPath();
-          ctx.ellipse(Math.cos(a) * 3.4, Math.sin(a) * 3.4, 2.5, 2.1, a, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.fillStyle = grey ? '#FFFFFF' : '#FFF4C8';
-        ctx.beginPath();
-        ctx.arc(0, 0, 1.85, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-      break;
-    }
-
-    case 'gloom_lines': {
-      const sway = Math.sin(p * 0.9) * 1.2;
-      const gx = anchorX - side * 2;
-      const gy = crownAnchor.y + 4;
-      ctx.strokeStyle = grey ? 'rgba(92, 102, 112, 0.72)' : 'rgba(96, 114, 146, 0.78)';
-      ctx.lineWidth = 2.0;
-      for (let i = 0; i < 3; i++) {
-        const lx = gx + side * (i * 4.2);
-        const top = gy - 10 + i * 2.2 + sway;
-        const len = 14 + (i % 2) * 5;
-        ctx.beginPath();
-        ctx.moveTo(lx, top);
-        ctx.lineTo(lx, top + len);
-        ctx.stroke();
-      }
-      break;
-    }
-
     case 'heart_pop': {
       const c = (((p * 0.42) % 1) + 1) % 1;
       const hx = anchorX + Math.sin(p * 1.2) * 2.5;
@@ -1093,7 +672,13 @@ export function drawExpressionTell(
       ctx.fillStyle = grey ? '#C6CED4' : '#EB7478';
       ctx.strokeStyle = inkHex;
       ctx.lineWidth = 1.55;
-      drawHeartPath(ctx, 0, 0, 6.2);
+      ctx.beginPath();
+      ctx.moveTo(0, 5.2);
+      ctx.bezierCurveTo(-7.2, 0.6, -7.2, -5.6, -3.2, -5.6);
+      ctx.bezierCurveTo(-1.0, -5.6, 0, -3.4, 0, -2.5);
+      ctx.bezierCurveTo(0, -3.4, 1.0, -5.6, 3.2, -5.6);
+      ctx.bezierCurveTo(7.2, -5.6, 7.2, 0.6, 0, 5.2);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -1160,10 +745,12 @@ export function drawExpressionTell(
       ctx.fillStyle = grey ? '#CFD6DC' : '#F4C46A';
       ctx.strokeStyle = inkHex;
       ctx.lineWidth = 1.65;
+      // Note head
       ctx.beginPath();
       ctx.ellipse(-1.8, 3.8, 3.4, 2.5, -0.35, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Stem & flag
       ctx.beginPath();
       ctx.moveTo(1.2, 3.2);
       ctx.lineTo(1.2, -6.5);

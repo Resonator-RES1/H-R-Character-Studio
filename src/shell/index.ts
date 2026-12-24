@@ -10,17 +10,9 @@ export { StudioSlider } from './StudioSlider';
 export { StudioHub } from './StudioHub';
 export { StudioTopBar } from './StudioTopBar';
 export {
-  computeDioramaSpriteHeight,
   detectRendererCapabilities,
-  resolveDirectionFromAzimuth,
   type RendererCapabilityProfile,
-  type StageRenderMode,
-} from './stage/dioramaMath';
-export {
-  createPixiStudioStage,
-  type PixiStageCallbacks,
-  type PixiStageInstance,
-} from './stage/pixiStageEngine';
+} from './stage/rendererCapabilities';
 export {
   isStudioAudioMuted,
   playStudioSfx,

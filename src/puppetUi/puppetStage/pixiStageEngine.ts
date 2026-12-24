@@ -41,12 +41,8 @@ import {
   resolveDirectionFromAzimuth,
   type RendererCapabilityProfile,
   type StageRenderMode,
-} from './dioramaMath';
-import type { Direction4 } from '../types';
-import {
-  evaluateStudioLightVectors,
-  type StudioLightingShaderConfig,
-} from '../studioLighting';
+} from '../../puppetEngine/dioramaMath';
+import type { Direction4 } from '../../puppetEngine/types';
 
 export interface PixiStageCallbacks {
   onResize: (width: number, height: number) => void;
@@ -57,6 +53,8 @@ export interface PixiStageInstance {
   readonly app: Application;
   readonly canvas: HTMLCanvasElement;
   readonly capabilities: RendererCapabilityProfile;
+  readonly grid2dCanvas: HTMLCanvasElement;
+  readonly grid2dCtx: CanvasRenderingContext2D;
   readonly puppet2dCanvas: HTMLCanvasElement;
   readonly puppet2dCtx: CanvasRenderingContext2D;
   readonly overlay2dCanvas: HTMLCanvasElement;
@@ -65,7 +63,6 @@ export interface PixiStageInstance {
   readonly puppet3dCtx: CanvasRenderingContext2D;
   setMode: (mode: StageRenderMode) => void;
   setStickerOutline: (enabled: boolean, scale: number) => void;
-  applyStudioLighting: (config: StudioLightingShaderConfig) => void;
   updateBackdropCanvas: (backdropCanvas: HTMLCanvasElement | null, cw: number, ch: number) => void;
   upload2DFrame: () => void;
   upload3DPuppet: (capsuleHeight: number) => void;
@@ -112,6 +109,20 @@ export async function createPixiStudioStage(
   const backdropSprite = new Sprite(Texture.EMPTY);
   backdropSprite.label = 'drafting-backdrop';
   stage2dRoot.addChild(backdropSprite);
+
+  const grid2dCanvas = document.createElement('canvas');
+  grid2dCanvas.width = Math.max(1, Math.round(app.screen.width * resolution));
+  grid2dCanvas.height = Math.max(1, Math.round(app.screen.height * resolution));
+  const grid2dCtx = grid2dCanvas.getContext('2d')!;
+  let grid2dSource = new CanvasSource({
+    resource: grid2dCanvas,
+    resolution,
+    antialias: true,
+  });
+  let grid2dTexture = new Texture({ source: grid2dSource });
+  const grid2dSprite = new Sprite(grid2dTexture);
+  grid2dSprite.label = 'iso-grid-2d-layer';
+  stage2dRoot.addChild(grid2dSprite);
 
   const puppet2dCanvas = document.createElement('canvas');
   puppet2dCanvas.width = Math.max(1, Math.round(app.screen.width * resolution));
@@ -169,8 +180,6 @@ export async function createPixiStudioStage(
   const puppet3dTexture = new Texture({ source: puppet3dSource });
 
   let view3d: View3D | null = null;
-  let keySunLight: DirectionalLight | null = null;
-  let rimDirLight: DirectionalLight | null = null;
   let orbitCamera: OrbitCamera | null = null;
   let puppet3dSprite: Sprite3D | null = null;
   let currentMode: StageRenderMode = '2D';
@@ -209,7 +218,6 @@ export async function createPixiStudioStage(
     });
     keySun.lookAt({ x: 0, y: 0.5, z: 0 });
     dioramaGroup.addChild(keySun);
-    keySunLight = keySun;
 
     const rimLight = new DirectionalLight({
       color: 0x7fd8cc,
@@ -219,7 +227,6 @@ export async function createPixiStudioStage(
     });
     rimLight.lookAt({ x: 0, y: 0.6, z: 0 });
     dioramaGroup.addChild(rimLight);
-    rimDirLight = rimLight;
 
     // Seamless circular dark studio floor (eliminates hard rectangular plane corners)
     const cafeFloor = new Mesh3D({
@@ -356,6 +363,20 @@ export async function createPixiStudioStage(
   const syncBackingCanvases = (w: number, h: number) => {
     const bw = Math.max(1, Math.round(w * resolution));
     const bh = Math.max(1, Math.round(h * resolution));
+    if (grid2dCanvas.width !== bw || grid2dCanvas.height !== bh) {
+      grid2dCanvas.width = bw;
+      grid2dCanvas.height = bh;
+      const oldTex = grid2dTexture;
+      grid2dSource = new CanvasSource({
+        resource: grid2dCanvas,
+        resolution,
+        antialias: true,
+      });
+      grid2dTexture = new Texture({ source: grid2dSource });
+      grid2dSprite.texture = grid2dTexture;
+      grid2dSprite.setSize(w, h);
+      oldTex.destroy(true);
+    }
     if (puppet2dCanvas.width !== bw || puppet2dCanvas.height !== bh) {
       puppet2dCanvas.width = bw;
       puppet2dCanvas.height = bh;
@@ -404,6 +425,8 @@ export async function createPixiStudioStage(
     app,
     canvas: app.canvas,
     capabilities,
+    grid2dCanvas,
+    grid2dCtx,
     puppet2dCanvas,
     puppet2dCtx,
     overlay2dCanvas,
@@ -437,34 +460,6 @@ export async function createPixiStudioStage(
       }
     },
 
-    applyStudioLighting(config: StudioLightingShaderConfig) {
-      if (destroyed || !view3d) return;
-      const vec = evaluateStudioLightVectors(config);
-      view3d.exposure = vec.exposure;
-      view3d.toneMapping = config.toneMapping;
-      if (keySunLight) {
-        keySunLight.color = vec.keyColorHex;
-        keySunLight.intensity = vec.keyIntensity * 1.45;
-        keySunLight.castShadow = capabilities.enableShadows && config.shadowsEnabled;
-        keySunLight.position.set(
-          vec.keyPosition.x * 0.55,
-          Math.max(2.6, vec.keyPosition.y * 0.65),
-          vec.keyPosition.z * 0.55
-        );
-        keySunLight.lookAt({ x: 0, y: 0.5, z: 0 });
-      }
-      if (rimDirLight) {
-        rimDirLight.color = vec.rimColorHex;
-        rimDirLight.intensity = vec.rimIntensity * 1.75;
-        rimDirLight.position.set(
-          vec.rimPosition.x * 0.55,
-          vec.rimPosition.y * 0.65,
-          vec.rimPosition.z * 0.55
-        );
-        rimDirLight.lookAt({ x: 0, y: 0.6, z: 0 });
-      }
-    },
-
     updateBackdropCanvas(backdropCanvas: HTMLCanvasElement | null, cw: number, ch: number) {
       if (destroyed) return;
       if (!backdropCanvas) {
@@ -493,6 +488,7 @@ export async function createPixiStudioStage(
 
     upload2DFrame() {
       if (destroyed) return;
+      grid2dSource.update();
       puppet2dSource.update();
       overlay2dSource.update();
     },
@@ -549,11 +545,12 @@ export async function createPixiStudioStage(
         backdropTexture.destroy(true);
         backdropTexture = null;
       }
+      grid2dTexture.destroy(true);
       puppet2dTexture.destroy(true);
       overlay2dTexture.destroy(true);
       puppet3dTexture.destroy(true);
       app.destroy(
-        { removeView: true },
+        { removeView: true, releaseGlobalResources: true },
         { children: true }
       );
     },

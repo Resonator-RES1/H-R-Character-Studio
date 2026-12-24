@@ -1,4 +1,5 @@
-import { clamp, type Direction4 } from '../types';
+import { clamp } from './capsuleEngine';
+import type { Direction4 } from './types';
 
 export type StageRenderMode = '2D' | '3D';
 

@@ -18,7 +18,7 @@ import {
   STARTER_ANIMATION_CLIPS,
 } from '../../puppetEngine/animationSystem';
 import { clamp } from '../../puppetEngine/capsuleEngine';
-import { playStudioSfx } from '../../shell/stage/studioAudio';
+import { playStudioSfx } from '../../shell';
 import type {
   AnimationClip,
   AnimationKeyframe,
@@ -613,18 +613,9 @@ export function useAnimationWorkspace({
 
   const handleMirrorArms = useCallback(() => {
     pushAnimUndoCheckpoint();
-    handleSculptMotion({
-      farArmDeg: activeStopMotionPose.nearArmDeg,
-      farElbowDeg: activeStopMotionPose.nearElbowDeg,
-    });
+    handleSculptMotion({ farArmDeg: activeStopMotionPose.nearArmDeg });
     pushToast('Matched far arm to near arm');
-  }, [
-    activeStopMotionPose.nearArmDeg,
-    activeStopMotionPose.nearElbowDeg,
-    handleSculptMotion,
-    pushAnimUndoCheckpoint,
-    pushToast,
-  ]);
+  }, [activeStopMotionPose.nearArmDeg, handleSculptMotion, pushAnimUndoCheckpoint, pushToast]);
 
   return {
     customClips,

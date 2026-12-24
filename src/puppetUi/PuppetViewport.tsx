@@ -1,10 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Layers2, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Cuboid,
+  Layers2,
+  Link2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RotateCcw,
+  Unlink2,
+} from 'lucide-react';
 import {
   applyCapsuleSpringImpulse,
   areCapsuleSpringsSettled,
   clamp,
-  computeCapsuleMetrics,
   createCapsuleSprings,
   evaluateCapsuleRig,
   hitTestCapsuleWardrobeSlot,
@@ -12,29 +20,40 @@ import {
   stepCapsuleSprings,
 } from '../puppetEngine/capsuleEngine';
 import { evaluateAnimationClipPose } from '../puppetEngine/animationSystem';
-import { DEFAULT_EXPRESSION } from '../puppetEngine/expressionEngine';
 import {
-  createExpressionInferenceState,
-  isExpressionInferenceSettled,
-  stepExpressionInference,
-} from '../puppetEngine/expressionInference';
-import {
-  createStageStaticBackdrop,
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
   renderCapsuleStageFrame,
   type StageViewSlot,
   type StickerScratchBuffer,
 } from '../puppetEngine/capsuleRenderer';
-import { renderStyle4VectorSvgSheet } from '../puppetEngine/puppetExport/capsuleSvgExport';
+import {
+  createQuadStaticBackdrop,
+  drawIsoGridUnderlayForCell,
+  drawIsoOverlayForCell,
+} from '../puppetEngine/isoStageRenderer';
+import {
+  CANONICAL_PUPPET_HEIGHT_H,
+  computeIsoViewportRects,
+  createInitialQuadCameras,
+  createIsoProjectionContext,
+  DEFAULT_ISO_CAMERA,
+  DEFAULT_ISO_OVERLAYS,
+  hitTestIsoViewport,
+  MAX_ISO_ZOOM,
+  MIN_ISO_ZOOM,
+  type IsoCameraState,
+  type IsoProjectionContext,
+  type IsoStageOverlays,
+} from '../puppetEngine/isoWorldGrid';
+import { renderStyle4VectorSvgSheet } from '../puppetEngine/capsuleSvgExport';
 import { DIRECTION_META, DIRECTIONS } from '../puppetEngine/constants';
 import {
   createPixiStudioStage,
   type PixiStageInstance,
-} from '../shell/stage/pixiStageEngine';
-import type { StageRenderMode } from '../shell/stage/dioramaMath';
-import { playStudioSfx, unlockStudioAudio } from '../shell/stage/studioAudio';
-import type { StudioLightingShaderConfig } from '../shell/studioLighting';
+} from './puppetStage/pixiStageEngine';
+import type { StageRenderMode } from '../puppetEngine/dioramaMath';
+import { playStudioSfx, unlockStudioAudio } from '../shell';
 import type {
   ActiveViewFilter,
   AnimationClip,
@@ -93,35 +112,31 @@ export interface PuppetViewportProps {
   onSculptStart?: () => void;
   onSculptMotion?: (patch: Partial<StopMotionPose>) => void;
   onSculptCommit?: () => void;
-  // Optional controlled 2D / 3D stage mode for unified StageToolbar
-  stageMode?: StageRenderMode;
-  onStageModeChange?: (mode: StageRenderMode) => void;
-  resetCameraTrigger?: number;
-  onDioramaDirChange?: (dir: Direction4) => void;
-  lightingConfig?: StudioLightingShaderConfig;
-  hideBuiltInStageSwitcher?: boolean;
+  // Anchored isometric grid & quad-viewport controls
+  linkedCamera?: boolean;
+  onToggleLinkedCamera?: () => void;
+  overlays?: IsoStageOverlays;
+  onToggleGhostWorkstation?: () => void;
+  isDrawerOpen?: boolean;
+  onToggleDrawer?: () => void;
 }
 
 const DRAGGABLE_NODES: { id: CapsuleNodeId; label: string }[] = [
-  { id: 'headFace', label: 'Look Direction' },
-  { id: 'bodyCom', label: 'Body Lean' },
-  { id: 'nearHand', label: 'Front Arm' },
-  { id: 'farHand', label: 'Back Arm' },
-  { id: 'nearElbow', label: 'Front Elbow' },
-  { id: 'farElbow', label: 'Back Elbow' },
+  { id: 'headFace', label: 'Head Look-At Parallax' },
+  { id: 'bodyCom', label: 'Capsule Roll & Lean' },
+  { id: 'nearHand', label: 'Near Arm Reach & Swing' },
+  { id: 'farHand', label: 'Far Arm Swing' },
   { id: 'crownAnchor', label: 'Head Tilt' },
 ];
 
 const ANIMATE_DRAGGABLE_NODES: { id: CapsuleNodeId; label: string }[] = [
-  { id: 'headFace', label: 'Look Direction' },
-  { id: 'bodyCom', label: 'Hop & Lean' },
-  { id: 'nearHand', label: 'Front Arm' },
-  { id: 'farHand', label: 'Back Arm' },
-  { id: 'nearElbow', label: 'Front Elbow' },
-  { id: 'farElbow', label: 'Back Elbow' },
+  { id: 'headFace', label: 'Head Look-At' },
+  { id: 'bodyCom', label: 'Body Hop & Roll' },
+  { id: 'nearHand', label: 'Near Arm' },
+  { id: 'farHand', label: 'Far Arm' },
   { id: 'crownAnchor', label: 'Head Tilt' },
-  { id: 'nearFoot', label: 'Front Foot' },
-  { id: 'farFoot', label: 'Back Foot' },
+  { id: 'nearFoot', label: 'Near Foot' },
+  { id: 'farFoot', label: 'Far Foot' },
 ];
 
 export const PuppetViewport = React.memo(function PuppetViewport({
@@ -159,12 +174,12 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   onSculptStart,
   onSculptMotion,
   onSculptCommit,
-  stageMode: controlledStageMode,
-  onStageModeChange,
-  resetCameraTrigger = 0,
-  onDioramaDirChange,
-  lightingConfig,
-  hideBuiltInStageSwitcher = false,
+  linkedCamera = true,
+  onToggleLinkedCamera,
+  overlays = DEFAULT_ISO_OVERLAYS,
+  onToggleGhostWorkstation,
+  isDrawerOpen,
+  onToggleDrawer,
 }: PuppetViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pixiMountRef = useRef<HTMLDivElement | null>(null);
@@ -174,28 +189,53 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   const stickerBufferRef = useRef<StickerScratchBuffer | null>(null);
 
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 960, h: 560 });
-  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [internalStageMode, setInternalStageMode] = useState<StageRenderMode>('2D');
-  const stageMode = controlledStageMode ?? internalStageMode;
-  const setStageMode = (next: StageRenderMode) => {
-    setInternalStageMode(next);
-    onStageModeChange?.(next);
-  };
+  const [quadCameras, setQuadCameras] = useState<Record<Direction4, IsoCameraState>>(
+    () => createInitialQuadCameras()
+  );
+  const [hoveredCellDir, setHoveredCellDir] = useState<Direction4 | null>(null);
+  const [stageMode, setStageMode] = useState<StageRenderMode>('2D');
   const [dioramaDir, setDioramaDir] = useState<Direction4>('SE');
   const [pixiReady, setPixiReady] = useState<boolean>(false);
 
   const hoveredNodeKeyRef = useRef<string | null>(null);
   const activeDragKeyRef = useRef<string | null>(null);
   const springsRef = useRef(createCapsuleSprings());
-  const expressionInferenceRef = useRef(
-    createExpressionInferenceState(
-      preset.expression ?? { ...DEFAULT_EXPRESSION, liveFaceEnabled: false }
-    )
-  );
   const animTimeRef = useRef<number>(0);
   const lastSampleReportRef = useRef<number>(0);
   const dirtyRef = useRef<boolean>(true);
   const lastFramesRef = useRef<Record<Direction4, CapsuleEvaluatedFrame> | null>(null);
+
+  const hoveredCellDirRef = useRef<Direction4 | null>(null);
+  const prevZoomPropRef = useRef<number>(zoom);
+
+  // Sync external zoom slider changes into quad cameras cleanly
+  useEffect(() => {
+    if (Math.abs(prevZoomPropRef.current - zoom) < 0.001) return;
+    prevZoomPropRef.current = zoom;
+    const clampedZoom = clamp(zoom, MIN_ISO_ZOOM, MAX_ISO_ZOOM);
+    setQuadCameras((prev) => {
+      if (linkedCamera || activeView === 'ALL') {
+        return {
+          NE: { ...prev.NE, zoom: clampedZoom },
+          NW: { ...prev.NW, zoom: clampedZoom },
+          SE: { ...prev.SE, zoom: clampedZoom },
+          SW: { ...prev.SW, zoom: clampedZoom },
+        };
+      }
+      return {
+        ...prev,
+        [activeView]: { ...prev[activeView], zoom: clampedZoom },
+      };
+    });
+  }, [zoom, linkedCamera, activeView]);
+
+  const handleResetView = useCallback(() => {
+    unlockStudioAudio();
+    playStudioSfx('switch_mode', 1.0);
+    setQuadCameras(createInitialQuadCameras());
+    prevZoomPropRef.current = DEFAULT_ISO_CAMERA.zoom;
+    onZoomChange(DEFAULT_ISO_CAMERA.zoom);
+  }, [onZoomChange]);
 
   const dpr = pixiStageRef.current
     ? pixiStageRef.current.app.renderer.resolution
@@ -204,91 +244,75 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       : 1;
   const cw = viewportSize.w;
   const ch = viewportSize.h;
-  const visibleDirs: Direction4[] = activeView === 'ALL' ? DIRECTIONS : [activeView];
-  const isGrid2x2 = activeView === 'ALL' && cw < 560;
+  const isQuadView = activeView === 'ALL';
+  const viewportRects = useMemo(
+    () => computeIsoViewportRects(cw, ch, activeView),
+    [cw, ch, activeView]
+  );
 
-  // Compact 1.30H capsule framing (generous studio presence across all 4 quadrants)
-  const gridSafeBottom = isGrid2x2 ? Math.max(96, Math.round(ch * 0.14)) : 0;
-  const gridAvailH = isGrid2x2 ? Math.max(260, ch - gridSafeBottom - 16) : ch;
-  const baseScale = isGrid2x2
-    ? Math.min((cw * 0.49) / 185, (gridAvailH * 0.48) / 225) * zoom
-    : activeView === 'ALL'
-      ? Math.min(cw / 650, ch / 235) * zoom
-      : Math.min(cw / 225, ch / 235) * zoom;
+  const projections = useMemo(() => {
+    const map = {} as Record<Direction4, IsoProjectionContext>;
+    for (const r of viewportRects) {
+      map[r.dir] = createIsoProjectionContext(r, quadCameras[r.dir], !isQuadView);
+    }
+    return map;
+  }, [viewportRects, quadCameras, isQuadView]);
 
-  const metrics = useMemo(() => computeCapsuleMetrics(preset.proportions), [preset.proportions]);
-  const estHeightPx = (metrics.bodyHeight + 24) * baseScale;
-  const floorY = Math.round(ch * 0.55 + estHeightPx * 0.44) + panOffset.y;
-  const crownY = floorY - (metrics.bodyHeight + 16) * baseScale;
-  const seatY = floorY - 14 * baseScale;
-  const gridRow0FloorY = Math.round(18 + gridAvailH * 0.42) + panOffset.y;
-  const gridRow1FloorY = Math.round(18 + gridAvailH * 0.90) + panOffset.y;
+  const hasCameraMoved = useMemo(() => {
+    return viewportRects.some((r) => {
+      const c = quadCameras[r.dir];
+      return Math.abs(c.zoom - 1) > 0.01;
+    });
+  }, [viewportRects, quadCameras]);
 
   const solvedDepthByDir = useMemo(() => {
     if (!debugDepth) return null;
+    const hatEquipped = preset.wardrobe.hatStyle !== 'none';
     const map = {} as Record<Direction4, SolvedCapsuleDepthResult>;
     for (const d of DIRECTIONS) {
-      map[d] = solveCapsuleDepthOrder(d, userLayerOrder, useManualOrderOverride);
+      map[d] = solveCapsuleDepthOrder(d, userLayerOrder, useManualOrderOverride, {
+        hatEquipped,
+      });
     }
     return map;
-  }, [debugDepth, userLayerOrder, useManualOrderOverride]);
+  }, [debugDepth, userLayerOrder, useManualOrderOverride, preset.wardrobe.hatStyle]);
 
   const layoutSlots = useMemo(
     () =>
-      visibleDirs.map((dir, idx) => {
-        let cx: number;
-        let fy: number;
-        if (isGrid2x2) {
-          const col = idx % 2;
-          const row = Math.floor(idx / 2);
-          cx = (col === 0 ? cw * 0.26 : cw * 0.74) + panOffset.x;
-          fy = row === 0 ? gridRow0FloorY : gridRow1FloorY;
-        } else {
-          const padX = Math.max(76, cw * 0.13);
-          cx =
-            (visibleDirs.length === 1
-              ? cw * 0.5
-              : padX + ((cw - padX * 2) * idx) / (visibleDirs.length - 1)) + panOffset.x;
-          fy = floorY;
-        }
-        const meta = DIRECTION_META[dir];
+      viewportRects.map((rect) => {
+        const vp = projections[rect.dir];
+        const meta = DIRECTION_META[rect.dir];
         return {
-          dir,
-          cx,
-          floorY: fy,
-          scale: baseScale,
+          dir: rect.dir,
+          cx: vp.originX,
+          floorY: vp.originY,
+          scale: vp.puppetScale,
           mirror: (meta.mirror ? -1 : 1) as 1 | -1,
+          clipRect: rect,
         };
       }),
-    [visibleDirs, isGrid2x2, cw, panOffset.x, gridRow0FloorY, gridRow1FloorY, floorY, baseScale]
+    [viewportRects, projections]
   );
 
   const layoutSlotsRef = useRef(layoutSlots);
   layoutSlotsRef.current = layoutSlots;
+  const viewportRectsRef = useRef(viewportRects);
+  viewportRectsRef.current = viewportRects;
+  const projectionsRef = useRef(projections);
+  projectionsRef.current = projections;
+  const quadCamerasRef = useRef(quadCameras);
+  quadCamerasRef.current = quadCameras;
 
-  const baseStaticKey = useMemo(() => {
-    const viewSig = layoutSlots
-      .map((v) => `${v.dir}:${v.cx.toFixed(1)},${v.floorY.toFixed(1)},${v.scale.toFixed(3)}`)
-      .join('|');
-    return `${cw}x${ch}@${dpr}|${isGrid2x2 ? 1 : 0}|${activeView}|${crownY.toFixed(1)}|${floorY.toFixed(1)}|${preset.proportions.capsuleHeight.toFixed(2)}:${preset.proportions.capsuleWidth.toFixed(2)}|${viewSig}`;
-  }, [
-    cw,
-    ch,
-    dpr,
-    isGrid2x2,
-    activeView,
-    crownY,
-    floorY,
-    preset.proportions.capsuleHeight,
-    preset.proportions.capsuleWidth,
-    layoutSlots,
-  ]);
+  const baseStaticKey = useMemo(
+    () => `${cw}x${ch}@${dpr}|${activeView}`,
+    [cw, ch, dpr, activeView]
+  );
 
   const configRef = useRef({
     cw,
     ch,
     dpr,
-    isGrid2x2,
+    isQuadView,
     activeView,
     showRig,
     showGhosts,
@@ -305,9 +329,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     userLayerOrder,
     useManualOrderOverride,
     solvedDepthByDir,
-    crownY,
-    seatY,
-    floorY,
     baseStaticKey,
     onAnimTimeSample,
     isAnimateMode,
@@ -317,7 +338,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     showOnionSkin,
     stageMode,
     zoom,
-    panOffset,
+    linkedCamera,
+    overlays,
     onZoomChange,
     onUpdatePose,
     onDragCommit,
@@ -326,13 +348,12 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     onSculptStart,
     onSculptMotion,
     onSculptCommit,
-    lightingConfig,
   });
   configRef.current = {
     cw,
     ch,
     dpr,
-    isGrid2x2,
+    isQuadView,
     activeView,
     showRig,
     showGhosts,
@@ -349,9 +370,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     userLayerOrder,
     useManualOrderOverride,
     solvedDepthByDir,
-    crownY,
-    seatY,
-    floorY,
     baseStaticKey,
     onAnimTimeSample,
     isAnimateMode,
@@ -361,7 +379,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     showOnionSkin,
     stageMode,
     zoom,
-    panOffset,
+    linkedCamera,
+    overlays,
     onZoomChange,
     onUpdatePose,
     onDragCommit,
@@ -370,24 +389,20 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     onSculptStart,
     onSculptMotion,
     onSculptCommit,
-    lightingConfig,
   };
 
   const wakeLoopRef = useRef<() => void>(() => {});
   dirtyRef.current = true;
   wakeLoopRef.current();
 
-  // Sync 2D/3D stage visibility and 3D turntable lighting on the PixiJS Application
+  // Sync 2D/3D stage visibility on the PixiJS Application
   useEffect(() => {
     const stage = pixiStageRef.current;
     if (!stage) return;
     stage.setMode(stageMode);
-    if (lightingConfig) {
-      stage.applyStudioLighting(lightingConfig);
-    }
     dirtyRef.current = true;
     wakeLoopRef.current();
-  }, [stageMode, lightingConfig, pixiReady]);
+  }, [stageMode, pixiReady]);
 
   // Register Pure-Vector SVG Export callback
   useEffect(() => {
@@ -402,17 +417,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           useManualOrderOverride: cfg.useManualOrderOverride,
           springs: cfg.isAnimateMode ? null : springsRef.current,
           customMotion: cfg.isAnimateMode ? cfg.customMotion : null,
-          inferredExpression: cfg.isAnimateMode
-            ? null
-            : stepExpressionInference(
-                expressionInferenceRef.current,
-                cfg.preset.expression ?? { ...DEFAULT_EXPRESSION, liveFaceEnabled: false },
-                cfg.animPreset,
-                t,
-                0.0005,
-                'instant',
-                true
-              ),
         }),
       }));
       return renderStyle4VectorSvgSheet({
@@ -424,8 +428,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         soloLayers: cfg.soloLayers,
         layerOpacity: cfg.layerOpacity,
         showRig: cfg.showRig,
-        lightingConfig: cfg.lightingConfig,
-        renderContext: 'world_3d',
       });
     };
     return () => {
@@ -509,8 +511,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           hiddenLayers: cfg.hiddenLayers,
           soloLayers: cfg.soloLayers,
           layerOpacity: cfg.layerOpacity,
-          lightingConfig: cfg.lightingConfig,
-          renderContext: transparent ? 'world_3d' : 'portrait_ui',
         });
 
         if (!transparent) {
@@ -557,8 +557,11 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     }
   }, [hopTurnTrigger]);
 
+  // Re-sync static backdrop cleanly whenever view layout changes (cameras stay intact!)
   useEffect(() => {
-    setPanOffset({ x: 0, y: 0 });
+    staticKeyRef.current = '';
+    dirtyRef.current = true;
+    wakeLoopRef.current();
   }, [activeView]);
 
   // ============================================================================
@@ -575,26 +578,16 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     let pointerHandlersAttached = false;
 
     const dragSessionRef: {
-      current:
-        | {
-            type: 'NODE';
-            dir: Direction4;
-            nodeId: CapsuleNodeId;
-            label: string;
-            startX: number;
-            startY: number;
-            startPose: CapsulePoseConfig;
-            startMotion: StopMotionPose | null;
-          }
-        | {
-            type: 'PAN';
-            startClientX: number;
-            startClientY: number;
-            origPanX: number;
-            origPanY: number;
-            moved: boolean;
-          }
-        | null;
+      current: {
+        type: 'NODE';
+        dir: Direction4;
+        nodeId: CapsuleNodeId;
+        label: string;
+        startX: number;
+        startY: number;
+        startPose: CapsulePoseConfig;
+        startMotion: StopMotionPose | null;
+      } | null;
     } = { current: null };
 
     const getCanvasCoords = (clientX: number, clientY: number) => {
@@ -668,20 +661,25 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           activeDragKeyRef.current = hit.key;
           dirtyRef.current = true;
           wake();
-          cfg.onDragFeedback({ nodeId: hit.nodeId, label: hit.label, readout: 'Drag to adjust' });
+          cfg.onDragFeedback({ nodeId: hit.nodeId, label: hit.label, readout: 'Drag to sculpt' });
           return;
         }
       }
 
-      stage.canvas.setPointerCapture(e.pointerId);
-      dragSessionRef.current = {
-        type: 'PAN',
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origPanX: cfg.panOffset.x,
-        origPanY: cfg.panOffset.y,
-        moved: false,
-      };
+      // Locked camera: zero click-and-drag panning; left-click selects wardrobe slot when rig is hidden
+      if (e.button === 0 && !cfg.showRig && lastFramesRef.current) {
+        for (const slot of layoutSlotsRef.current) {
+          const frame = lastFramesRef.current[slot.dir];
+          if (!frame) continue;
+          const lx = (x - slot.cx) / (slot.scale * slot.mirror);
+          const ly = (y - slot.floorY) / slot.scale;
+          const hitSlot = hitTestCapsuleWardrobeSlot(lx, ly, frame, cfg.preset);
+          if (hitSlot) {
+            cfg.onSelectSlot(hitSlot);
+            break;
+          }
+        }
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -695,10 +693,18 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       }
       if (!stage) return;
       const session = dragSessionRef.current;
+      const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+      const hitCell = hitTestIsoViewport(x, y, viewportRectsRef.current);
+      const nextCellDir = hitCell?.dir ?? null;
+      if (hoveredCellDirRef.current !== nextCellDir) {
+        hoveredCellDirRef.current = nextCellDir;
+        setHoveredCellDir(nextCellDir);
+        dirtyRef.current = true;
+        wake();
+      }
 
       if (!session) {
         if (cfg.showRig) {
-          const { x, y } = getCanvasCoords(e.clientX, e.clientY);
           const hit = findHitNode(x, y);
           const nextKey = hit?.key ?? null;
           if (hoveredNodeKeyRef.current !== nextKey) {
@@ -713,23 +719,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             dirtyRef.current = true;
             wake();
           }
-          stage.canvas.style.cursor = 'grab';
-        }
-        return;
-      }
-
-      if (session.type === 'PAN') {
-        const dx = e.clientX - session.startClientX;
-        const dy = e.clientY - session.startClientY;
-        if (!session.moved && Math.hypot(dx, dy) > 4) {
-          session.moved = true;
-          stage.canvas.style.cursor = 'grabbing';
-        }
-        if (session.moved) {
-          setPanOffset({
-            x: clamp(session.origPanX + dx, -320, 320),
-            y: clamp(session.origPanY + dy, -200, 200),
-          });
+          stage.canvas.style.cursor = 'default';
         }
         return;
       }
@@ -748,8 +738,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ headLookX, headLookY });
           cfg.onDragFeedback({
             nodeId: 'headFace',
-            label: 'Look Direction',
-            readout: `Side ${Math.round(headLookX * 20)}% · Up/Down ${Math.round(headLookY * 20)}%`,
+            label: 'Head Look-At',
+            readout: `X ${Math.round(headLookX * 20)}% · Y ${Math.round(headLookY * 20)}%`,
           });
         } else if (session.nodeId === 'bodyCom') {
           const bodyRollDeg = clamp(+(m.bodyRollDeg + dx / 3.5).toFixed(1), -32, 32);
@@ -757,8 +747,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ bodyRollDeg, hopY });
           cfg.onDragFeedback({
             nodeId: 'bodyCom',
-            label: 'Hop & Lean',
-            readout: `Hop ${hopY.toFixed(1)} · Lean ${bodyRollDeg > 0 ? '+' : ''}${bodyRollDeg}°`,
+            label: 'Body Hop & Roll',
+            readout: `Hop ${hopY.toFixed(1)} · Roll ${bodyRollDeg > 0 ? '+' : ''}${bodyRollDeg}°`,
           });
         } else if (session.nodeId === 'crownAnchor') {
           const headTiltDeg = clamp(+(m.headTiltDeg + dx / 3.2).toFixed(1), -30, 30);
@@ -773,7 +763,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ nearArmDeg });
           cfg.onDragFeedback({
             nodeId: 'nearHand',
-            label: 'Front Arm',
+            label: 'Near Arm',
             readout: `${nearArmDeg > 0 ? '+' : ''}${nearArmDeg}°`,
           });
         } else if (session.nodeId === 'farHand') {
@@ -781,58 +771,34 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           cfg.onSculptMotion({ farArmDeg });
           cfg.onDragFeedback({
             nodeId: 'farHand',
-            label: 'Back Arm',
+            label: 'Far Arm',
             readout: `${farArmDeg > 0 ? '+' : ''}${farArmDeg}°`,
-          });
-        } else if (session.nodeId === 'nearElbow') {
-          const nearElbowDeg = clamp(
-            +((m.nearElbowDeg ?? 0) + dx * 0.9 - dy * 1.15).toFixed(1),
-            -110,
-            145
-          );
-          cfg.onSculptMotion({ nearElbowDeg });
-          cfg.onDragFeedback({
-            nodeId: 'nearElbow',
-            label: 'Front Elbow',
-            readout: `${nearElbowDeg > 0 ? '+' : ''}${nearElbowDeg}°`,
-          });
-        } else if (session.nodeId === 'farElbow') {
-          const farElbowDeg = clamp(
-            +((m.farElbowDeg ?? 0) + dx * 0.9 - dy * 1.15).toFixed(1),
-            -110,
-            145
-          );
-          cfg.onSculptMotion({ farElbowDeg });
-          cfg.onDragFeedback({
-            nodeId: 'farElbow',
-            label: 'Back Elbow',
-            readout: `${farElbowDeg > 0 ? '+' : ''}${farElbowDeg}°`,
           });
         } else if (session.nodeId === 'nearFoot') {
           const nearFootStrideX = clamp(
             +(m.nearFootStrideX + dx / Math.max(0.7, scale)).toFixed(1),
-            -14,
-            14
+            -28,
+            28
           );
-          const nearFootBobY = clamp(+(m.nearFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 14);
+          const nearFootBobY = clamp(+(m.nearFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 24);
           cfg.onSculptMotion({ nearFootStrideX, nearFootBobY });
           cfg.onDragFeedback({
             nodeId: 'nearFoot',
-            label: 'Front Foot (Locked)',
-            readout: `Pivot ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
+            label: 'Near Foot',
+            readout: `X ${nearFootStrideX > 0 ? '+' : ''}${nearFootStrideX} · Lift ${nearFootBobY}`,
           });
         } else if (session.nodeId === 'farFoot') {
           const farFootStrideX = clamp(
             +(m.farFootStrideX + dx / Math.max(0.7, scale)).toFixed(1),
-            -14,
-            14
+            -28,
+            28
           );
-          const farFootBobY = clamp(+(m.farFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 14);
+          const farFootBobY = clamp(+(m.farFootBobY - dy / Math.max(0.7, scale)).toFixed(1), 0, 24);
           cfg.onSculptMotion({ farFootStrideX, farFootBobY });
           cfg.onDragFeedback({
             nodeId: 'farFoot',
-            label: 'Back Foot (Locked)',
-            readout: `Pivot ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
+            label: 'Far Foot',
+            readout: `X ${farFootStrideX > 0 ? '+' : ''}${farFootStrideX} · Lift ${farFootBobY}`,
           });
         }
         return;
@@ -844,8 +810,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ headLookX, headLookY });
         cfg.onDragFeedback({
           nodeId: 'headFace',
-          label: 'Look Direction',
-          readout: `Side ${Math.round(headLookX * 20)}% · Up/Down ${Math.round(headLookY * 20)}%`,
+          label: 'Head Look-At',
+          readout: `X ${Math.round(headLookX * 20)}% · Y ${Math.round(headLookY * 20)}%`,
         });
       } else if (session.nodeId === 'bodyCom') {
         const bodyRoll = clamp(+(session.startPose.bodyRoll + dx / 4).toFixed(1), -18, 18);
@@ -853,8 +819,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ bodyRoll, bodyPitch });
         cfg.onDragFeedback({
           nodeId: 'bodyCom',
-          label: 'Body Lean',
-          readout: `${bodyRoll > 0 ? '+' : ''}${bodyRoll}°`,
+          label: 'Capsule Roll & Lean',
+          readout: `Roll ${bodyRoll > 0 ? '+' : ''}${bodyRoll}°`,
         });
       } else if (session.nodeId === 'nearHand' || session.nodeId === 'farHand') {
         const armSwing = clamp(+(session.startPose.armSwing + dx / 2.2).toFixed(1), -45, 45);
@@ -862,20 +828,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         cfg.onUpdatePose({ armSwing, armReach });
         cfg.onDragFeedback({
           nodeId: session.nodeId,
-          label: session.nodeId === 'nearHand' ? 'Front Arm' : 'Back Arm',
+          label: 'Nub Arms',
           readout: `Swing ${armSwing > 0 ? '+' : ''}${armSwing}° · Reach ${armReach}°`,
-        });
-      } else if (session.nodeId === 'nearElbow' || session.nodeId === 'farElbow') {
-        const armElbow = clamp(
-          +((session.startPose.armElbow ?? 0) + dx * 0.9 - dy * 1.15).toFixed(1),
-          -90,
-          135
-        );
-        cfg.onUpdatePose({ armElbow });
-        cfg.onDragFeedback({
-          nodeId: session.nodeId,
-          label: 'Elbow Bend',
-          readout: `${armElbow > 0 ? '+' : ''}${armElbow}°`,
         });
       } else if (session.nodeId === 'crownAnchor') {
         const headTilt = clamp(+(session.startPose.headTilt + dx / 4).toFixed(1), -18, 18);
@@ -909,28 +863,24 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         dirtyRef.current = true;
         wake();
         cfg.onDragFeedback(null);
-      } else if (session.type === 'PAN' && !session.moved && !cfg.showRig && lastFramesRef.current) {
-        const { x, y } = getCanvasCoords(e.clientX, e.clientY);
-        for (const slot of layoutSlotsRef.current) {
-          const frame = lastFramesRef.current[slot.dir];
-          if (!frame) continue;
-          const lx = (x - slot.cx) / (slot.scale * slot.mirror);
-          const ly = (y - slot.floorY) / slot.scale;
-          const hitSlot = hitTestCapsuleWardrobeSlot(lx, ly, frame, cfg.preset);
-          if (hitSlot) {
-            cfg.onSelectSlot(hitSlot);
-            break;
-          }
-        }
       }
 
-      stage.canvas.style.cursor = cfg.showRig ? 'default' : 'grab';
+      stage.canvas.style.cursor = 'default';
       dragSessionRef.current = null;
     };
 
     const onPointerLeave = () => {
+      let needsWake = false;
       if (hoveredNodeKeyRef.current && !dragSessionRef.current) {
         hoveredNodeKeyRef.current = null;
+        needsWake = true;
+      }
+      if (hoveredCellDirRef.current !== null) {
+        hoveredCellDirRef.current = null;
+        setHoveredCellDir(null);
+        needsWake = true;
+      }
+      if (needsWake) {
         dirtyRef.current = true;
         wake();
       }
@@ -938,16 +888,44 @@ export const PuppetViewport = React.memo(function PuppetViewport({
 
     const onWheel = (e: WheelEvent) => {
       const cfg = configRef.current;
-      // Prevent page scroll per pixijs events pitfall rule
       e.preventDefault();
       if (cfg.stageMode === '3D') {
         dirtyRef.current = true;
         wake();
         return;
       }
-      if (Math.abs(e.deltaY) > 0) {
-        const delta = e.deltaY > 0 ? -0.08 : 0.08;
-        cfg.onZoomChange(clamp(+(cfg.zoom + delta).toFixed(2), 0.65, 2.2));
+      if (!stage || Math.abs(e.deltaY) === 0) return;
+      const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+      const hitCell = hitTestIsoViewport(x, y, viewportRectsRef.current);
+      const cellDir: Direction4 = hitCell?.dir ?? 'SE';
+      const delta = e.deltaY > 0 ? -0.1 : 0.1;
+
+      if (cfg.linkedCamera) {
+        const nextZoom = clamp(
+          +(quadCamerasRef.current[cellDir].zoom + delta).toFixed(2),
+          MIN_ISO_ZOOM,
+          MAX_ISO_ZOOM
+        );
+        prevZoomPropRef.current = nextZoom;
+        setQuadCameras((prev) => ({
+          NE: { ...prev.NE, zoom: nextZoom },
+          NW: { ...prev.NW, zoom: nextZoom },
+          SE: { ...prev.SE, zoom: nextZoom },
+          SW: { ...prev.SW, zoom: nextZoom },
+        }));
+        cfg.onZoomChange(nextZoom);
+      } else {
+        setQuadCameras((prev) => {
+          const nextZoom = clamp(
+            +(prev[cellDir].zoom + delta).toFixed(2),
+            MIN_ISO_ZOOM,
+            MAX_ISO_ZOOM
+          );
+          return {
+            ...prev,
+            [cellDir]: { ...prev[cellDir], zoom: nextZoom },
+          };
+        });
       }
     };
 
@@ -964,25 +942,11 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       const orbitMoved = cfg.stageMode === '3D' ? stage.stepOrbitCamera() : false;
       const shouldAdvanceClock =
         !cfg.isAnimateMode && cfg.scrubTime === null && cfg.isPlaying;
-      const currentT = cfg.scrubTime !== null ? cfg.scrubTime : animTimeRef.current;
-      const activeExprTarget =
-        (cfg.isAnimateMode ? cfg.customMotion?.expression : null) ??
-        cfg.preset.expression ?? { ...DEFAULT_EXPRESSION, liveFaceEnabled: false };
-      const exprStaticOnly = cfg.scrubTime !== null;
-      const exprSettled =
-        cfg.isAnimateMode ||
-        isExpressionInferenceSettled(
-          expressionInferenceRef.current,
-          activeExprTarget,
-          cfg.animPreset,
-          currentT,
-          exprStaticOnly
-        );
       const canSleep =
         !shouldAdvanceClock &&
         !dirtyRef.current &&
         !orbitMoved &&
-        (cfg.isAnimateMode || (areCapsuleSpringsSettled(springsRef.current) && exprSettled));
+        (cfg.isAnimateMode || areCapsuleSpringsSettled(springsRef.current));
 
       if (!canSleep) {
         dirtyRef.current = false;
@@ -991,22 +955,9 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         }
         const t = cfg.scrubTime !== null ? cfg.scrubTime : animTimeRef.current;
 
-        const inferredExpression = cfg.isAnimateMode
-          ? null
-          : stepExpressionInference(
-              expressionInferenceRef.current,
-              activeExprTarget,
-              cfg.animPreset,
-              t,
-              dt,
-              activeExprTarget.inferenceMode,
-              exprStaticOnly
-            );
-
         if (!cfg.isAnimateMode) {
           const refSample = evaluateCapsuleRig(cfg.preset, cfg.animPreset, t, {
             direction: 'SE',
-            inferredExpression,
           });
           stepCapsuleSprings(
             springsRef.current,
@@ -1028,10 +979,7 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             useManualOrderOverride: cfg.useManualOrderOverride,
             springs: cfg.isAnimateMode ? null : springsRef.current,
             customMotion: cfg.isAnimateMode ? cfg.customMotion : null,
-            inferredExpression,
           });
-          // World 3D turntable strictly disables Sticker Border via renderContext: 'world_3d'
-          stage.setStickerOutline(false, 1);
           renderCapsulePuppetToContext(stage.puppet3dCtx, frame3d, cfg.preset, {
             originX: 160,
             originY: 274,
@@ -1042,8 +990,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             hiddenLayers: cfg.hiddenLayers,
             soloLayers: cfg.soloLayers,
             layerOpacity: cfg.layerOpacity,
-            lightingConfig: cfg.lightingConfig,
-            renderContext: 'world_3d',
           });
           stage.upload3DPuppet(cfg.preset.proportions.capsuleHeight);
           stage.renderNow();
@@ -1057,7 +1003,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
               useManualOrderOverride: cfg.useManualOrderOverride,
               springs: cfg.isAnimateMode ? null : springsRef.current,
               customMotion: cfg.isAnimateMode ? cfg.customMotion : null,
-              inferredExpression,
             });
             framesByDir[slot.dir] = frame;
             return { ...slot, frame };
@@ -1105,23 +1050,30 @@ export const PuppetViewport = React.memo(function PuppetViewport({
 
           const isSitting = views[0]?.frame.isSitting ?? false;
           const res = stage.app.renderer.resolution;
-          const nextStaticKey = `${cfg.baseStaticKey}|r${res}|${isSitting ? 1 : 0}`;
+          const rects = viewportRectsRef.current;
+          const projs = projectionsRef.current;
+          const nextStaticKey = `${cfg.baseStaticKey}|r${res}`;
           if (staticKeyRef.current !== nextStaticKey) {
             staticKeyRef.current = nextStaticKey;
-            staticCanvasRef.current = createStageStaticBackdrop({
+            staticCanvasRef.current = createQuadStaticBackdrop({
               cw: cfg.cw,
               ch: cfg.ch,
               dpr: res,
-              isGrid2x2: cfg.isGrid2x2,
-              isSitting,
-              activeView: cfg.activeView,
-              views,
-              floorY: cfg.floorY,
-              crownY: cfg.crownY,
-              seatY: cfg.seatY,
-              capsuleHeightLabel: `${cfg.preset.proportions.capsuleHeight.toFixed(2)}H`,
+              rects,
             });
             stage.updateBackdropCanvas(staticCanvasRef.current, cfg.cw, cfg.ch);
+          }
+
+          // Clear & draw world-space isometric floor grid, 1x1 tile, Master Root ring, ruler lines, and rear Ghost Workstation
+          const gCtx = stage.grid2dCtx;
+          gCtx.setTransform(1, 0, 0, 1, 0, 0);
+          gCtx.clearRect(0, 0, gCtx.canvas.width, gCtx.canvas.height);
+          gCtx.setTransform(res, 0, 0, res, 0, 0);
+          for (const rect of rects) {
+            const vp = projs[rect.dir];
+            if (vp) {
+              drawIsoGridUnderlayForCell(gCtx, vp, cfg.overlays, isSitting);
+            }
           }
 
           const needOnionBuffer = cfg.isAnimateMode && cfg.showOnionSkin;
@@ -1131,6 +1083,9 @@ export const PuppetViewport = React.memo(function PuppetViewport({
               (views[0]?.scale ?? 1) * res
             );
           }
+
+          const capsuleHeightH =
+            (cfg.preset.proportions.capsuleHeight / 1.3) * CANONICAL_PUPPET_HEIGHT_H;
 
           stage.setStickerOutline(cfg.useStickerFilter, views[0]?.scale ?? 1);
           renderCapsuleStageFrame({
@@ -1150,15 +1105,23 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             hiddenLayers: cfg.hiddenLayers,
             soloLayers: cfg.soloLayers,
             layerOpacity: cfg.layerOpacity,
-            useStickerFilter: false, // Handled on GPU by pixi-filters OutlineFilter in portrait_ui 2D mode
+            useStickerFilter: false, // Handled on GPU by pixi-filters OutlineFilter
             showGhosts: !cfg.isAnimateMode && cfg.showGhosts,
             showSkeleton: cfg.showRig,
             debugDepth: cfg.debugDepth,
             solvedDepthByDir: cfg.solvedDepthByDir,
             hoveredNodeKey: hoveredNodeKeyRef.current,
             activeDragKey: activeDragKeyRef.current,
-            lightingConfig: cfg.lightingConfig,
-            renderContext: 'portrait_ui',
+            onBeforeOverlayView: (overlayCtx, view) => {
+              const vp = projs[view.dir];
+              if (!vp) return;
+              drawIsoOverlayForCell(overlayCtx, vp, cfg.overlays, {
+                isQuadView: cfg.isQuadView,
+                isLinked: cfg.linkedCamera,
+                isHovered: hoveredCellDirRef.current === view.dir,
+                capsuleHeightH,
+              });
+            },
           });
           stage.upload2DFrame();
           stage.renderNow();
@@ -1170,22 +1133,11 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         }
       }
 
-      const afterT = cfg.scrubTime !== null ? cfg.scrubTime : animTimeRef.current;
-      const exprStillMoving =
-        !cfg.isAnimateMode &&
-        !isExpressionInferenceSettled(
-          expressionInferenceRef.current,
-          activeExprTarget,
-          cfg.animPreset,
-          afterT,
-          exprStaticOnly
-        );
       const stillActive =
         orbitMoved ||
         (!cfg.isAnimateMode && cfg.scrubTime === null && cfg.isPlaying) ||
         dirtyRef.current ||
-        (!cfg.isAnimateMode && !areCapsuleSpringsSettled(springsRef.current)) ||
-        exprStillMoving;
+        (!cfg.isAnimateMode && !areCapsuleSpringsSettled(springsRef.current));
       if (stillActive) {
         rafId = requestAnimationFrame(tick);
       } else {
@@ -1215,7 +1167,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       onDioramaDirectionChange: (dir) => {
         if (!cancelled) {
           setDioramaDir(dir);
-          onDioramaDirChange?.(dir);
           dirtyRef.current = true;
           wake();
         }
@@ -1270,14 +1221,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
     };
   }, []);
 
-  useEffect(() => {
-    if (resetCameraTrigger > 0) {
-      pixiStageRef.current?.resetOrbitCamera();
-      dirtyRef.current = true;
-      wakeLoopRef.current();
-    }
-  }, [resetCameraTrigger]);
-
   const handleToggleStageMode = (nextMode: StageRenderMode) => {
     unlockStudioAudio();
     if (nextMode === stageMode) return;
@@ -1291,17 +1234,92 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       data-testid="puppet-stage-container"
       data-stage-mode={stageMode}
       data-diorama-dir={dioramaDir}
+      data-linked-camera={linkedCamera ? 'on' : 'off'}
+      data-ghost-workstation={overlays.ghostWorkstation ? 'on' : 'off'}
+      data-hovered-quad={hoveredCellDir ?? ''}
       style={{ contain: 'strict' }}
-      className="flex-1 min-h-0 relative bg-[#0A1313] overflow-hidden"
+      className="flex-1 min-h-0 flex flex-col bg-[#0C1819] overflow-hidden"
     >
-      {/* Dedicated empty mount target for PixiJS v8 + @pixi/3d canvas (sibling to React overlays) */}
-      <div ref={pixiMountRef} className="absolute inset-0 w-full h-full" />
+      {/* Compact Quad-Viewport Drafting Control Strip (never overlaps 01·NE / 02·NW cell captions) */}
+      <div className="shrink-0 h-[38px] px-2.5 bg-[#0A1415] border-b border-white/[0.08] flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleDrawer && (
+            <button
+              type="button"
+              aria-label={isDrawerOpen ? 'Hide tools panel' : 'Show tools panel'}
+              title={isDrawerOpen ? 'Hide tools panel ([)' : 'Show tools panel ([)'}
+              onClick={onToggleDrawer}
+              className="hidden lg:flex items-center justify-center p-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.09] text-[#F7F1E5]/70 hover:text-[#F7F1E5] transition-colors"
+            >
+              {isDrawerOpen ? (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
 
-      {/* Optional built-in top-right 2D/3D switcher when not controlled by unified StageToolbar */}
-      {!hideBuiltInStageSwitcher && (
-        <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5">
+          <span className="hidden sm:inline text-[10.5px] font-mono uppercase tracking-wider text-[#F7F1E5]/48 px-1.5 whitespace-nowrap">
+            {isQuadView ? '2×2 Quad · 1×1×2.5H' : `${activeView} Focus`}
+          </span>
+
+          {stageMode === '2D' && (
+            <>
+              {isQuadView && onToggleLinkedCamera && (
+                <button
+                  type="button"
+                  onClick={onToggleLinkedCamera}
+                  aria-pressed={linkedCamera}
+                  title="Sync zoom across all 4 isometric quadrants"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    linkedCamera
+                      ? 'bg-[#52B3A6]/20 border-[#52B3A6]/50 text-[#8CE6DA]'
+                      : 'bg-white/[0.04] border-white/[0.1] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
+                  }`}
+                >
+                  {linkedCamera ? (
+                    <Link2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Unlink2 className="w-3.5 h-3.5" />
+                  )}
+                  Linked Camera: {linkedCamera ? 'ON' : 'OFF'}
+                </button>
+              )}
+
+              {onToggleGhostWorkstation && (
+                <button
+                  type="button"
+                  onClick={onToggleGhostWorkstation}
+                  aria-pressed={overlays.ghostWorkstation}
+                  title="Toggle translucent 1×1 × 1.10H wireframe café counter directly in front of character"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    overlays.ghostWorkstation
+                      ? 'bg-[#D4603A]/24 border-[#D4603A]/70 text-[#F8BAA4]'
+                      : 'bg-white/[0.04] border-white/[0.1] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
+                  }`}
+                >
+                  <Cuboid className="w-3.5 h-3.5" />
+                  Ghost Workstation
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleResetView}
+                disabled={!hasCameraMoved}
+                title="Reset zoom to 100% centered on world origin"
+                className="flex items-center gap-1 px-2 py-1 rounded-md border border-white/[0.09] bg-white/[0.03] hover:bg-white/[0.09] disabled:opacity-35 text-[11px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset View
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
           {stageMode === '3D' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1] text-[11px] font-mono tabular-nums text-[#8AE0D4]">
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0D1A1A] border border-white/[0.1] text-[10.5px] font-mono tabular-nums text-[#8AE0D4]">
               <span>{dioramaDir}</span>
               <button
                 type="button"
@@ -1321,47 +1339,40 @@ export const PuppetViewport = React.memo(function PuppetViewport({
           <div
             role="group"
             aria-label="Stage render mode"
-            className="flex items-center p-0.5 rounded-lg bg-[#0D1A1A]/92 border border-white/[0.1]"
+            className="flex items-center p-0.5 rounded-md bg-[#0D1A1A] border border-white/[0.1]"
           >
             <button
               type="button"
               onClick={() => handleToggleStageMode('2D')}
               aria-pressed={stageMode === '2D'}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap ${
                 stageMode === '2D'
                   ? 'bg-[#52B3A6]/25 text-[#8AE0D4]'
                   : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
               }`}
             >
-              <Layers2 className="w-3.5 h-3.5" />
+              <Layers2 className="w-3 h-3" />
               2D Stage
             </button>
             <button
               type="button"
               onClick={() => handleToggleStageMode('3D')}
               aria-pressed={stageMode === '3D'}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap ${
                 stageMode === '3D'
                   ? 'bg-[#D4603A]/28 text-[#F5B097]'
                   : 'text-[#F7F1E5]/60 hover:text-[#F7F1E5]'
               }`}
             >
-              <Box className="w-3.5 h-3.5" />
+              <Box className="w-3 h-3" />
               3D Diorama
             </button>
           </div>
         </div>
-      )}
+      </div>
 
-      {stageMode === '2D' && (Math.abs(panOffset.x) > 8 || Math.abs(panOffset.y) > 8) && (
-        <button
-          type="button"
-          onClick={() => setPanOffset({ x: 0, y: 0 })}
-          className="absolute bottom-16 right-4 z-20 px-3 py-1.5 rounded-lg bg-[#10191A]/95 border border-[#52B3A6]/40 text-xs font-medium text-[#F7F1E5] hover:bg-[#1B3030] transition-colors"
-        >
-          Center Stage
-        </button>
-      )}
+      {/* Dedicated empty mount target for single PixiJS v8 + @pixi/3d canvas */}
+      <div ref={pixiMountRef} className="flex-1 min-h-0 relative w-full" />
     </div>
   );
 });

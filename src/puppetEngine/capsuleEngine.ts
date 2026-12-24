@@ -11,10 +11,14 @@ import {
   DIRECTION_META,
   FRONT_AUTO_DEPTH_ORDER,
   LAYER_MANIFEST,
+  resolveSleeveRule,
 } from './constants';
 import { DEFAULT_EXPRESSION, evaluateExpressionFrame } from './expressionEngine';
 import type {
   AnimPresetId,
+  BezierArmGeometry,
+  BodyAnchorPoint,
+  BottomStyleId,
   CapsuleEvaluatedFrame,
   CapsuleLayerId,
   CapsuleNodeId,
@@ -23,11 +27,15 @@ import type {
   CapsuleRigPreset,
   CapsuleSpringChannel,
   CapsuleSpringRigState,
+  CapsuleWardrobeAnchors,
+  CapsuleWardrobeConfig,
   Direction4,
+  GarmentStyleId,
   LayerTransform2D,
   NodeTransform2D,
   SolvedCapsuleDepthResult,
   StopMotionPose,
+  WardrobeLayerFitContext,
 } from './types';
 
 export const DEG_TO_RAD = Math.PI / 180;
@@ -46,24 +54,33 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Deterministic 12-layer Auto-Depth or Manual Order solver for NE / NW / SE / SW */
+/**
+ * Deterministic 16-layer Auto-Depth or Manual Order solver for NE / NW / SE / SW.
+ * - Rear views (NE/NW) automatically cull L11 (Face & Eyewear) and L12 (Front Fringe).
+ * - Equipping Headwear (L14) automatically suppresses L13 (Hair Extension) while keeping L10 (Base Crown) and L12 (Front Fringe) visible.
+ */
 export function solveCapsuleDepthOrder(
   dir: Direction4,
   userLayerOrder?: CapsuleLayerId[],
-  useManualOrderOverride = false
+  useManualOrderOverride = false,
+  options?: { hatEquipped?: boolean }
 ): SolvedCapsuleDepthResult {
   const isFront = DIRECTION_META[dir].orientation === 'FRONT_34';
   const culled = new Set<CapsuleLayerId>();
   if (!isFront) {
-    culled.add('L08');
-    culled.add('L09');
+    culled.add('L11');
+    culled.add('L12');
+  }
+  if (options?.hatEquipped) {
+    culled.add('L13');
   }
 
   let ordered: CapsuleLayerId[];
   if (useManualOrderOverride && userLayerOrder && userLayerOrder.length === LAYER_MANIFEST.length) {
     ordered = userLayerOrder.filter((id) => !culled.has(id));
   } else {
-    ordered = isFront ? [...FRONT_AUTO_DEPTH_ORDER] : [...BACK_AUTO_DEPTH_ORDER];
+    const base = isFront ? FRONT_AUTO_DEPTH_ORDER : BACK_AUTO_DEPTH_ORDER;
+    ordered = base.filter((id) => !culled.has(id));
   }
 
   const rankMap = Object.fromEntries(
@@ -77,84 +94,100 @@ export function solveCapsuleDepthOrder(
   return { ordered, culled, rankMap };
 }
 
+/**
+ * Computes a single continuous quadratic Bézier arm curve (Shoulder S → Elbow C → Hand H)
+ * and exposes the exact t = 0.5 midpoint & tangent angle for Torso Garment short-sleeve breaks.
+ */
+export function computeBezierArmGeometry(
+  sx: number,
+  sy: number,
+  baseRotation: number,
+  armLength: number,
+  bendDeg: number,
+  bendSign: 1 | -1
+): BezierArmGeometry {
+  const clampedBend = clamp(bendDeg, -95, 95);
+  const absBendRad = Math.abs(clampedBend) * DEG_TO_RAD;
+  // Slightly contract chord distance on sharper bends so total arc length remains constant
+  const chordLen = armLength * (1 - clamp(absBendRad * 0.16, 0, 0.28));
+  const dirX = -Math.sin(baseRotation);
+  const dirY = Math.cos(baseRotation);
+  // Perpendicular outward/forward normal
+  const perpX = Math.cos(baseRotation);
+  const perpY = Math.sin(baseRotation);
+
+  const hx = sx + dirX * chordLen;
+  const hy = sy + dirY * chordLen;
+
+  // Control point sits at half-chord pushed laterally along elbow bend normal
+  const bendMag = Math.sin(Math.abs(clampedBend) * 0.5 * DEG_TO_RAD) * armLength * 0.78;
+  const signedMag = bendMag * (clampedBend >= 0 ? bendSign : -bendSign);
+  const cx = sx + dirX * chordLen * 0.5 + perpX * signedMag;
+  const cy = sy + dirY * chordLen * 0.5 + perpY * signedMag;
+
+  // Exact quadratic Bézier midpoint at t = 0.5
+  const mx = 0.25 * sx + 0.5 * cx + 0.25 * hx;
+  const my = 0.25 * sy + 0.5 * cy + 0.25 * hy;
+
+  // Exact derivative at t = 0.5 is (H - S)
+  const tangentAngle = Math.atan2(hy - sy, hx - sx);
+
+  return {
+    shoulder: { x: sx, y: sy },
+    elbow: { x: cx, y: cy },
+    hand: { x: hx, y: hy },
+    midpoint: { x: mx, y: my },
+    tangentAngle,
+    bendDeg: clampedBend,
+    length: chordLen,
+    baseRotation,
+  };
+}
+
 export interface CapsuleGeometryMetrics {
-  /** Total height of the capsule doll body above its bottom hip arch */
+  /** Total height of the capsule bean body above its bottom curve */
   bodyHeight: number;
   /** Local Y of crown apex relative to Body COM */
   crownLocalY: number;
-  /** Local Y of bottom belly/hip arch relative to Body COM */
+  /** Local Y of bottom belly relative to Body COM */
   bottomLocalY: number;
   /** Local Y of face center relative to Body COM */
   faceLocalY: number;
-  /** Local Y of sculpted soft neck joint relative to Body COM */
-  neckLocalY: number;
-  /** Local Y of chest crossbar / shoulder yoke relative to Body COM */
+  /** Local Y of chest crossbar relative to Body COM */
   chestLocalY: number;
-  /** Local Y of pelvis center node relative to Body COM */
-  pelvisLocalY: number;
-  /** Local Y of hip joint sockets relative to Body COM */
-  hipLocalY: number;
-  /** Half-width at upper head dome */
+  /** Half-width at upper dome */
   topHalfW: number;
-  /** Half-width at plush rounded cheeks */
+  /** Half-width at plush cheeks */
   cheekHalfW: number;
-  /** Half-width at gentle sculpted neck hollow */
-  neckHalfW: number;
-  /** Half-width at mid torso / upper belly */
+  /** Half-width at mid torso */
   midHalfW: number;
-  /** Half-width at softly rounded lower capsule torso */
+  /** Half-width at lower base */
   baseHalfW: number;
   /** Shoulder crossbar half-span */
   shoulderHalfW: number;
-  /** Total straight-extension nub arm length */
+  /** Nub arm length */
   armLength: number;
-  /** Upper arm segment length (shoulder -> elbow) */
-  upperArmLength: number;
-  /** Forearm segment length (elbow -> hand socket) */
-  forearmLength: number;
-  /** Fixed contiguous pelvis-hip-to-foot bone length (enforces zero leg separation) */
-  legBoneLength: number;
   /** Body COM resting Y above floor datum (negative = up) */
   restComY: number;
 }
 
-/**
- * Shared parametric geometry metrics for the Spec 1 Unified 2.5D Chubby Capsule Rig:
- * 1:1.2 head-to-torso ratio, nested round head (zero thin neck), bottom-heavy pear torso,
- * stubby rounded nub arms, and permanently attached contiguous stubby feet.
- */
+/** Shared parametric geometry metrics for seamless 1.25H–1.35H teardrop capsule */
 export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeometryMetrics {
   const heightNorm = p.capsuleHeight / 1.3;
-  const bodyHeight = 124 * heightNorm;
+  const bodyHeight = 114 * heightNorm;
   const crownLocalY = -bodyHeight * 0.54;
   const bottomLocalY = bodyHeight * 0.46;
-  // Spec 1 1:1.2 head-to-torso ratio: head = 1.0/2.2 (45.5%), torso = 1.2/2.2 (54.5%)
-  const faceLocalY = crownLocalY + bodyHeight * 0.258 + p.neckSink * 0.55;
-  const neckLocalY = crownLocalY + bodyHeight * 0.455 + p.neckSink * 0.35;
-  const chestLocalY = crownLocalY + bodyHeight * 0.545 + p.neckSink * 0.32;
-  const pelvisLocalY = bottomLocalY - bodyHeight * 0.165;
-  // Tuck hip sockets slightly inside the pear base so stubby legs stay blended across full stride
-  const hipLocalY = bottomLocalY - bodyHeight * 0.085;
+  const faceLocalY = crownLocalY + bodyHeight * 0.34 + p.neckSink * 1.1;
+  const chestLocalY = crownLocalY + bodyHeight * 0.56 + p.neckSink * 0.55;
 
-  const headFactor = 0.66 + 0.34 * p.headScale;
-  // Plush, genuinely round head dome (Spec 1 & Spec 3)
-  const topHalfW = 31.4 * p.capsuleWidth * headFactor;
-  const cheekHalfW = (35.4 + p.cheekPlushness * 1.1) * p.capsuleWidth * (0.76 + 0.24 * p.headScale);
-  // Soft rounded chin-nesting hollow (~0.75x cheek width — clearly round head, zero sharp thin neck!)
-  const pinchRatio = clamp(0.75 + p.neckSink * 0.01, 0.70, 0.85);
-  const neckHalfW = cheekHalfW * pinchRatio;
-  // Chubby pear-shaped bottom-heavy torso wider than the head at lower belly (fits cleanly inside 1x1 tile)
-  const midHalfW = (33.8 + p.neckSink * 0.22) * p.capsuleWidth;
-  const baseHalfW = 39.6 * p.capsuleWidth;
-  // Place shoulder sockets squarely on the upper torso flanks so stubby arms clearly frame both sides
-  const shoulderHalfW = Math.max(neckHalfW * 1.02, midHalfW * 0.90);
-  // Short, plump rounded stubby nub arms
-  const armLength = 30.5 * p.nubArmLength;
-  const upperArmLength = armLength * 0.5;
-  const forearmLength = armLength * 0.5;
-  // Fixed contiguous hip-to-foot bone length permanently anchoring stubby feet into lower pelvis
-  const legBoneLength = 15.8 * p.stubFeetScale;
-  const footClearance = 10.8 * p.stubFeetScale;
+  const headFactor = 0.62 + 0.38 * p.headScale;
+  const topHalfW = 34 * p.capsuleWidth * headFactor;
+  const cheekHalfW = (38.5 + p.cheekPlushness * 4.8) * p.capsuleWidth * (0.72 + 0.28 * p.headScale);
+  const midHalfW = (41.5 + p.neckSink * 0.65) * p.capsuleWidth;
+  const baseHalfW = 44.5 * p.capsuleWidth;
+  const shoulderHalfW = midHalfW * 0.9;
+  const armLength = 34 * p.nubArmLength;
+  const footClearance = 10 * p.stubFeetScale;
   const restComY = -(footClearance + bottomLocalY);
 
   return {
@@ -162,398 +195,291 @@ export function computeCapsuleMetrics(p: CapsuleProportionsConfig): CapsuleGeome
     crownLocalY,
     bottomLocalY,
     faceLocalY,
-    neckLocalY,
     chestLocalY,
-    pelvisLocalY,
-    hipLocalY,
     topHalfW,
     cheekHalfW,
-    neckHalfW,
     midHalfW,
     baseHalfW,
     shoulderHalfW,
     armLength,
-    upperArmLength,
-    forearmLength,
-    legBoneLength,
     restComY,
   };
 }
 
-export interface BentArmLocalGeometry {
-  topR: number;
-  elbowR: number;
-  tipR: number;
-  bendRad: number;
-  elbowY: number;
-  handX: number;
-  handY: number;
-  tipCx: number;
-  tipCy: number;
-  u2x: number;
-  u2y: number;
-  n2Rx: number;
-  n2Ry: number;
-  innerCornerX: number;
-  innerCornerY: number;
-  innerForearmX: number;
-  innerForearmY: number;
-  innerUpperX: number;
-  innerUpperY: number;
-  wristLeftX: number;
-  wristLeftY: number;
-  wristRightX: number;
-  wristRightY: number;
-  elbowLeftX: number;
-  elbowLeftY: number;
-  elbowRightX: number;
-  elbowRightY: number;
-  creaseStartX: number;
-  creaseStartY: number;
-  creaseEndX: number;
-  creaseEndY: number;
-  showCrease: boolean;
-}
-
-/**
- * Single-source-of-truth local-space 2-segment bent arm geometry shared by Canvas2D & SVG export.
- * Shoulder sits at (0, 0), upper arm extends along +Y to (0, upperLen), forearm bends by bendRad.
- */
-export function computeBentArmGeometry(
-  upperLen: number,
-  forearmLen: number,
-  rawBendRad: number
-): BentArmLocalGeometry {
-  const bendRad = clamp(rawBendRad, -145 * DEG_TO_RAD, 115 * DEG_TO_RAD);
-  const topR = 9.4;
-  const elbowR = 8.2;
-  const tipR = 6.5;
-
-  const u2x = -Math.sin(bendRad);
-  const u2y = Math.cos(bendRad);
-  const n2Rx = Math.cos(bendRad);
-  const n2Ry = Math.sin(bendRad);
-
-  const elbowY = upperLen;
-  const handX = u2x * forearmLen;
-  const handY = elbowY + u2y * forearmLen;
-  const tipCx = handX - u2x * (tipR * 0.2);
-  const tipCy = handY - u2y * (tipR * 0.2);
-
-  const wristLeftX = tipCx - n2Rx * tipR;
-  const wristLeftY = tipCy - n2Ry * tipR;
-  const wristRightX = tipCx + n2Rx * tipR;
-  const wristRightY = tipCy + n2Ry * tipR;
-
-  const elbowLeftX = -n2Rx * elbowR;
-  const elbowLeftY = elbowY - n2Ry * elbowR;
-  const elbowRightX = n2Rx * elbowR;
-  const elbowRightY = elbowY + n2Ry * elbowR;
-
-  const half = bendRad * 0.5;
-  const innerSign = bendRad <= 0 ? 1 : -1;
-  const innerDist = elbowR / Math.max(0.48, Math.cos(half));
-  const innerCornerX = innerSign * Math.cos(half) * innerDist;
-  const innerCornerY = elbowY + innerSign * Math.sin(half) * innerDist;
-
-  const innerWristX = bendRad <= 0 ? wristRightX : wristLeftX;
-  const innerWristY = bendRad <= 0 ? wristRightY : wristLeftY;
-  const innerShoulderX = bendRad <= 0 ? topR : -topR;
-  const innerForearmX = lerp(innerCornerX, innerWristX, 0.36);
-  const innerForearmY = lerp(innerCornerY, innerWristY, 0.36);
-  const innerUpperX = lerp(innerCornerX, innerShoulderX, 0.36);
-  const innerUpperY = lerp(innerCornerY, 0, 0.36);
-
-  const cornerPeakX = 0.25 * innerForearmX + 0.5 * innerCornerX + 0.25 * innerUpperX;
-  const cornerPeakY = 0.25 * innerForearmY + 0.5 * innerCornerY + 0.25 * innerUpperY;
-
-  const showCrease = Math.abs(bendRad) > 0.36;
-  const creaseStartX = cornerPeakX;
-  const creaseStartY = cornerPeakY;
-  const creaseEndX = lerp(cornerPeakX, 0, 0.48);
-  const creaseEndY = lerp(cornerPeakY, elbowY, 0.48);
-
-  return {
-    topR,
-    elbowR,
-    tipR,
-    bendRad,
-    elbowY,
-    handX,
-    handY,
-    tipCx,
-    tipCy,
-    u2x,
-    u2y,
-    n2Rx,
-    n2Ry,
-    innerCornerX,
-    innerCornerY,
-    innerForearmX,
-    innerForearmY,
-    innerUpperX,
-    innerUpperY,
-    wristLeftX,
-    wristLeftY,
-    wristRightX,
-    wristRightY,
-    elbowLeftX,
-    elbowLeftY,
-    elbowRightX,
-    elbowRightY,
-    creaseStartX,
-    creaseStartY,
-    creaseEndX,
-    creaseEndY,
-    showCrease,
-  };
-}
-
-export interface CapsuleContourSegment {
-  cp1x: number;
-  cp1y: number;
-  cp2x: number;
-  cp2y: number;
-  x: number;
-  y: number;
-}
-
-export interface CapsuleContourGeometry {
-  startX: number;
-  startY: number;
-  segments: CapsuleContourSegment[];
-}
-
-/**
- * Single-source-of-truth cubic Bezier silhouette for the Style 4 Soft-Capsule Figure:
- * Plush round head dome -> gentle cozy chin-nesting crease (zero sharp neck pinch!)
- * -> softly sloping shoulders -> plump bottom-heavy pear belly -> smooth pelvis base.
- */
-export function computeCapsuleContour(
-  m: CapsuleGeometryMetrics,
-  spineBend = 0,
-  chestPuff = 0
-): CapsuleContourGeometry {
-  const topY = m.crownLocalY;
-  const botY = m.bottomLocalY;
-  const h = m.bodyHeight;
-  const cheekY = topY + h * 0.245;
-  const neckY = m.neckLocalY;
-  const bellyY = topY + h * 0.76;
-  const hipY = botY - h * 0.085;
-
-  const rTop = m.topHalfW;
-  const rCheek = m.cheekHalfW * (1 + chestPuff * 0.018);
-  const rNeck = m.neckHalfW * (1 + chestPuff * 0.024);
-  const rBelly = m.baseHalfW * (1 + chestPuff * 0.036);
-  const rHip = m.baseHalfW * 0.88;
-
-  // Quadratic spine C-curve horizontal shift: 0 at grounded hips, max at crown apex
-  const shiftAt = (y: number) => {
-    const u = clamp((botY - y) / Math.max(1, h), 0, 1);
-    return spineBend * 13.5 * u * u;
-  };
-
-  const sTop = shiftAt(topY);
-  const sUpper = shiftAt(topY + h * 0.075);
-  const sCheek = shiftAt(cheekY);
-  const sJaw = shiftAt(topY + h * 0.375);
-  const sNeck = shiftAt(neckY);
-  const sShoulder = shiftAt(topY + h * 0.54);
-  const sBelly = shiftAt(bellyY);
-  const sHip = shiftAt(hipY);
-
-  const segments: CapsuleContourSegment[] = [
-    // 1. Crown apex -> Full plush round head dome
-    {
-      cp1x: sTop + rTop * 0.62,
-      cp1y: topY,
-      cp2x: sUpper + rCheek * 1.00,
-      cp2y: topY + h * 0.095,
-      x: sCheek + rCheek,
-      y: cheekY,
-    },
-    // 2. Right cheek -> Soft cozy nesting hollow (rounded tangent, zero sharp pinch cusp!)
-    {
-      cp1x: sJaw + rCheek * 0.98,
-      cp1y: topY + h * 0.375,
-      cp2x: sNeck + rNeck * 1.06,
-      cp2y: neckY - h * 0.02,
-      x: sNeck + rNeck,
-      y: neckY,
-    },
-    // 3. Nested hollow -> Sloping plump shoulder flaring gracefully into chubby pear belly
-    {
-      cp1x: sShoulder + rNeck * 1.04,
-      cp1y: neckY + h * 0.055,
-      cp2x: sBelly + rBelly * 1.00,
-      cp2y: topY + h * 0.62,
-      x: sBelly + rBelly,
-      y: bellyY,
-    },
-    // 4. Right pear belly -> Soft lower hip curve
-    {
-      cp1x: sBelly + rBelly * 1.01,
-      cp1y: topY + h * 0.855,
-      cp2x: sHip + rHip * 1.05,
-      cp2y: hipY - h * 0.015,
-      x: sHip + rHip,
-      y: hipY,
-    },
-    // 5. Right hip -> Smooth contiguous pelvic base arch cradling the two attached stubby feet
-    {
-      cp1x: sHip + rHip * 0.72,
-      cp1y: botY + 1.4,
-      cp2x: rHip * 0.30,
-      cp2y: botY + 0.6,
-      x: 0,
-      y: botY - 0.6,
-    },
-    // 6. Pelvis base center -> Left lower rounded hip corner
-    {
-      cp1x: -rHip * 0.30,
-      cp1y: botY + 0.6,
-      cp2x: sHip - rHip * 0.72,
-      cp2y: botY + 1.4,
-      x: sHip - rHip,
-      y: hipY,
-    },
-    // 7. Left hip -> Left chubby pear belly
-    {
-      cp1x: sHip - rHip * 1.05,
-      cp1y: hipY - h * 0.015,
-      cp2x: sBelly - rBelly * 1.01,
-      cp2y: topY + h * 0.855,
-      x: sBelly - rBelly,
-      y: bellyY,
-    },
-    // 8. Left pear belly -> Softly sloping left shoulder & cozy nested hollow
-    {
-      cp1x: sBelly - rBelly * 1.00,
-      cp1y: topY + h * 0.62,
-      cp2x: sShoulder - rNeck * 1.04,
-      cp2y: neckY + h * 0.055,
-      x: sNeck - rNeck,
-      y: neckY,
-    },
-    // 9. Left nested hollow -> Curves warmly outward to full round left cheek
-    {
-      cp1x: sNeck - rNeck * 1.06,
-      cp1y: neckY - h * 0.02,
-      cp2x: sJaw - rCheek * 0.98,
-      cp2y: topY + h * 0.375,
-      x: sCheek - rCheek,
-      y: cheekY,
-    },
-    // 10. Left cheek -> Back to crown apex
-    {
-      cp1x: sUpper - rCheek * 1.00,
-      cp1y: topY + h * 0.095,
-      cp2x: sTop - rTop * 0.62,
-      cp2y: topY,
-      x: sTop,
-      y: topY,
-    },
-  ];
-
-  return { startX: sTop, startY: topY, segments };
-}
-
-/**
- * Exact horizontal half-width approximation matching computeCapsuleContour at local Y
- * (relative to Body COM = 0). Keeps all collars, scarves, aprons, hair & hats snug!
- */
-export function getCapsuleHalfWidthAtY(m: CapsuleGeometryMetrics, y: number): number {
+/** Exact half-width contour of the seamless mochi-bean capsule at local Y */
+export function sampleCapsuleHalfWidth(m: CapsuleGeometryMetrics, y: number): number {
   const topY = m.crownLocalY;
   const botY = m.bottomLocalY;
   const h = Math.max(1, botY - topY);
   const t = clamp((y - topY) / h, 0, 1);
-  const tNeck = clamp((m.neckLocalY - topY) / h, 0.36, 0.52);
 
-  if (t < 0.245) {
-    // Plush round head dome from apex (0) to cheekHalfW
-    const u = t / 0.245;
+  if (t < 0.36) {
+    const u = t / 0.36;
     const dome = Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
-    return m.cheekHalfW * (dome * 0.94 + Math.pow(u, 0.58) * 0.06);
+    const blended = dome * 0.72 + Math.pow(u, 0.55) * 0.28;
+    return m.cheekHalfW * blended;
   }
-  if (t < tNeck) {
-    // Soft nested chin-to-torso crease fillet
-    const u = (t - 0.245) / Math.max(0.01, tNeck - 0.245);
+  if (t < 0.64) {
+    const u = (t - 0.36) / 0.28;
     const s = u * u * (3 - 2 * u);
-    return m.cheekHalfW + (m.neckHalfW - m.cheekHalfW) * s;
+    return m.cheekHalfW + (m.midHalfW - m.cheekHalfW) * s;
   }
-  if (t < 0.76) {
-    // Sloping rounded shoulders flaring smoothly into chubby pear belly
-    const u = (t - tNeck) / Math.max(0.01, 0.76 - tNeck);
+  if (t < 0.88) {
+    const u = (t - 0.64) / 0.24;
     const s = u * u * (3 - 2 * u);
-    return m.neckHalfW + (m.baseHalfW - m.neckHalfW) * s;
+    return m.midHalfW + (m.baseHalfW * 0.99 - m.midHalfW) * s;
   }
-  if (t < 0.915) {
-    // Gentle lower hip curve down to pelvic base
-    const u = (t - 0.76) / 0.155;
-    const s = u * u * (3 - 2 * u);
-    return m.baseHalfW + (m.baseHalfW * 0.88 - m.baseHalfW) * s;
-  }
-  // Contiguous lower pelvic base arch
-  const u = (t - 0.915) / 0.085;
-  return m.baseHalfW * 0.88 * Math.sqrt(Math.max(0, 1 - u * u * 0.35));
+  const u = (t - 0.88) / 0.12;
+  return m.baseHalfW * 0.99 * Math.sqrt(Math.max(0, 1 - u * u * 0.92));
 }
 
-export interface StubFootLocalGeometry {
-  hipLX: number;
-  hipLY: number;
-  legTopY: number;
-  topLeftX: number;
-  topRightX: number;
-  heelX: number;
-  toeX: number;
-  soleY: number;
-  toeTipY: number;
-  heelCornerY: number;
+/** Single-source-of-truth radial worn-volume flares for each L07 Torso Garment */
+export function getGarmentLayerFlares(style: GarmentStyleId): { top: number; bot: number } {
+  switch (style) {
+    case 'chore_jacket':
+      return { top: 4.2, bot: 4.8 };
+    case 'open_cardigan':
+      return { top: 3.8, bot: 4.4 };
+    case 'knit_sweater':
+      return { top: 3.4, bot: 5.2 };
+    case 'cafe_shirt':
+      return { top: 3.0, bot: 4.0 };
+    case 'none':
+    default:
+      return { top: 0, bot: 0 };
+  }
+}
+
+/** Single-source-of-truth radial flares & hem length ratio for each lower-body piece */
+export function getBottomLayerSpec(style: BottomStyleId): {
+  topFlare: number;
+  botFlare: number;
+  /** Offset from bellyBottom as fraction of bodyHeight (negative = above feet, positive = drapes slightly over foot top) */
+  hemOffsetFrac: number;
+  isSkirt: boolean;
+} {
+  switch (style) {
+    case 'straight_chinos':
+      return { topFlare: 2.2, botFlare: 1.8, hemOffsetFrac: 0.048, isSkirt: false };
+    case 'rolled_denim':
+      return { topFlare: 2.6, botFlare: 2.4, hemOffsetFrac: 0.052, isSkirt: false };
+    case 'pleated_skirt':
+      return { topFlare: 2.6, botFlare: 7.4, hemOffsetFrac: 0.042, isSkirt: true };
+    case 'aline_mini_skirt':
+      return { topFlare: 2.4, botFlare: 5.8, hemOffsetFrac: 0.014, isSkirt: true };
+    case 'cuffed_shorts':
+      return { topFlare: 2.4, botFlare: 3.0, hemOffsetFrac: -0.008, isSkirt: false };
+    case 'wide_culottes':
+      return { topFlare: 2.8, botFlare: 6.2, hemOffsetFrac: 0.032, isSkirt: false };
+    case 'cozy_joggers':
+      return { topFlare: 2.8, botFlare: 1.6, hemOffsetFrac: 0.05, isSkirt: false };
+    case 'corduroy_trousers':
+      return { topFlare: 2.5, botFlare: 2.2, hemOffsetFrac: 0.05, isSkirt: false };
+    case 'overalls_skirt':
+      return { topFlare: 2.8, botFlare: 7.8, hemOffsetFrac: 0.038, isSkirt: true };
+    case 'none':
+    default:
+      return { topFlare: 0, botFlare: 0, hemOffsetFrac: 0, isSkirt: false };
+  }
 }
 
 /**
- * Single-source-of-truth local-space plump tapered stubby foot geometry anchored directly
- * to the parent pelvic hip socket (zero rectangular pegs, zero floating gaps across waddle frames).
+ * Canonical body-local anchor points (origin = Body COM 0,0) derived purely from capsule geometry.
+ * Ensures every wardrobe piece shares centered, archetype-aware fit points with strict Y ordering:
+ * crownTop < hatRim < browLine < faceCenter < napeLine < neckCollar < shoulderLine < chestCenter
+ * < waistLine < hipLine < garmentHem <= apronHem <= bellyBottom
  */
-export function computeStubFootLocalGeometry(
-  hipWorld: { x: number; y: number } | undefined,
-  footNode: { x: number; y: number; rotation: number; scaleX: number; scaleY: number } | undefined,
-  isFront: boolean
-): StubFootLocalGeometry {
-  let hipLX = 0;
-  let hipLY = -15.0;
-  if (hipWorld && footNode) {
-    const dx = hipWorld.x - footNode.x;
-    const dy = hipWorld.y - footNode.y;
-    const cosR = Math.cos(-footNode.rotation);
-    const sinR = Math.sin(-footNode.rotation);
-    const sx = Math.max(0.25, footNode.scaleX);
-    const sy = Math.max(0.25, footNode.scaleY);
-    hipLX = (dx * cosR - dy * sinR) / sx;
-    hipLY = (dx * sinR + dy * cosR) / sy;
-  }
+export function computeCapsuleAnchors(
+  m: CapsuleGeometryMetrics,
+  p: CapsuleProportionsConfig,
+  spineBend = 0,
+  chestPuff = 0,
+  isFront = true
+): CapsuleWardrobeAnchors {
+  const h = Math.max(1, m.bodyHeight);
+  const heightScale = p.capsuleHeight / 1.3;
+  const widthScale = p.capsuleWidth;
+  const headScale = p.headScale;
+  const dirSign = isFront ? 1 : -1;
 
-  // Plump rounded little foot pads pointing subtly forward (+X) inside the 1x1 footprint
-  const heelX = isFront ? -6.8 : -7.2;
-  const toeX = isFront ? 8.8 : 7.6;
-  const soleY = 3.8;
-  // Wide rounded thigh root tucked well inside the pear pelvic base so swinging never exposes gaps
-  const legTopY = Math.min(-21.5, hipLY - 8.5);
-  const topLeftX = hipLX - 9.2;
-  const topRightX = hipLX + 9.4;
+  const spineAt = (y: number) => {
+    const u = clamp((m.bottomLocalY - y) / h, 0, 1);
+    return spineBend * 13.5 * u * u;
+  };
+  const puffFactorAt = (y: number) => {
+    const u = clamp((m.bottomLocalY - y) / h, 0, 1);
+    return 1 + chestPuff * 0.055 * Math.sin(u * Math.PI);
+  };
+  const makeAnchor = (y: number, yawBias = 0): BodyAnchorPoint => ({
+    x: spineAt(y) + yawBias,
+    y,
+    halfW: sampleCapsuleHalfWidth(m, y) * puffFactorAt(y),
+  });
+
+  const crownTopY = m.crownLocalY;
+  const hatRimY = crownTopY + h * 0.145;
+  const browLineY = m.faceLocalY - h * 0.098;
+  const faceCenterY = m.faceLocalY;
+  const napeLineY = Math.min(m.chestLocalY - h * 0.135, faceCenterY + h * 0.175);
+  const neckCollarY = m.chestLocalY - h * 0.105;
+  const shoulderLineY = m.chestLocalY - h * 0.055;
+  const chestCenterY = m.chestLocalY + h * 0.025;
+  const waistLineY = m.chestLocalY + h * 0.11;
+  const hipLineY = m.bottomLocalY - h * 0.19;
+  const garmentHemY = m.bottomLocalY - h * 0.082;
+  const apronHemY = m.bottomLocalY - h * 0.054;
+  const bellyBottomY = m.bottomLocalY;
+
+  const faceHalfW = sampleCapsuleHalfWidth(m, faceCenterY) * puffFactorAt(faceCenterY);
+  const torsoRefHalfW = sampleCapsuleHalfWidth(m, chestCenterY) * puffFactorAt(chestCenterY);
+  const faceYawOffsetX = dirSign * faceHalfW * (isFront ? 0.185 : 0.135);
+  const torsoYawOffsetX = dirSign * torsoRefHalfW * (isFront ? 0.19 : 0.145);
+
+  const armDiam = 15.0 * clamp(Math.pow(widthScale, 0.35), 0.9, 1.12);
 
   return {
-    hipLX,
-    hipLY,
-    legTopY,
-    topLeftX,
-    topRightX,
-    heelX,
-    toeX,
-    soleY,
-    toeTipY: 1.8,
-    heelCornerY: 1.9,
+    crownTop: {
+      x: spineAt(crownTopY),
+      y: crownTopY,
+      halfW: m.topHalfW,
+    },
+    hatRim: makeAnchor(hatRimY, 0),
+    browLine: makeAnchor(browLineY, faceYawOffsetX * 0.8),
+    faceCenter: makeAnchor(faceCenterY, faceYawOffsetX),
+    napeLine: makeAnchor(napeLineY, 0),
+    neckCollar: makeAnchor(neckCollarY, torsoYawOffsetX * 0.72),
+    shoulderLine: makeAnchor(shoulderLineY, torsoYawOffsetX * 0.35),
+    chestCenter: makeAnchor(chestCenterY, torsoYawOffsetX),
+    waistLine: makeAnchor(waistLineY, torsoYawOffsetX * 0.9),
+    hipLine: makeAnchor(hipLineY, torsoYawOffsetX * 0.75),
+    garmentHem: makeAnchor(garmentHemY, torsoYawOffsetX * 0.65),
+    apronHem: makeAnchor(apronHemY, torsoYawOffsetX * 0.7),
+    bellyBottom: {
+      x: 0,
+      y: bellyBottomY,
+      halfW: m.baseHalfW,
+    },
+    widthScale,
+    heightScale,
+    headScale,
+    headWidth: faceHalfW * 2,
+    headHeight: Math.max(12, napeLineY - crownTopY),
+    faceYawOffsetX,
+    torsoYawOffsetX,
+    armDiam,
+  };
+}
+
+/**
+ * Computes layer-aware radial clearances so every over-garment physically wraps outside
+ * whatever is worn beneath it (Apron > Garment, Scarf/Satchel > Apron + Garment, Hat > Hair).
+ */
+export function computeWardrobeLayerFit(
+  m: CapsuleGeometryMetrics,
+  p: CapsuleProportionsConfig,
+  wardrobe: CapsuleWardrobeConfig,
+  spineBend = 0,
+  chestPuff = 0,
+  isFront = true
+): WardrobeLayerFitContext {
+  const anchors = computeCapsuleAnchors(m, p, spineBend, chestPuff, isFront);
+  const bottomStyle: BottomStyleId = wardrobe.bottomStyle ?? 'none';
+  const hasGarment = wardrobe.garmentStyle !== 'none';
+  const hasBottom = bottomStyle !== 'none';
+  const hasAnyApron = wardrobe.apronStyle !== 'none';
+  const hasBibApron =
+    wardrobe.apronStyle === 'full_bib_apron' || wardrobe.apronStyle === 'pinafore_cross_back';
+  const hasScarf = wardrobe.scarfOrBagStyle !== 'none';
+  const hasBackHair = wardrobe.hairBackStyle !== 'none';
+  const hasHat = wardrobe.hatStyle !== 'none';
+  const hasHairUnderHat =
+    hasBackHair ||
+    Boolean(wardrobe.hairCrownStyle && wardrobe.hairCrownStyle !== 'none') ||
+    wardrobe.hairFrontStyle !== 'none';
+
+  const bSpec = getBottomLayerSpec(bottomStyle);
+  const bottomTopY = anchors.waistLine.y - m.bodyHeight * 0.025;
+  const bottomHemY = anchors.bellyBottom.y + m.bodyHeight * bSpec.hemOffsetFrac;
+  const bottomFlareTop = bSpec.topFlare;
+  const bottomFlareBot = bSpec.botFlare;
+
+  // When a lower-body piece is worn, top garment hem rides naturally above the lower waistband/pleats
+  const topHemY = hasBottom
+    ? anchors.waistLine.y + (anchors.hipLine.y - anchors.waistLine.y) * 0.78
+    : anchors.garmentHem.y;
+
+  const gFlares = getGarmentLayerFlares(wardrobe.garmentStyle);
+  const spanG = Math.max(1, topHemY - anchors.neckCollar.y);
+  const lerpFlareAt = (y: number) => {
+    const u = clamp((y - anchors.neckCollar.y) / spanG, 0, 1);
+    return gFlares.top + (gFlares.bot - gFlares.top) * u;
+  };
+
+  const garmentFlareTop = gFlares.top;
+  const garmentWaistFlare = hasGarment ? lerpFlareAt(anchors.waistLine.y) : 0;
+  const garmentHipFlare = hasGarment ? lerpFlareAt(anchors.hipLine.y) : 0;
+  const garmentFlareBot = gFlares.bot;
+
+  // Apron strictly wraps OUTSIDE the active garment AND active lower-body volume
+  const innerWaistFlare = Math.max(hasGarment ? garmentWaistFlare : 0, hasBottom ? bottomFlareTop : 0);
+  const innerBotFlare = Math.max(
+    hasGarment && !hasBottom ? garmentFlareBot : 0,
+    hasBottom ? bottomFlareBot * (bSpec.isSkirt ? 0.85 : 1.0) : 0
+  );
+  const apronSkirtTopFlare = hasGarment || hasBottom ? innerWaistFlare + 2.8 : 3.4;
+  const apronSkirtBotFlare = hasGarment || hasBottom ? innerBotFlare + 3.0 : 4.8;
+  const apronBibHalfW = clamp(
+    (anchors.chestCenter.halfW + (hasGarment ? garmentWaistFlare : 0)) * 0.56,
+    14,
+    30
+  );
+
+  // Scarf/collar strictly clears garment top flare + apron bib/straps
+  const scarfClearance = garmentFlareTop + (hasBibApron ? 2.6 : 0) + 4.4;
+  const neckWrapHalfW = anchors.neckCollar.halfW + scarfClearance;
+
+  // Crossbody satchel strap/pouch clears garment + bottom + apron skirt cleanly
+  const hipWrapHalfW =
+    anchors.hipLine.halfW +
+    Math.max(garmentHipFlare, hasBottom ? (bottomFlareTop + bottomFlareBot) * 0.5 : 0) +
+    (hasAnyApron ? 3.2 : 0) +
+    2.2;
+
+  // Hat rim expands gracefully over underlying hair crown/back hair/fringe
+  const hatBaseHalfW = Math.max(anchors.hatRim.halfW, anchors.crownTop.halfW * 1.04);
+  const hatRimHalfW = hatBaseHalfW + (hasHairUnderHat ? 5.6 : 2.8) + 2.2;
+
+  return {
+    anchors,
+    garmentStyle: wardrobe.garmentStyle,
+    bottomStyle,
+    apronStyle: wardrobe.apronStyle,
+    scarfOrBagStyle: wardrobe.scarfOrBagStyle,
+    hasGarment,
+    hasBottom,
+    hasAnyApron,
+    hasBibApron,
+    hasScarf,
+    hasHairUnderHat,
+    hasBackHair,
+    hasHat,
+    garmentFlareTop,
+    garmentWaistFlare,
+    garmentHipFlare,
+    garmentFlareBot,
+    topHemY,
+    bottomTopY,
+    bottomHemY,
+    bottomFlareTop,
+    bottomFlareBot,
+    apronSkirtTopFlare,
+    apronSkirtBotFlare,
+    apronBibHalfW,
+    neckWrapHalfW,
+    hipWrapHalfW,
+    hatRimHalfW,
+    isFront,
+    spineBend,
   };
 }
 
@@ -563,23 +489,50 @@ export function buildCapsuleSvgPath(
   spineBend = 0,
   chestPuff = 0
 ): string {
-  const contour = computeCapsuleContour(m, spineBend, chestPuff);
+  const topY = m.crownLocalY;
+  const botY = m.bottomLocalY;
+  const h = m.bodyHeight;
+  const cheekY = topY + h * 0.36;
+  const midY = topY + h * 0.64;
+  const rTop = m.topHalfW;
+  const rCheek = m.cheekHalfW * (1 + chestPuff * 0.045);
+  const rMid = m.midHalfW * (1 + chestPuff * 0.075);
+  const rBase = m.baseHalfW;
+
+  // Quadratic spine curve horizontal shift: 0 at grounded belly, max at crown apex
+  const shiftAt = (y: number) => {
+    const u = clamp((botY - y) / Math.max(1, h), 0, 1);
+    return spineBend * 13.5 * u * u;
+  };
+  const sTop = shiftAt(topY);
+  const sUpper = shiftAt(topY + h * 0.13);
+  const sCheek = shiftAt(cheekY);
+  const sMid = shiftAt(topY + h * 0.5);
+  const sLow = shiftAt(midY + h * 0.14);
+  const sBase = shiftAt(botY - h * 0.12);
+
   const f = (n: number) => n.toFixed(2);
-  const parts = [`M ${f(contour.startX)} ${f(contour.startY)}`];
-  for (const seg of contour.segments) {
-    parts.push(
-      `C ${f(seg.cp1x)} ${f(seg.cp1y)} ${f(seg.cp2x)} ${f(seg.cp2y)} ${f(seg.x)} ${f(seg.y)}`
-    );
-  }
-  parts.push('Z');
-  return parts.join(' ');
+  return [
+    `M ${f(sTop)} ${f(topY)}`,
+    // Right upper crown to plush cheek
+    `C ${f(sTop + rTop * 0.68)} ${f(topY)} ${f(sUpper + rCheek * 0.96)} ${f(topY + h * 0.13)} ${f(sCheek + rCheek)} ${f(cheekY)}`,
+    // Right cheek seamlessly down into plump lower belly (with subtle ribcage puff)
+    `C ${f(sMid + Math.max(rCheek, rMid) * 1.03)} ${f(topY + h * 0.50)} ${f(sLow + rBase * 1.04)} ${f(midY + h * 0.14)} ${f(sBase + rBase * 0.92)} ${f(botY - h * 0.12)}`,
+    // Rounded wool base across bottom center
+    `C ${f(rBase * 0.78)} ${f(botY + 1.5)} ${f(rBase * 0.36)} ${f(botY + 3.2)} 0 ${f(botY + 3.2)}`,
+    `C ${f(-rBase * 0.36)} ${f(botY + 3.2)} ${f(-rBase * 0.78)} ${f(botY + 1.5)} ${f(sBase - rBase * 0.92)} ${f(botY - h * 0.12)}`,
+    // Left lower belly seamlessly up to left cheek
+    `C ${f(sLow - rBase * 1.04)} ${f(midY + h * 0.14)} ${f(sMid - Math.max(rCheek, rMid) * 1.03)} ${f(topY + h * 0.50)} ${f(sCheek - rCheek)} ${f(cheekY)}`,
+    // Left cheek smoothly back to crown apex
+    `C ${f(sUpper - rCheek * 0.96)} ${f(topY + h * 0.13)} ${f(sTop - rTop * 0.68)} ${f(topY)} ${f(sTop)} ${f(topY)}`,
+    'Z',
+  ].join(' ');
 }
 
 /** Create deterministic initial spring state for live studio playback */
 export function createCapsuleSprings(): CapsuleSpringRigState {
   return {
     hairLag: { value: 0, velocity: 0 },
-    hairTipLag: { value: 0, velocity: 0 },
     apronLag: { value: 0, velocity: 0 },
     crownLag: { value: 0, velocity: 0 },
     hopTurn: { value: 0, velocity: 0 },
@@ -626,17 +579,6 @@ export function stepCapsuleSprings(
     dt,
     0.55
   );
-  if (!springs.hairTipLag) {
-    springs.hairTipLag = { value: springs.hairLag.value * 0.8, velocity: 0 };
-  }
-  stepChannel(
-    springs.hairTipLag,
-    springs.hairLag.value * 1.25 + targets.hairTarget * 0.35,
-    physics.springStiffness * 0.56,
-    physics.springDamping * 0.72,
-    dt,
-    0.72
-  );
   stepChannel(
     springs.apronLag,
     targets.apronTarget,
@@ -670,9 +612,6 @@ export function applyCapsuleSpringImpulse(
   includeHopTurn = false
 ): void {
   springs.hairLag.velocity += 3.8 * strength;
-  if (springs.hairTipLag) {
-    springs.hairTipLag.velocity += 2.2 * strength;
-  }
   springs.apronLag.velocity -= 3.2 * strength;
   springs.crownLag.velocity -= 55 * strength;
   if (includeHopTurn) {
@@ -683,13 +622,9 @@ export function applyCapsuleSpringImpulse(
 
 export function areCapsuleSpringsSettled(springs: CapsuleSpringRigState): boolean {
   const eps = 0.0012;
-  const tipSettled =
-    !springs.hairTipLag ||
-    (Math.abs(springs.hairTipLag.value) < eps && Math.abs(springs.hairTipLag.velocity) < eps);
   return (
     Math.abs(springs.hairLag.value) < eps &&
     Math.abs(springs.hairLag.velocity) < eps &&
-    tipSettled &&
     Math.abs(springs.apronLag.value) < eps &&
     Math.abs(springs.apronLag.velocity) < eps &&
     Math.abs(springs.crownLag.value) < 0.05 &&
@@ -715,8 +650,9 @@ export interface ProceduralMotionSample {
   footForwardTuckX: number;
   nearArmDeg: number;
   farArmDeg: number;
-  nearElbowDeg: number;
-  farElbowDeg: number;
+  /** Soft-bend elbow curvature angle in degrees (5–10° relaxed Idle/Walk, 45–90° Carry/Pour/Wave) */
+  nearElbowBendDeg: number;
+  farElbowBendDeg: number;
   headTiltDeg: number;
   lookOffsetX: number;
   lookOffsetY: number;
@@ -737,10 +673,7 @@ export function sampleProceduralMotion(
 
   switch (animState) {
     case 'Walk Waddle': {
-      // Spec 2 3-Step Waddle Walk Kinematics:
-      // 1. Waddle Sway Arc (plump torso & head sway warmly side-to-side together)
-      // 2. Attached Ground Pivot (hip-locked stubby feet pivot & step with zero detachment)
-      // 3. Contiguous Joint Stretch & Y-Spring (volume-preserving squash & stretch at footfalls)
+      // Brisk, grounded cozy walk: steady torso while arms & clearly lifting/striding feet carry the motion
       const w = phase * Math.PI * 2.4;
       const farStride = Math.sin(w);
       const nearStride = Math.sin(w + Math.PI);
@@ -748,40 +681,37 @@ export function sampleProceduralMotion(
       const nearSwing = Math.max(0, Math.cos(w + Math.PI));
       const stepWave = Math.abs(Math.sin(w));
 
-      const hopY = stepWave * 2.5 * hScale;
-      const stretch = (stepWave - 0.46) * 0.056 * hScale;
-      const squashY = 1 + stretch;
-      const squashX = 1 / Math.sqrt(Math.max(0.84, squashY));
-      const waddleRollDeg = farStride * 8.4 * wScale;
+      const hopY = stepWave * 4.0 * hScale;
+      const stretch = (stepWave - 0.45) * 0.03 * hScale;
+      const waddleRollDeg = farStride * 3.4 * wScale;
 
       return {
         hopY,
         seatDropY: 0,
-        squashX,
-        squashY,
+        squashX: 1 - stretch * 0.72,
+        squashY: 1 + stretch,
         waddleRollDeg,
-        bodyPitchDeg: 1.6,
-        // Swing lift indicator synced to hip hinge rotation (never translates feet off the pelvis)
-        farFootBobY: farSwing * 4.2 * hScale,
-        nearFootBobY: nearSwing * 4.2 * hScale,
-        // Bounded hip-hinge swing keeps stubby feet tucked beneath pear pelvis (zero peg separation!)
-        farFootStrideX: farStride * 5.8,
-        nearFootStrideX: nearStride * 5.8,
-        farFootPitchRad: -farSwing * Math.cos(w) * 0.2,
-        nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.2,
+        bodyPitchDeg: 2.0,
+        // Cap lift to 6.8px while widening horizontal stride to ±14.5px so lifted feet clear the floor AND stay visible past the belly
+        farFootBobY: farSwing * 6.8 * hScale,
+        nearFootBobY: nearSwing * 6.8 * hScale,
+        farFootStrideX: farStride * 14.5,
+        nearFootStrideX: nearStride * 14.5,
+        farFootPitchRad: -farSwing * Math.cos(w) * 0.24,
+        nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.24,
         footForwardTuckX: 0,
-        // Warm cozy contrapposto nub-arm swing
-        nearArmDeg: farStride * 22,
-        farArmDeg: nearStride * 22,
-        nearElbowDeg: 14 + Math.max(0, farStride) * 18,
-        farElbowDeg: 14 + Math.max(0, nearStride) * 18,
-        headTiltDeg: farStride * 2.0 * wScale,
+        // Natural contrapposto arm swing paired with opposite striding foot + relaxed 6°–10° elbow bend
+        nearArmDeg: farStride * 26,
+        farArmDeg: nearStride * 26,
+        nearElbowBendDeg: 6.5 + Math.abs(farStride) * 3.5,
+        farElbowBendDeg: 6.5 + Math.abs(nearStride) * 3.5,
+        headTiltDeg: -farStride * 1.3 * wScale,
         lookOffsetX: farStride * 0.04,
-        lookOffsetY: -stepWave * 0.025,
+        lookOffsetY: -stepWave * 0.03,
         isSitting: false,
-        hairDriverRad: -farStride * 0.11 * physics.hairBounce,
-        apronDriverRad: -farStride * 0.095 * physics.apronSway,
-        crownDriverY: (0.46 - stepWave) * 2.2 * hScale,
+        hairDriverRad: -farStride * 0.1 * physics.hairBounce,
+        apronDriverRad: -farStride * 0.09 * physics.apronSway,
+        crownDriverY: (0.4 - stepWave) * 2.0 * hScale,
       };
     }
 
@@ -793,13 +723,11 @@ export function sampleProceduralMotion(
       let squashY = 1;
       let waddleRollDeg = 0;
       let armLift = 0;
-      let elbowFlex = 14;
       let footBob = 0;
       if (u < 0.14) {
         const k = Math.sin((u / 0.14) * Math.PI);
         squashY = 1 - 0.065 * k * hScale;
         armLift = -5 * k;
-        elbowFlex = 14 + 16 * k;
       } else if (u < 0.56) {
         const air = (u - 0.14) / 0.42;
         const arc = Math.sin(air * Math.PI);
@@ -807,14 +735,12 @@ export function sampleProceduralMotion(
         squashY = 1 + arc * 0.06 * hScale;
         waddleRollDeg = Math.sin(air * Math.PI * 2) * 4 * wScale;
         armLift = arc * 22;
-        elbowFlex = 18 + arc * 26;
         footBob = arc * 7 * hScale;
       } else if (u < 0.78) {
         const land = (u - 0.56) / 0.22;
         const impact = Math.sin(land * Math.PI) * Math.exp(-land * 1.4);
         squashY = 1 - 0.08 * impact * hScale;
         armLift = -4 * impact;
-        elbowFlex = 14 + 18 * impact;
       }
       const squashX = 1 / Math.sqrt(Math.max(0.82, squashY));
       return {
@@ -833,8 +759,8 @@ export function sampleProceduralMotion(
         footForwardTuckX: 0,
         nearArmDeg: armLift,
         farArmDeg: armLift * 0.85,
-        nearElbowDeg: elbowFlex,
-        farElbowDeg: elbowFlex * 0.9,
+        nearElbowBendDeg: 10 + Math.abs(armLift) * 0.9,
+        farElbowBendDeg: 10 + Math.abs(armLift) * 0.75,
         headTiltDeg: waddleRollDeg * 0.25,
         lookOffsetX: Math.sin(u * Math.PI * 2) * 0.16,
         lookOffsetY: hopY > 1 ? -0.08 : 0.03,
@@ -846,7 +772,7 @@ export function sampleProceduralMotion(
     }
 
     case 'Carry Serve': {
-      // Steady, attentive tray/mug carry: calm torso + bent cradle elbows + crisp lifted stride footsteps
+      // Steady, attentive tray/mug carry: calm torso + crisp lifted stride footsteps + 45° elbow cradle
       const w = phase * Math.PI * 2.05;
       const farStride = Math.sin(w);
       const nearStride = Math.sin(w + Math.PI);
@@ -871,13 +797,12 @@ export function sampleProceduralMotion(
         farFootPitchRad: -farSwing * Math.cos(w) * 0.2,
         nearFootPitchRad: -nearSwing * Math.cos(w + Math.PI) * 0.2,
         footForwardTuckX: 0,
-        // Both articulated arms bent cleanly at the elbow in a balanced tray/cup carry cradle
-        nearArmDeg: 18 + farStride * 1.5,
-        farArmDeg: 15 - farStride * 1.5,
-        nearElbowDeg: 46 + farStride * 2.5,
-        farElbowDeg: 44 - farStride * 2.5,
+        nearArmDeg: 74 + farStride * 1.8,
+        farArmDeg: 26 - farStride * 1.6,
+        nearElbowBendDeg: 48 + farStride * 2.5,
+        farElbowBendDeg: 45 - farStride * 2.5,
         headTiltDeg: -farStride * 1.0 * wScale,
-        lookOffsetX: 0.1,
+        lookOffsetX: 0.12,
         lookOffsetY: 0.04,
         isSitting: false,
         hairDriverRad: -farStride * 0.08 * physics.hairBounce,
@@ -904,10 +829,10 @@ export function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 0,
-        nearArmDeg: 22 + scrub * 10,
-        farArmDeg: 22 - scrub * 10,
-        nearElbowDeg: 44 + scrub * 20,
-        farElbowDeg: 44 - scrub * 20,
+        nearArmDeg: 34 + scrub * 14,
+        farArmDeg: 34 - scrub * 14,
+        nearElbowBendDeg: 64 + scrub * 10,
+        farElbowBendDeg: 62 - scrub * 10,
         headTiltDeg: 3.5 + scrub * 1.5,
         lookOffsetX: 0.1,
         lookOffsetY: 0.24,
@@ -921,12 +846,12 @@ export function sampleProceduralMotion(
     case 'Sit & Sip': {
       const cycle = phase * Math.PI * 0.7;
       const sipPulse = smoothstep(0.18, 0.92, Math.sin(cycle) * 0.5 + 0.5);
-      const breath = Math.sin(phase * 2.0);
+      const breath = Math.sin(phase * 1.85);
       return {
         hopY: 0,
         seatDropY: 10.5,
-        squashX: 1.035 + breath * 0.008,
-        squashY: 0.965 - breath * 0.008,
+        squashX: 1.028 + breath * 0.004,
+        squashY: 0.972 - breath * 0.004,
         waddleRollDeg: -sipPulse * 1.8 * wScale,
         bodyPitchDeg: 1.8 + sipPulse * 2.2,
         farFootBobY: 1.5,
@@ -936,29 +861,29 @@ export function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 9.5,
-        nearArmDeg: 10 + sipPulse * 24,
-        farArmDeg: 8,
-        nearElbowDeg: 24 + sipPulse * 56,
-        farElbowDeg: 26,
+        nearArmDeg: 18 + sipPulse * 48,
+        farArmDeg: 14,
+        nearElbowBendDeg: 45 + sipPulse * 35,
+        farElbowBendDeg: 18,
         headTiltDeg: sipPulse * 4.2,
         lookOffsetX: 0.08,
         lookOffsetY: 0.12 - sipPulse * 0.1,
         isSitting: true,
         hairDriverRad: -sipPulse * 0.05 * physics.hairBounce,
         apronDriverRad: 0.04 * physics.apronSway,
-        crownDriverY: sipPulse * 1.1,
+        crownDriverY: sipPulse * 0.9,
       };
     }
 
     case 'Break Rest': {
-      const slow = Math.sin(phase * 1.35);
+      const slow = Math.sin(phase * 1.25);
       return {
         hopY: 0,
         seatDropY: 5,
-        squashX: 1.04 - slow * 0.015,
-        squashY: 0.96 + slow * 0.015,
-        waddleRollDeg: slow * 1.2 * wScale,
-        bodyPitchDeg: 2.5,
+        squashX: 1.018 - slow * 0.005,
+        squashY: 0.982 + slow * 0.005,
+        waddleRollDeg: slow * 0.9 * wScale,
+        bodyPitchDeg: 2.2,
         farFootBobY: 0,
         nearFootBobY: 0,
         farFootStrideX: 0,
@@ -966,30 +891,30 @@ export function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 2.5,
-        nearArmDeg: -4 + slow * 2.5,
-        farArmDeg: -4 - slow * 2.5,
-        nearElbowDeg: 18 + slow * 3,
-        farElbowDeg: 18 - slow * 3,
-        headTiltDeg: -4 + slow * 1.6,
-        lookOffsetX: -0.04,
-        lookOffsetY: 0.18,
+        nearArmDeg: 48 + slow * 1.6,
+        farArmDeg: 10 - slow * 1.2,
+        nearElbowBendDeg: 44 + slow * 1.8,
+        farElbowBendDeg: 12 - slow * 1.1,
+        headTiltDeg: -3 + slow * 1.2,
+        lookOffsetX: 0.04,
+        lookOffsetY: 0.14,
         isSitting: false,
-        hairDriverRad: -slow * 0.03 * physics.hairBounce,
-        apronDriverRad: -slow * 0.025 * physics.apronSway,
-        crownDriverY: -slow * 0.8,
+        hairDriverRad: -slow * 0.025 * physics.hairBounce,
+        apronDriverRad: -slow * 0.02 * physics.apronSway,
+        crownDriverY: -slow * 0.35,
       };
     }
 
     case 'Idle':
     default: {
-      const breath = Math.sin(phase * 2.1);
-      const sway = Math.sin(phase * 1.05);
+      const breath = Math.sin(phase * 1.85);
+      const sway = Math.sin(phase * 0.95);
       return {
-        hopY: Math.max(0, breath) * 0.9 * hScale,
+        hopY: Math.max(0, breath) * 0.35 * hScale,
         seatDropY: 0,
-        squashX: 1 - breath * 0.014,
-        squashY: 1 + breath * 0.014,
-        waddleRollDeg: sway * 1.0 * wScale,
+        squashX: 1 - breath * 0.005,
+        squashY: 1 + breath * 0.005,
+        waddleRollDeg: sway * 0.75 * wScale,
         bodyPitchDeg: 0,
         farFootBobY: 0,
         nearFootBobY: 0,
@@ -998,17 +923,17 @@ export function sampleProceduralMotion(
         farFootPitchRad: 0,
         nearFootPitchRad: 0,
         footForwardTuckX: 0,
-        nearArmDeg: breath * 2.2,
-        farArmDeg: -breath * 2.2,
-        nearElbowDeg: 10 + breath * 2.4,
-        farElbowDeg: 8 - breath * 2.4,
-        headTiltDeg: sway * 1.1,
-        lookOffsetX: sway * 0.04,
-        lookOffsetY: -breath * 0.02,
+        nearArmDeg: breath * 1.5,
+        farArmDeg: -breath * 1.5,
+        nearElbowBendDeg: 6.5 + breath * 1.0,
+        farElbowBendDeg: 6.5 - breath * 1.0,
+        headTiltDeg: sway * 0.85,
+        lookOffsetX: sway * 0.035,
+        lookOffsetY: -breath * 0.015,
         isSitting: false,
-        hairDriverRad: -sway * 0.035 * physics.hairBounce,
-        apronDriverRad: -sway * 0.03 * physics.apronSway,
-        crownDriverY: -breath * 0.65,
+        hairDriverRad: -sway * 0.028 * physics.hairBounce,
+        apronDriverRad: -sway * 0.022 * physics.apronSway,
+        crownDriverY: -breath * 0.28,
       };
     }
   }
@@ -1024,8 +949,6 @@ export interface EvaluateCapsuleOptions {
   staticPoseOnly?: boolean;
   /** Explicit stop-motion keyframe pose driving independent limbs, body squash, and prop tilt */
   customMotion?: StopMotionPose | null;
-  /** Optional pre-solved smooth expression frame from expressionInference.ts */
-  inferredExpression?: import('./types').EvaluatedExpressionFrame | null;
 }
 
 /**
@@ -1046,12 +969,15 @@ export function evaluateCapsuleRig(
   const isFront = meta.orientation === 'FRONT_34';
   const mirrorX: 1 | -1 = meta.mirror ? -1 : 1;
 
-  const { proportions, physics, pose } = preset;
+  const { proportions, physics, pose, wardrobe } = preset;
+  const hatEquipped = wardrobe.hatStyle !== 'none';
+  const sleeveRule = resolveSleeveRule(wardrobe.garmentStyle);
   const metrics = computeCapsuleMetrics(proportions);
   const depth = solveCapsuleDepthOrder(
     direction,
     options.userLayerOrder,
-    options.useManualOrderOverride
+    options.useManualOrderOverride,
+    { hatEquipped }
   );
 
   const custom = options.customMotion ?? null;
@@ -1059,14 +985,12 @@ export function evaluateCapsuleRig(
     custom?.expression ??
     preset.expression ??
     { ...DEFAULT_EXPRESSION, liveFaceEnabled: false };
-  const expressionFrame =
-    options.inferredExpression ??
-    evaluateExpressionFrame(
-      rawExpression,
-      phase,
-      animState,
-      Boolean(options.staticPoseOnly)
-    );
+  const expressionFrame = evaluateExpressionFrame(
+    rawExpression,
+    phase,
+    animState,
+    Boolean(options.staticPoseOnly)
+  );
   const proc: ProceduralMotionSample = custom
     ? {
         hopY: custom.hopY,
@@ -1084,8 +1008,8 @@ export function evaluateCapsuleRig(
         footForwardTuckX: custom.footForwardTuckX,
         nearArmDeg: custom.nearArmDeg,
         farArmDeg: custom.farArmDeg,
-        nearElbowDeg: custom.nearElbowDeg ?? 0,
-        farElbowDeg: custom.farElbowDeg ?? 0,
+        nearElbowBendDeg: clamp(Math.abs(custom.nearArmDeg) * 0.9 + 6, 6, 85),
+        farElbowBendDeg: clamp(Math.abs(custom.farArmDeg) * 0.9 + 6, 6, 85),
         headTiltDeg: custom.headTiltDeg,
         lookOffsetX: custom.headLookX,
         lookOffsetY: custom.headLookY,
@@ -1105,21 +1029,15 @@ export function evaluateCapsuleRig(
     : 0;
 
   const hopY = proc.hopY + turnHop * 16 * physics.hopBounce;
-  const breathSqY = expressionFrame.breathSwell * 0.55;
-  const exprSquash = clamp(expressionFrame.postureSquash ?? 0, -1, 1);
-  const exprSquashY = exprSquash * 0.075;
-  const exprSquashX = -exprSquash * 0.052;
-  const squashY = clamp(proc.squashY + turnSquash + breathSqY + exprSquashY, 0.72, 1.32);
-  const squashX = clamp(
-    proc.squashX - turnSquash * 0.72 + expressionFrame.breathSwell * 0.75 + exprSquashX,
-    0.72,
-    1.32
-  );
+  // Subtle volume-preserving breathing squash/stretch (never inflates/shrinks both axes together)
+  const breathSqY = expressionFrame.breathSwell * 0.35;
+  const breathSqX = -breathSqY * 0.55;
+  const squashY = clamp(proc.squashY + turnSquash + breathSqY, 0.72, 1.32);
+  const squashX = clamp(proc.squashX - turnSquash * 0.72 + breathSqX, 0.72, 1.32);
 
   const poseRoll = custom ? 0 : pose.bodyRoll;
   const posePitch = custom ? 0 : pose.bodyPitch;
-  const exprTiltDeg = clamp(expressionFrame.bodyTilt ?? 0, -1, 1) * 9.5;
-  const waddleRollDeg = clamp(proc.waddleRollDeg + poseRoll + exprTiltDeg, -34, 34);
+  const waddleRollDeg = clamp(proc.waddleRollDeg + poseRoll, -32, 32);
   const bodyPitchDeg = clamp(proc.bodyPitchDeg + posePitch, -28, 28);
   const waddleRollRad = waddleRollDeg * DEG_TO_RAD;
   const bodyPitchRad = bodyPitchDeg * DEG_TO_RAD;
@@ -1133,8 +1051,6 @@ export function evaluateCapsuleRig(
   const shoulderTwist = clamp(expressionFrame.shoulderTwist, -1, 1);
   const armCurveNear = clamp(expressionFrame.armCurveNear, -1, 1);
   const armCurveFar = clamp(expressionFrame.armCurveFar, -1, 1);
-  const armRaiseNear = clamp(expressionFrame.armRaiseNear ?? 0, -1, 1);
-  const armRaiseFar = clamp(expressionFrame.armRaiseFar ?? 0, -1, 1);
 
   // Inverse-scale shadow smoothly with Y-Hop height
   const shadowScale = clamp(1 - hopY / 72, 0.56, 1.06);
@@ -1143,12 +1059,6 @@ export function evaluateCapsuleRig(
   const hairLagRad = options.springs
     ? options.springs.hairLag.value * physics.hairBounce
     : proc.hairDriverRad;
-  const hairTipLagRad = options.springs?.hairTipLag
-    ? options.springs.hairTipLag.value * physics.hairBounce
-    : options.staticPoseOnly
-      ? 0
-      : proc.hairDriverRad * 1.42 +
-        Math.sin(phase * Math.PI * 2 - 0.85) * 0.032 * physics.hairBounce;
   const apronLagRad = options.springs
     ? options.springs.apronLag.value * physics.apronSway
     : proc.apronDriverRad;
@@ -1160,29 +1070,37 @@ export function evaluateCapsuleRig(
   // 01. Root (Floor Datum, Y = 0)
   const rootNode: NodeTransform2D = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
 
-  // 02 & 03. Contiguous 5-Node Rig + Fixed-Length Pelvis-to-Foot Kinematics (Zero Separation!)
-  const expressiveStanceBias = options.staticPoseOnly
-    ? 1
-    : 1 + clamp(chestPuff * 0.055 - Math.max(0, shoulderShrug) * 0.04, -0.07, 0.09);
-  const chestFacingBiasX = isFront ? 5.8 : -5.2;
-  const hipHalfSpanX = clamp(
-    metrics.baseHalfW * 0.42 * proportions.stanceWidth * expressiveStanceBias,
-    12.5,
-    20.0
-  );
-  const farHipLocalX = chestFacingBiasX * 0.08 + (isFront ? hipHalfSpanX : -hipHalfSpanX);
-  const nearHipLocalX = chestFacingBiasX * 0.08 + (isFront ? -hipHalfSpanX : hipHalfSpanX);
-  const farHipLocalY = metrics.hipLocalY - 1.8;
-  const nearHipLocalY = metrics.hipLocalY + 0.6;
+  // 02a / 02b. Zero-IK Stub Feet pinned near Root datum with 30° isometric stagger & real floor-plane stride
+  const footSpreadX = 16.5 * proportions.stanceWidth * proportions.capsuleWidth;
+  const footTuck = proc.footForwardTuckX;
+  const isoSlopeY = isFront ? 0.22 : -0.22;
+  const farFootX = (isFront ? footSpreadX * 0.92 : -footSpreadX * 0.92) + footTuck + proc.farFootStrideX;
+  const nearFootX = (isFront ? -footSpreadX * 0.92 : footSpreadX * 0.92) + footTuck + proc.nearFootStrideX;
+  const farFootNode: NodeTransform2D = {
+    x: farFootX,
+    y: -5.5 + proc.farFootStrideX * isoSlopeY - proc.farFootBobY - turnHop * 7,
+    rotation: proc.farFootPitchRad,
+    scaleX: proportions.stubFeetScale,
+    scaleY: proportions.stubFeetScale,
+  };
+  const nearFootNode: NodeTransform2D = {
+    x: nearFootX,
+    y: 0.5 + proc.nearFootStrideX * isoSlopeY - proc.nearFootBobY - turnHop * 7,
+    rotation: proc.nearFootPitchRad,
+    scaleX: proportions.stubFeetScale,
+    scaleY: proportions.stubFeetScale,
+  };
 
-  // Bounded hip-hinge swing angles (feet rotate strictly from pelvic hip sockets — never detached pegs!)
-  const tuckAngle = clamp((proc.footForwardTuckX / 24) * (isFront ? 1 : -1), -0.38, 0.38);
-  const farLegSwingRad = clamp((proc.farFootStrideX / 18) * 0.90 + tuckAngle, -0.36, 0.36);
-  const nearLegSwingRad = clamp((proc.nearFootStrideX / 18) * 0.90 + tuckAngle, -0.36, 0.36);
-  const farLegBoneAngleRad = waddleRollRad * 0.22 + farLegSwingRad;
-  const nearLegBoneAngleRad = waddleRollRad * 0.22 + nearLegSwingRad;
-  // Subtle contiguous joint stretch synced to Torso Core Y-spring
-  const effectiveLegBoneLength = metrics.legBoneLength * (0.45 + 0.55 * squashY);
+  // 03. Body COM (Y-Hop + Squash & Stretch + Waddle Roll + Micro-Shiver)
+  const pitchShiftX = Math.sin(bodyPitchRad) * 9;
+  const bodyComY = metrics.restComY - hopY + proc.seatDropY + (1 - squashY) * metrics.bottomLocalY * 0.65;
+  const bodyComNode: NodeTransform2D = {
+    x: pitchShiftX + expressionFrame.shiverX,
+    y: bodyComY + expressionFrame.shiverY,
+    rotation: waddleRollRad,
+    scaleX: squashX,
+    scaleY: squashY,
+  };
 
   const cosB = Math.cos(waddleRollRad);
   const sinB = Math.sin(waddleRollRad);
@@ -1190,49 +1108,6 @@ export function evaluateCapsuleRig(
     const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
     return spineBend * 13.5 * u * u;
   };
-  const localHipYOffset = (lx: number, ly: number): number => {
-    const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
-    const puffScale = 1 + chestPuff * 0.065 * Math.sin(u * Math.PI);
-    const curvedX = lx * puffScale + spineShiftAtLocalY(ly);
-    const sx = curvedX * squashX;
-    const sy = ly * squashY;
-    return sx * sinB + sy * cosB;
-  };
-
-  // Frame 2 Ground Lock: keep the lowest planted foot pad kissed onto the floor datum (Y = 0)
-  // while shifting the entire contiguous body+feet assembly together (zero separation!)
-  const baseBodyComY =
-    metrics.restComY - hopY + proc.seatDropY + (1 - squashY) * metrics.bottomLocalY * 0.65;
-  let groundLockDeltaY = 0;
-  if (!proc.isSitting && turnHop < 0.01) {
-    const rawNearFootY =
-      baseBodyComY +
-      localHipYOffset(nearHipLocalX, nearHipLocalY) +
-      Math.cos(nearLegBoneAngleRad) * effectiveLegBoneLength;
-    const rawFarFootY =
-      baseBodyComY +
-      localHipYOffset(farHipLocalX, farHipLocalY) +
-      Math.cos(farLegBoneAngleRad) * effectiveLegBoneLength;
-    // Target floor datum for planted near/far pads (with 3/4 isometric stagger + subtle walk hop)
-    const targetGroundY = -hopY * 0.58;
-    const lowestPadError = Math.max(rawNearFootY - targetGroundY, rawFarFootY - (targetGroundY - 3.0));
-    // Apply smooth ground-lock offset when standing/waddling; preserve airborne arc during Hop Turn
-    if (animState !== 'Hop Turn') {
-      groundLockDeltaY = -lowestPadError;
-    }
-  }
-
-  // 03. Torso Core / Body COM (Waddle Sway Arc + Y-Spring Squash & Stretch + Micro-Shiver)
-  const pitchShiftX = Math.sin(bodyPitchRad) * 6.8;
-  const waddleSwayArcX = options.staticPoseOnly ? 0 : Math.sin(waddleRollRad) * 9.5;
-  const bodyComNode: NodeTransform2D = {
-    x: pitchShiftX + waddleSwayArcX + expressionFrame.shiverX,
-    y: baseBodyComY + groundLockDeltaY + expressionFrame.shiverY,
-    rotation: waddleRollRad,
-    scaleX: squashX,
-    scaleY: squashY,
-  };
-
   const toWorldFromBody = (lx: number, ly: number): { x: number; y: number } => {
     const u = clamp((metrics.bottomLocalY - ly) / Math.max(1, metrics.bodyHeight), 0, 1);
     const puffScale = 1 + chestPuff * 0.065 * Math.sin(u * Math.PI);
@@ -1245,75 +1120,8 @@ export function evaluateCapsuleRig(
     };
   };
 
-  // 03b. Pelvic Base Root & Hip Yoke (Anchored directly on lower torso volume)
-  const pelvisPos = toWorldFromBody(chestFacingBiasX * 0.16, metrics.pelvisLocalY);
-  const pelvisCenterNode: NodeTransform2D = {
-    x: pelvisPos.x,
-    y: pelvisPos.y,
-    rotation: waddleRollRad + spineBend * 0.04,
-    scaleX: 1,
-    scaleY: 1,
-  };
-  const farHipPos = toWorldFromBody(farHipLocalX, farHipLocalY);
-  const nearHipPos = toWorldFromBody(nearHipLocalX, nearHipLocalY);
-  const farHipNode: NodeTransform2D = {
-    x: farHipPos.x,
-    y: farHipPos.y,
-    rotation: waddleRollRad,
-    scaleX: 1,
-    scaleY: 1,
-  };
-  const nearHipNode: NodeTransform2D = {
-    x: nearHipPos.x,
-    y: nearHipPos.y,
-    rotation: waddleRollRad,
-    scaleX: 1,
-    scaleY: 1,
-  };
-
-  // 02a / 02b. Permanently Attached Contiguous Foot Joints (Strict Fixed-Length Pelvis-to-Foot Bones)
-  const farFootX = farHipNode.x + Math.sin(farLegBoneAngleRad) * effectiveLegBoneLength;
-  const farFootY = farHipNode.y + Math.cos(farLegBoneAngleRad) * effectiveLegBoneLength;
-  const nearFootX = nearHipNode.x + Math.sin(nearLegBoneAngleRad) * effectiveLegBoneLength;
-  const nearFootY = nearHipNode.y + Math.cos(nearLegBoneAngleRad) * effectiveLegBoneLength;
-
-  // Grounded foot pad counter-levels to stay flat on the floor datum; swinging foot follows its hip bone
-  const farPadRot = clamp(
-    -farLegBoneAngleRad * (proc.farFootBobY > 0.3 ? 0.52 : 0.18) + proc.farFootPitchRad * 0.3,
-    -0.3,
-    0.3
-  );
-  const nearPadRot = clamp(
-    -nearLegBoneAngleRad * (proc.nearFootBobY > 0.3 ? 0.52 : 0.18) + proc.nearFootPitchRad * 0.3,
-    -0.3,
-    0.3
-  );
-  const farFootNode: NodeTransform2D = {
-    x: farFootX,
-    y: farFootY,
-    rotation: farPadRot,
-    scaleX: proportions.stubFeetScale,
-    scaleY: proportions.stubFeetScale,
-  };
-  const nearFootNode: NodeTransform2D = {
-    x: nearFootX,
-    y: nearFootY,
-    rotation: nearPadRot,
-    scaleX: proportions.stubFeetScale,
-    scaleY: proportions.stubFeetScale,
-  };
-
-  // Exact bone-attachment invariant check: guaranteed === 0 across every frame, pose, and direction
-  const farBoneErr = Math.abs(
-    Math.hypot(farFootNode.x - farHipNode.x, farFootNode.y - farHipNode.y) - effectiveLegBoneLength
-  );
-  const nearBoneErr = Math.abs(
-    Math.hypot(nearFootNode.x - nearHipNode.x, nearFootNode.y - nearHipNode.y) - effectiveLegBoneLength
-  );
-  const legSeparationDistance =
-    farBoneErr < 1e-6 && nearBoneErr < 1e-6 ? 0 : Math.max(farBoneErr, nearBoneErr);
-
   // 04. Chest Crossbar (Expressive shoulder yoke following curved spine & shrug)
+  const chestFacingBiasX = isFront ? 7.5 : -6.0;
   const chestLocalY = metrics.chestLocalY - shoulderShrug * 5.2;
   const chestPos = toWorldFromBody(chestFacingBiasX, chestLocalY);
   const chestCrossbarNode: NodeTransform2D = {
@@ -1324,140 +1132,156 @@ export function evaluateCapsuleRig(
     scaleY: 1,
   };
 
-  // 04a & 04b. Far & Near 2-Joint Articulated Arms (Shoulder -> Elbow -> Forearm -> Hand Socket)
+  // 04a & 04b. Far & Near Hand / Item Sockets (articulated plush nubs with shrug, twist & elbow curve)
   const nearSideSign = isFront ? -1 : 1;
   const farSideSign = -nearSideSign;
 
-  const nearShoulderLocalX = chestFacingBiasX * 0.14 + nearSideSign * metrics.shoulderHalfW + shoulderTwist * 2.0;
-  const farShoulderLocalX = chestFacingBiasX * 0.14 + farSideSign * metrics.shoulderHalfW - shoulderTwist * 2.0;
-  const nearShoulderLocalY = metrics.chestLocalY + 2.8 - shoulderShrug * 5.6 - shoulderTwist * 3.2;
-  const farShoulderLocalY = metrics.chestLocalY - 0.8 - shoulderShrug * 5.2 + shoulderTwist * 3.2;
+  const isCarryPose = !custom && animState === 'Carry Serve';
+  const isBreakPose = !custom && animState === 'Break Rest';
+  const isForwardWorkPose =
+    !custom &&
+    (animState === 'Carry Serve' ||
+      animState === 'Wash Sink' ||
+      animState === 'Sit & Sip' ||
+      animState === 'Break Rest');
 
-  // Soft outward mitten-nub arm drape framing both flanks of the pear torso (Spec 1 & Spec 3)
-  const splayRad = clamp(proportions.armRestSplay + 2.5, 4, 38) * DEG_TO_RAD;
-  const rearForwardScale = custom ? 1.0 : isFront ? 1.0 : animState === 'Walk Waddle' ? 0.62 : 0.46;
+  const nearShoulderLocalX =
+    chestFacingBiasX * 0.45 +
+    nearSideSign * metrics.shoulderHalfW +
+    shoulderTwist * 2.4 +
+    (isCarryPose ? (isFront ? 4.5 : 2.0) : 0);
+  const farShoulderLocalX =
+    chestFacingBiasX * 0.45 +
+    farSideSign * metrics.shoulderHalfW -
+    shoulderTwist * 2.4 +
+    (isCarryPose ? (isFront ? -3.5 : 2.5) : 0);
+  const nearShoulderLocalY = metrics.chestLocalY + 2 - shoulderShrug * 6.2 - shoulderTwist * 3.6;
+  const farShoulderLocalY = metrics.chestLocalY - 3 - shoulderShrug * 5.8 + shoulderTwist * 3.6;
+
+  const splayRad = proportions.armRestSplay * DEG_TO_RAD;
+  const rearForwardScale = custom
+    ? 1.0
+    : isFront
+      ? 1.0
+      : animState === 'Carry Serve'
+        ? 0.82
+        : animState === 'Break Rest'
+          ? 0.78
+          : animState === 'Walk Waddle'
+            ? 0.62
+            : 0.46;
   const nearSwingDeg = custom
     ? proc.nearArmDeg
     : (proc.nearArmDeg + pose.armSwing + pose.armReach) * rearForwardScale;
   const farSwingDeg = custom
     ? proc.farArmDeg
-    : (proc.farArmDeg - pose.armSwing + pose.armReach * 0.85) * rearForwardScale;
+    : (proc.farArmDeg - pose.armSwing + pose.armReach * 0.85) *
+      (isCarryPose && !isFront ? 0.55 : rearForwardScale);
 
-  // Upper arm angle measured downward (0 = straight down; +rot swings left/-X, -rot swings right/+X)
-  // Expressive armRaiseNear/Far lifts arms cheerfully high (+108 deg) or tucks them shyly inward (-30 deg)
-  const exprArmRaiseNearRad =
-    (armRaiseNear >= 0 ? armRaiseNear * 108 : armRaiseNear * 30) * DEG_TO_RAD;
-  const exprArmRaiseFarRad =
-    (armRaiseFar >= 0 ? armRaiseFar * 108 : armRaiseFar * 30) * DEG_TO_RAD;
+  // Arm angle measured downward (0 = straight down; +rot swings left/-X, -rot swings right/+X)
+  // During Carry Serve / Break Rest, suppress outward rest splay on far arm so it never flares sideways
+  const nearSplay = isCarryPose || isBreakPose ? splayRad * 0.25 : splayRad;
+  const farSplay = isCarryPose ? -splayRad * 0.2 : isBreakPose ? splayRad * 0.25 : splayRad;
   const nearArmLocalRot =
-    waddleRollRad - nearSideSign * (splayRad + exprArmRaiseNearRad) - nearSwingDeg * DEG_TO_RAD;
+    waddleRollRad - nearSideSign * nearSplay - nearSwingDeg * DEG_TO_RAD;
   const farArmLocalRot =
-    waddleRollRad - farSideSign * (splayRad + exprArmRaiseFarRad) - farSwingDeg * DEG_TO_RAD;
-
-  // 2-joint elbow flexion angle (positive bends forearm forward toward +X; combines pose/motion + expression curve)
-  const poseElbowDeg = custom ? 0 : (pose.armElbow ?? 0);
-  const baseNearElbowDeg = options.staticPoseOnly && !custom && !preset.expression ? 0 : proc.nearElbowDeg;
-  const baseFarElbowDeg = options.staticPoseOnly && !custom && !preset.expression ? 0 : proc.farElbowDeg;
-  const nearElbowDeg = clamp(
-    baseNearElbowDeg + poseElbowDeg + armCurveNear * 26,
-    -110,
-    145
-  );
-  const farElbowDeg = clamp(
-    baseFarElbowDeg + poseElbowDeg + armCurveFar * 26,
-    -110,
-    145
-  );
-  const nearElbowBendRad = -nearElbowDeg * DEG_TO_RAD;
-  const farElbowBendRad = -farElbowDeg * DEG_TO_RAD;
-  const nearForearmRot = nearArmLocalRot + nearElbowBendRad;
-  const farForearmRot = farArmLocalRot + farElbowBendRad;
+    waddleRollRad - farSideSign * farSplay - farSwingDeg * DEG_TO_RAD;
 
   const nearShoulderWorld = toWorldFromBody(nearShoulderLocalX, nearShoulderLocalY);
   const farShoulderWorld = toWorldFromBody(farShoulderLocalX, farShoulderLocalY);
 
-  // Exact 2-segment forward kinematics so elbow handles, wrists, and held props align bit-for-bit
-  const computeTwoBoneArmWorld = (
-    sx: number,
-    sy: number,
-    upperRot: number,
-    forearmRot: number
-  ): { ex: number; ey: number; hx: number; hy: number } => {
-    const ex = sx - Math.sin(upperRot) * metrics.upperArmLength;
-    const ey = sy + Math.cos(upperRot) * metrics.upperArmLength;
-    const hx = ex - Math.sin(forearmRot) * metrics.forearmLength;
-    const hy = ey + Math.cos(forearmRot) * metrics.forearmLength;
-    return { ex, ey, hx, hy };
-  };
+  // Soft-bend quadratic Bézier arms (Shoulder S → Elbow control C → Hand H)
+  const nearBendDeg = clamp(
+    proc.nearElbowBendDeg + armCurveNear * 24 + (custom ? 0 : Math.max(0, pose.armReach) * 0.6),
+    -90,
+    90
+  );
+  const farBendDeg = clamp(
+    proc.farElbowBendDeg + armCurveFar * 24 + (custom ? 0 : Math.max(0, pose.armReach) * 0.55),
+    -90,
+    90
+  );
 
-  const nearArmChain = computeTwoBoneArmWorld(
+  // Perspective foreshortening for the far arm reaching forward in 3/4 view (prevents broken-wing flare)
+  const nearArmLen =
+    metrics.armLength * (isCarryPose && !isFront ? 0.84 : 1.0);
+  const farArmLen =
+    metrics.armLength * (isCarryPose && isFront ? 0.68 : isForwardWorkPose && isFront ? 0.82 : 1.0);
+
+  // Anatomical elbow-drop bend sign:
+  // Because character faces +X in unmirrored local space (both SE and NE),
+  // -perp drops the elbow naturally down-back under the forearm rather than flaring upward/outward!
+  const nearBendSign: 1 | -1 = -1;
+  const farBendSign: 1 | -1 = isForwardWorkPose || isFront ? -1 : -1;
+
+  const nearArmCurve = computeBezierArmGeometry(
     nearShoulderWorld.x,
     nearShoulderWorld.y,
     nearArmLocalRot,
-    nearForearmRot
+    nearArmLen,
+    nearBendDeg,
+    nearBendSign
   );
-  const farArmChain = computeTwoBoneArmWorld(
+  const farArmCurve = computeBezierArmGeometry(
     farShoulderWorld.x,
     farShoulderWorld.y,
     farArmLocalRot,
-    farForearmRot
+    farArmLen,
+    farBendDeg,
+    farBendSign
   );
 
   const nearElbowNode: NodeTransform2D = {
-    x: nearArmChain.ex,
-    y: nearArmChain.ey,
-    rotation: nearForearmRot,
+    x: nearArmCurve.midpoint.x,
+    y: nearArmCurve.midpoint.y,
+    rotation: nearArmCurve.tangentAngle,
     scaleX: 1,
     scaleY: 1,
   };
   const farElbowNode: NodeTransform2D = {
-    x: farArmChain.ex,
-    y: farArmChain.ey,
-    rotation: farForearmRot,
+    x: farArmCurve.midpoint.x,
+    y: farArmCurve.midpoint.y,
+    rotation: farArmCurve.tangentAngle,
     scaleX: 1,
     scaleY: 1,
   };
 
   const nearHandNode: NodeTransform2D = {
-    x: nearArmChain.hx,
-    y: nearArmChain.hy,
-    rotation: physics.propAutoLevel ? 0 : nearForearmRot,
+    x: nearArmCurve.hand.x,
+    y: nearArmCurve.hand.y,
+    rotation: physics.propAutoLevel ? 0 : nearArmLocalRot,
     scaleX: 1,
     scaleY: 1,
   };
   const farHandNode: NodeTransform2D = {
-    x: farArmChain.hx,
-    y: farArmChain.hy,
-    rotation: physics.propAutoLevel ? 0 : farForearmRot,
+    x: farArmCurve.hand.x,
+    y: farArmCurve.hand.y,
+    rotation: physics.propAutoLevel ? 0 : farArmLocalRot,
     scaleX: 1,
     scaleY: 1,
   };
 
-  // 04c. Cervical Neck Joint (Bridges Chest Yoke directly to Head Pivot; anchors collars & scarves)
+  // Canonical body-local wardrobe anchor map (shared single source of truth for L03–L14)
+  const anchors = computeCapsuleAnchors(metrics, proportions, spineBend, chestPuff, isFront);
+
+  // 05. Head / Face Node (Follows curved spine + chin tuck/crane headBob + proportional 3/4 yaw bias)
   const headBobY = -expressionFrame.headBob * 5.2;
-  const neckPos = toWorldFromBody(
-    chestFacingBiasX * 0.65,
-    metrics.neckLocalY + headBobY * 0.35 - shoulderShrug * 2.2
-  );
-  const neckJointNode: NodeTransform2D = {
-    x: neckPos.x,
-    y: neckPos.y,
-    rotation: waddleRollRad + spineBend * 0.11,
-    scaleX: 1,
-    scaleY: 1,
-  };
-
-  // 05. Head / Face Node (Follows curved spine + chin tuck/crane headBob + 3/4 yaw bias)
-  const headPos = toWorldFromBody(isFront ? 8.0 : -5.5, metrics.faceLocalY + headBobY);
-  const spineHeadTiltRad = spineBend * 0.14 + (expressionFrame.bodyTilt ?? 0) * 0.08;
+  const headPos = toWorldFromBody(anchors.faceYawOffsetX, metrics.faceLocalY + headBobY);
+  const spineHeadTiltRad = spineBend * 0.14;
   const headTiltRad =
     ((custom ? 0 : pose.headTilt) + proc.headTiltDeg) * DEG_TO_RAD + spineHeadTiltRad;
+  // Gentle feature scale avoids double-multiplying headScale on top of already-scaled headWidth/cheekHalfW
+  const faceFeatureScale = clamp(
+    (anchors.headWidth / 82) * 0.65 + (0.86 + 0.14 * proportions.headScale) * 0.35,
+    0.76,
+    1.18
+  );
   const headFaceNode: NodeTransform2D = {
     x: headPos.x,
     y: headPos.y,
     rotation: waddleRollRad + headTiltRad,
-    scaleX: proportions.headScale,
-    scaleY: proportions.headScale,
+    scaleX: faceFeatureScale,
+    scaleY: faceFeatureScale,
   };
 
   // Face Parallax Look-At (±20% horizontal/vertical shift on Facial Features)
@@ -1466,26 +1290,22 @@ export function evaluateCapsuleRig(
   const faceParallaxX = rawLookX * metrics.cheekHalfW * 0.24 * proportions.faceParallax;
   const faceParallaxY = rawLookY * (metrics.bodyHeight * 0.10) * proportions.faceParallax;
 
-  // 06. Crown Anchor (Headwear / Pom-Pom following curved spine + headBob + hop-landing tip lag)
+  // 06. Crown Anchor (Headwear / Extensions — anchored at hatRim/crownTop without double-scaling headScale!)
   const crownPos = toWorldFromBody(0, metrics.crownLocalY + headBobY * 0.72);
   const crownAnchorNode: NodeTransform2D = {
     x: crownPos.x,
     y: crownPos.y + crownLagY * 0.45,
-    rotation: waddleRollRad + headTiltRad * 0.65 + crownLagRad,
-    scaleX: squashX * (0.76 + 0.24 * proportions.headScale),
-    scaleY: squashY * (0.76 + 0.24 * proportions.headScale),
+    rotation: waddleRollRad + headTiltRad * 0.55 + crownLagRad,
+    scaleX: squashX,
+    scaleY: squashY,
   };
 
   const nodes: Record<CapsuleNodeId, NodeTransform2D> = {
     root: rootNode,
     farFoot: farFootNode,
     nearFoot: nearFootNode,
-    farHip: farHipNode,
-    nearHip: nearHipNode,
-    pelvisCenter: pelvisCenterNode,
     bodyCom: bodyComNode,
     chestCrossbar: chestCrossbarNode,
-    neckJoint: neckJointNode,
     farElbow: farElbowNode,
     nearElbow: nearElbowNode,
     farHand: farHandNode,
@@ -1494,7 +1314,7 @@ export function evaluateCapsuleRig(
     crownAnchor: crownAnchorNode,
   };
 
-  // Build world-ready transforms for all 12 consolidated layers
+  // Build world-ready transforms for all 16 Auto-Depth layers (Spec 2.0)
   const mkLayer = (
     layerId: CapsuleLayerId,
     node: NodeTransform2D,
@@ -1513,55 +1333,84 @@ export function evaluateCapsuleRig(
   const layers: Record<CapsuleLayerId, LayerTransform2D> = {
     L01: mkLayer('L01', rootNode, { scaleX: shadowScale, scaleY: shadowScale }),
     L02: mkLayer('L02', rootNode),
-    L03: mkLayer('L03', headFaceNode, { rotation: headFaceNode.rotation + hairLagRad }),
-    L04: mkLayer('L04', {
+    L03: mkLayer('L03', bodyComNode, {
+      y: bodyComNode.y + headBobY * 0.55 * squashY,
+      rotation: waddleRollRad + headTiltRad * 0.35 + hairLagRad * 0.45,
+    }),
+    L04: mkLayer('L04', farHandNode, {
+      x: farHandNode.x - physics.propSocketX * 0.65,
+      y: farHandNode.y + physics.propSocketY,
+      rotation: (physics.propAutoLevel ? 0 : farArmLocalRot) + (custom ? custom.propTiltDeg * DEG_TO_RAD : 0),
+    }),
+    L05: mkLayer('L05', {
       x: farShoulderWorld.x,
       y: farShoulderWorld.y,
       rotation: farArmLocalRot,
       scaleX: 1,
       scaleY: 1,
     }),
-    L05: mkLayer('L05', bodyComNode),
     L06: mkLayer('L06', bodyComNode),
-    L07: mkLayer('L07', chestCrossbarNode, {
+    L07: mkLayer('L07', bodyComNode),
+    L08: mkLayer('L08', chestCrossbarNode, {
       x: bodyComNode.x,
       y: bodyComNode.y,
-      rotation: waddleRollRad + apronLagRad * 0.45,
+      rotation: waddleRollRad + apronLagRad * 0.38,
       scaleX: squashX,
       scaleY: squashY,
     }),
-    L08: mkLayer('L08', headFaceNode, {
+    L09: mkLayer('L09', chestCrossbarNode, {
+      x: bodyComNode.x,
+      y: bodyComNode.y,
+      rotation: waddleRollRad + apronLagRad * 0.28,
+      scaleX: squashX,
+      scaleY: squashY,
+    }),
+    L10: mkLayer('L10', bodyComNode, {
+      x: bodyComNode.x + faceParallaxX * 0.12,
+      y: bodyComNode.y + headBobY * 0.62 * squashY + faceParallaxY * 0.1,
+      rotation: waddleRollRad + headTiltRad * 0.42,
+    }),
+    L11: mkLayer('L11', headFaceNode, {
       x: headFaceNode.x + faceParallaxX,
       y: headFaceNode.y + faceParallaxY,
     }),
-    L09: mkLayer('L09', headFaceNode, {
-      x: headFaceNode.x + faceParallaxX * 0.45,
-      y: headFaceNode.y + faceParallaxY * 0.35,
-      rotation: headFaceNode.rotation + hairLagRad * 0.4,
+    L12: mkLayer('L12', bodyComNode, {
+      x: bodyComNode.x + faceParallaxX * 0.32,
+      y: bodyComNode.y + headBobY * 0.65 * squashY + faceParallaxY * 0.22,
+      rotation: waddleRollRad + headTiltRad * 0.45 + hairLagRad * 0.25,
     }),
-    L10: mkLayer('L10', crownAnchorNode),
-    L11: mkLayer('L11', {
+    L13: mkLayer('L13', crownAnchorNode, {
+      rotation: crownAnchorNode.rotation + hairLagRad * 0.5,
+    }),
+    L14: mkLayer('L14', crownAnchorNode),
+    L15: mkLayer('L15', {
       x: nearShoulderWorld.x,
       y: nearShoulderWorld.y,
       rotation: nearArmLocalRot,
       scaleX: 1,
       scaleY: 1,
     }),
-    L12: mkLayer('L12', nearHandNode, {
-      x: nearHandNode.x + physics.propSocketX,
-      y: nearHandNode.y + physics.propSocketY,
-      rotation: (physics.propAutoLevel ? 0 : nearForearmRot) + (custom ? custom.propTiltDeg * DEG_TO_RAD : 0),
+    L16: mkLayer('L16', nearHandNode, {
+      x:
+        nearHandNode.x +
+        physics.propSocketX +
+        (isCarryPose ? (isFront ? 13 : 5) : isBreakPose ? (isFront ? 6 : 4) : 0),
+      y:
+        nearHandNode.y +
+        physics.propSocketY +
+        (isCarryPose ? -2 : 0),
+      rotation: (physics.propAutoLevel ? 0 : nearArmLocalRot) + (custom ? custom.propTiltDeg * DEG_TO_RAD : 0),
     }),
   };
 
-  // Forward Orientation Arrow projecting from 05. Head / Face Node along active heading
+  // Forward Orientation Arrow projecting from 05. Head / Face Node along active isometric heading
   // Computed in local unmirrored puppet space so horizontal mirrorX renders NW and SW identically!
   const localHeadingX = 0.88 + rawLookX * 0.14;
   const localHeadingY = (isFront ? 0.34 : -0.36) + rawLookY * 0.18;
   const hLen = Math.hypot(localHeadingX, localHeadingY) || 1;
-  const arrowLen = 28;
-  const arrowOriginX = headFaceNode.x + (isFront ? 17 : 13);
-  const arrowOriginY = headFaceNode.y - (isFront ? 2 : 9);
+  const arrowLen = 48;
+  const arrowOriginX = headFaceNode.x + (isFront ? 10 : 12);
+  const arrowOriginY = headFaceNode.y - (isFront ? 2 : 12);
   const arrowTipX = arrowOriginX + (localHeadingX / hLen) * arrowLen;
   const arrowTipY = arrowOriginY + (localHeadingY / hLen) * arrowLen;
 
@@ -1581,26 +1430,24 @@ export function evaluateCapsuleRig(
     faceParallaxX,
     faceParallaxY,
     hairLagRad,
-    hairTipLagRad,
     apronLagRad,
     crownLagY,
     crownLagRad,
     farFootBobY: proc.farFootBobY,
     nearFootBobY: proc.nearFootBobY,
     footForwardTuckX: proc.footForwardTuckX,
-    farLegBoneAngleRad,
-    nearLegBoneAngleRad,
-    effectiveLegBoneLength,
-    legSeparationDistance,
     spineBend,
     chestPuff,
     shoulderShrug,
     shoulderTwist,
     armCurveNear,
     armCurveFar,
-    nearElbowBendRad,
-    farElbowBendRad,
+    farArmCurve,
+    nearArmCurve,
+    sleeveRule,
+    hairExtensionHiddenByHat: hatEquipped,
     expression: expressionFrame,
+    anchors,
     nodes,
     layers,
     drawOrder: depth.ordered,
@@ -1625,23 +1472,33 @@ export function hitTestCapsuleWardrobeSlot(
   const m = computeCapsuleMetrics(proportions);
   const isFront = frame.orientation === 'FRONT_34';
 
-  // Held Props (L12)
+  // Main-Hand Prop (L16) & Off-Hand Prop (L04)
   if (wardrobe.mainPropStyle !== 'none') {
-    const p = frame.layers.L12;
+    const p = frame.layers.L16;
     if (Math.hypot(lx - p.x, ly - p.y) < 24) return 'mainProp';
   }
   if (wardrobe.offHandPropStyle !== 'none') {
-    const fh = frame.nodes.farHand;
+    const fh = frame.layers.L04;
     if (Math.hypot(lx - fh.x, ly - fh.y) < 22) return 'offHandProp';
   }
 
-  // Headwear (L10)
+  // Headwear (L14)
   const crown = frame.nodes.crownAnchor;
   if (wardrobe.hatStyle !== 'none' && Math.hypot(lx - crown.x, ly - (crown.y + 8)) < 36) {
     return 'headwear';
   }
 
-  // Face & Eyewear (L08) in front views
+  // Hair Extension (L13) when hatless
+  if (
+    !frame.hairExtensionHiddenByHat &&
+    wardrobe.hairExtensionStyle &&
+    wardrobe.hairExtensionStyle !== 'none' &&
+    Math.hypot(lx - crown.x, ly - (crown.y - 6)) < 26
+  ) {
+    return 'hairExtension';
+  }
+
+  // Face & Eyewear (L11) in front views
   const head = frame.nodes.headFace;
   if (isFront && Math.hypot(lx - head.x, ly - head.y) < 26) {
     return wardrobe.eyewearStyle !== 'none' ? 'eyewear' : 'face';
@@ -1655,17 +1512,21 @@ export function hitTestCapsuleWardrobeSlot(
     return wardrobe.footwearStyle !== 'none' ? 'footwear' : 'feet';
   }
 
-  // Capsule Body / Apron / Garment
+  // Capsule Body / Apron / Scarf / Garment
   const com = frame.nodes.bodyCom;
   const dx = (lx - com.x) / (m.baseHalfW * 1.15);
   const dy = (ly - com.y) / (m.bodyHeight * 0.56);
   if (dx * dx + dy * dy <= 1.05) {
-    if (ly > com.y - 6 && wardrobe.apronStyle !== 'none') return 'apron';
     if (wardrobe.scarfOrBagStyle !== 'none' && Math.abs(ly - frame.nodes.chestCrossbar.y) < 14) {
       return 'scarfOrBag';
     }
+    if (ly > com.y - 6 && wardrobe.apronStyle !== 'none') return 'apron';
+    if (wardrobe.bottomStyle && wardrobe.bottomStyle !== 'none' && ly > com.y + 22) return 'bottom';
     if (wardrobe.garmentStyle !== 'none' && ly > com.y - 16) return 'garment';
     if (!isFront && wardrobe.hairBackStyle !== 'none' && ly < com.y + 12) return 'hairBack';
+    if (wardrobe.hairCrownStyle && wardrobe.hairCrownStyle !== 'none' && ly < com.y - 12) {
+      return 'hairCrown';
+    }
     return 'woolBase';
   }
 

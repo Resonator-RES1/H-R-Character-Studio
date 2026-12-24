@@ -15,6 +15,7 @@ import {
   DEFAULT_PHYSICS,
   DEFAULT_POSE,
   DEFAULT_PROPORTIONS,
+  DIRECTION_META,
   DIRECTIONS,
   RIG_VERSION,
   VECTOR_PATTERNS,
@@ -63,83 +64,6 @@ interface WardrobeCatalogInspectorProps {
 
 type BaseMode = 'mannequin' | 'character';
 type GridDirectionMode = 'AUTO' | Direction4;
-
-const FRIENDLY_DIR_SHORT: Record<Direction4, string> = {
-  NE: 'Back R',
-  NW: 'Back L',
-  SE: 'Front R',
-  SW: 'Front L',
-};
-
-const FRIENDLY_DIR_LONG: Record<Direction4, string> = {
-  NE: 'Back Right',
-  NW: 'Back Left',
-  SE: 'Front Right',
-  SW: 'Front Left',
-};
-
-const FRIENDLY_SLOT_LABELS: Record<WardrobeSlotId, string> = {
-  bodyArchetype: 'Body Shape',
-  headwear: 'Hat',
-  hairFront: 'Bangs',
-  hairSide: 'Side Hair',
-  hairExtension: 'Top Hair',
-  hairAccessory: 'Clips',
-  hairBack: 'Back Hair',
-  face: 'Expression',
-  eyewear: 'Glasses',
-  facialHair: 'Beard & Mustache',
-  faceDetail: 'Face Marks',
-  garment: 'Top',
-  outerwear: 'Jacket',
-  apron: 'Apron',
-  neckwear: 'Collar & Tie',
-  waistBelt: 'Belt',
-  scarfOrBag: 'Scarf & Bag',
-  footwear: 'Shoes',
-  legwear: 'Socks',
-  woolBase: 'Skin & Fur',
-  feet: 'Foot Color',
-  mainProp: 'Right Hand',
-  offHandProp: 'Left Hand',
-  wristwear: 'Gloves',
-};
-
-const FRIENDLY_LAYER_LABELS: Record<string, string> = {
-  L01: 'Floor Shadow',
-  L02: 'Feet',
-  L03: 'Back Hair',
-  L04: 'Back Arm',
-  L05: 'Body',
-  L06: 'Clothes',
-  L07: 'Apron & Scarf',
-  L08: 'Face',
-  L09: 'Bangs & Front Hair',
-  L10: 'Hat',
-  L11: 'Front Arm',
-  L12: 'Held Item',
-};
-
-function getFriendlySlotLabel(slotId: WardrobeSlotId, fallback: string): string {
-  return FRIENDLY_SLOT_LABELS[slotId] ?? fallback.replace(/\s*\(L\d+\)$/, '');
-}
-
-function getFriendlyNodeName(raw: string): string {
-  const lower = raw.toLowerCase();
-  if (lower.includes('crown')) return 'Top of head';
-  if (lower.includes('face')) return 'Face';
-  if (lower.includes('head')) return 'Head';
-  if (lower.includes('neck')) return 'Neck';
-  if (lower.includes('hand') || lower.includes('prop') || lower.includes('arm')) return 'Hands & arms';
-  if (lower.includes('foot') || lower.includes('feet') || lower.includes('root')) return 'Feet & ground';
-  if (lower.includes('torso') || lower.includes('body') || lower.includes('com')) return 'Body';
-  return raw.replace(/_/g, ' ');
-}
-
-function getFriendlyCategoryLabel(catId: WardrobeCategoryId, fallback: string): string {
-  if (catId === 'BASE_NUBS') return 'Skin';
-  return fallback;
-}
 
 // Shared offscreen canvas + true LRU cache + single shared IntersectionObserver
 let sharedThumbCanvas: HTMLCanvasElement | null = null;
@@ -344,7 +268,7 @@ const CatalogThumb = React.memo(function CatalogThumb({
       {src ? (
         <img
           src={src}
-          alt={`${entry.label} (${FRIENDLY_DIR_SHORT[direction]})`}
+          alt={`${entry.label} (${DIRECTION_META[direction].shortLabel})`}
           className="w-full h-full object-contain pointer-events-none select-none"
           draggable={false}
         />
@@ -353,17 +277,17 @@ const CatalogThumb = React.memo(function CatalogThumb({
       )}
       {showAutoAngleTag && (
         <span
-          className={`absolute top-1.5 right-1.5 text-[9.5px] font-medium pointer-events-none ${
-            isRearDir ? 'text-[#E3B261]' : 'text-[#F7F1E5]/40'
+          className={`absolute top-1.5 right-1.5 text-[9.5px] font-mono font-semibold pointer-events-none ${
+            isRearDir ? 'text-[#E3B261]' : 'text-[#F7F1E5]/38'
           }`}
         >
-          {isRearDir ? 'Back' : 'Front'}
+          {direction}
         </span>
       )}
       {entry.culledInRear && isRearDir && (
-        <div className="absolute inset-0 bg-[#0B1213]/72 flex flex-col items-center justify-center gap-1 text-[10.5px] text-[#F7F1E5]/70">
+        <div className="absolute inset-0 bg-[#0B1213]/72 flex flex-col items-center justify-center gap-1 text-[10.5px] text-[#F7F1E5]/65">
           <EyeOff className="w-3.5 h-3.5" />
-          <span>Hidden on back</span>
+          <span>Culled in {direction}</span>
         </div>
       )}
     </div>
@@ -442,16 +366,16 @@ function PieceTurnaroundCanvas({ preset, animateWalk, culledInRear }: Turnaround
         });
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.font = '600 10px "DM Sans", sans-serif';
+        ctx.font = '600 10px "JetBrains Mono", monospace';
         ctx.fillStyle = isRear ? '#E3B261' : '#7DD4C8';
         ctx.textAlign = 'left';
-        ctx.fillText(FRIENDLY_DIR_SHORT[dir], col * cellW + 9, row * cellH + 16);
+        ctx.fillText(dir, col * cellW + 9, row * cellH + 16);
 
         ctx.font = '400 10px "DM Sans", sans-serif';
         ctx.fillStyle = 'rgba(247, 241, 229, 0.45)';
         ctx.textAlign = 'right';
         ctx.fillText(
-          isRear && culledInRear ? 'Hidden' : '',
+          isRear ? (culledInRear ? 'Culled' : 'Back') : 'Front',
           (col + 1) * cellW - 9,
           row * cellH + 16
         );
@@ -511,7 +435,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
   const [previewMedium, setPreviewMedium] = useState<ColorMediumId>(
     wardrobe.colorMedium ?? 'felted_wool'
   );
-  const [activePaletteId, setActivePaletteId] = useState<SwatchPaletteId>('hearth_roast');
+  const [activePaletteId, setActivePaletteId] = useState<SwatchPaletteId>('roast_and_glow');
   const [animateWalk, setAnimateWalk] = useState(false);
 
   const [selectedPieceKey, setSelectedPieceKey] = useState<string>(
@@ -627,7 +551,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
 
     if (selectedEntry.slotId === 'bodyArchetype') {
       onSelectBodyArchetype(selectedEntry.pieceId as BodyArchetypeId);
-      onToast(`Switched to ${selectedEntry.label}`);
+      onToast(`Applied ${selectedEntry.label} archetype`);
       return;
     }
 
@@ -636,7 +560,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
         [selectedEntry.colorKey]: testColorHex ?? selectedEntry.defaultColorHex,
         colorMedium: previewMedium,
       } as Partial<CapsuleWardrobeConfig>);
-      onToast(`Used ${selectedEntry.label}`);
+      onToast(`Applied ${selectedEntry.label}`);
       return;
     }
     if (!selectedEntry.styleKey) return;
@@ -645,7 +569,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
       onUpdateWardrobe({
         [selectedEntry.styleKey]: 'none',
       } as Partial<CapsuleWardrobeConfig>);
-      onToast(`Took off ${selectedEntry.label}`);
+      onToast(`Removed ${selectedEntry.label}`);
       return;
     }
 
@@ -662,7 +586,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
       (patch as Record<string, unknown>)[selectedEntry.patternKey] = nextPattern;
     }
     onUpdateWardrobe(patch);
-    onToast(`Put on ${selectedEntry.label}`);
+    onToast(`Equipped ${selectedEntry.label}`);
   };
 
   const handleCopyPieceSpec = async () => {
@@ -686,9 +610,9 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
     const json = JSON.stringify(spec, null, 2);
     try {
       await navigator.clipboard.writeText(json);
-      onToast(`Copied details for ${selectedEntry.label}`);
+      onToast(`Copied spec for ${selectedEntry.label}`);
     } catch {
-      onToast('Could not copy right now');
+      onToast('Clipboard unavailable');
     }
   };
 
@@ -743,8 +667,8 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
           {onBackToWardrobe && (
             <div
               role="tablist"
-              aria-label="Browse view"
-              className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0B1213]"
+              aria-label="Customize mode"
+              className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0B1213] border border-white/[0.06]"
             >
               <button
                 type="button"
@@ -753,7 +677,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                 onClick={onBackToWardrobe}
                 className="py-1.5 px-2 rounded-md text-xs font-medium text-[#F7F1E5]/55 hover:text-[#F7F1E5] transition-colors whitespace-nowrap"
               >
-                Customize
+                Wardrobe
               </button>
               <button
                 type="button"
@@ -761,24 +685,24 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                 aria-selected="true"
                 className="py-1.5 px-2 rounded-md bg-[#1D2E30] text-xs font-medium text-[#F7F1E5] whitespace-nowrap"
               >
-                Browse All
+                Catalog
               </button>
             </div>
           )}
           <div className="flex items-baseline justify-between gap-2">
-            <h1 className="text-sm font-semibold text-[#F7F1E5]">All Items</h1>
-            <span className="text-[11px] tabular-nums text-[#F7F1E5]/50">
-              {WARDROBE_CATALOG.length} total
+            <h1 className="text-sm font-semibold text-[#F7F1E5]">Wardrobe Catalog</h1>
+            <span className="text-[11px] font-mono tabular-nums text-[#F7F1E5]/50">
+              {WARDROBE_CATALOG.length} unique
             </span>
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#F7F1E5]/40 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label="Search all items"
+              aria-label="Search wardrobe catalog"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Find hats, shoes..."
+              placeholder="Filter piece, hair, apron, L03..."
               className="w-full pl-8 pr-7 py-1.5 rounded-md bg-[#0B1213] border border-white/[0.1] text-xs text-[#F7F1E5] placeholder:text-[#F7F1E5]/35"
             />
             {searchQuery && (
@@ -808,8 +732,8 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                 : 'text-[#F7F1E5]/70 hover:bg-white/[0.05] hover:text-[#F7F1E5]'
             }`}
           >
-            <span>Everything</span>
-            <span className="tabular-nums text-[11px] text-[#F7F1E5]/45">
+            <span>All Pieces</span>
+            <span className="font-mono tabular-nums text-[11px] text-[#F7F1E5]/45">
               {WARDROBE_CATALOG.length}
             </span>
           </button>
@@ -830,15 +754,15 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                       : 'text-[#F7F1E5]/85 hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span>{getFriendlyCategoryLabel(cat.id, cat.label)}</span>
-                  <span className="tabular-nums text-[11px] text-[#F7F1E5]/45">
+                  <span>{cat.label}</span>
+                  <span className="font-mono tabular-nums text-[11px] text-[#F7F1E5]/45">
                     {countsByCategory.get(cat.id) ?? 0}
                   </span>
                 </button>
                 <div className="pl-2.5 space-y-0.5">
                   {cat.slots.map((slot) => {
                     const isActive = selectedSlot === slot.id;
-                    const cleanLabel = getFriendlySlotLabel(slot.id, slot.label);
+                    const cleanLabel = slot.label.replace(/\s*\(L\d+\)$/, '');
                     return (
                       <button
                         key={slot.id}
@@ -854,7 +778,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                         }`}
                       >
                         <span className="truncate">{cleanLabel}</span>
-                        <span className="tabular-nums text-[10.5px] text-[#F7F1E5]/40 shrink-0">
+                        <span className="font-mono tabular-nums text-[10.5px] text-[#F7F1E5]/40 shrink-0">
                           {countsBySlot.get(slot.id) ?? 0}
                         </span>
                       </button>
@@ -896,7 +820,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                   : 'text-[#F7F1E5]/60 bg-[#0B1213]'
               }`}
             >
-              {getFriendlyCategoryLabel(cat.id, cat.label)}
+              {cat.label}
             </button>
           ))}
         </div>
@@ -911,17 +835,14 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
           <div className="flex items-center gap-2 text-xs text-[#F7F1E5]/70 min-w-0">
             <span className="font-medium text-[#F7F1E5] truncate">
               {selectedSlot !== 'ALL'
-                ? getFriendlySlotLabel(selectedSlot, filteredPieces[0]?.slotLabel ?? 'Group')
+                ? filteredPieces[0]?.slotLabel ?? 'Slot'
                 : selectedCategory === 'ALL'
-                  ? 'Everything'
-                  : getFriendlyCategoryLabel(
-                      selectedCategory,
-                      WARDROBE_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''
-                    )}
+                  ? 'All Categories'
+                  : WARDROBE_CATEGORIES.find((c) => c.id === selectedCategory)?.label}
             </span>
             <span aria-hidden="true" className="text-[#F7F1E5]/30">·</span>
-            <span className="tabular-nums text-[11px] text-[#F7F1E5]/55 whitespace-nowrap">
-              {filteredPieces.length} items
+            <span className="font-mono tabular-nums text-[11px] text-[#F7F1E5]/55 whitespace-nowrap">
+              {filteredPieces.length} silhouettes
             </span>
           </div>
 
@@ -929,8 +850,8 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
             {/* Base Preview Mode */}
             <div
               role="group"
-              aria-label="Preview on"
-              className="flex items-center p-0.5 rounded-md bg-[#0B1213]"
+              aria-label="Preview base mode"
+              className="flex items-center p-0.5 rounded-md bg-[#0B1213] border border-white/[0.07]"
             >
               <button
                 type="button"
@@ -941,7 +862,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                     : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                 }`}
               >
-                Plain Body
+                Bare Base
               </button>
               <button
                 type="button"
@@ -952,19 +873,19 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                     : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                 }`}
               >
-                Current Look
+                On Character
               </button>
             </div>
 
-            {/* Grid Facing Angle */}
+            {/* Grid Facing Angle: Auto (NE for Back Hair & Packs) + NE/NW/SE/SW */}
             <div
               role="group"
-              aria-label="Preview angle"
-              className="flex items-center p-0.5 rounded-md bg-[#0B1213]"
+              aria-label="Catalog thumbnail angle"
+              className="flex items-center p-0.5 rounded-md bg-[#0B1213] border border-white/[0.07]"
             >
               <button
                 type="button"
-                title="Shows the best angle for each item — back view for back hair and bags, front view for everything else"
+                title="Automatically shows NE rear view for Back Hair & Backpacks, SE front view for front items"
                 onClick={() => setGridDirection('AUTO')}
                 className={`px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
                   gridDirection === 'AUTO'
@@ -979,22 +900,22 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                   key={dir}
                   type="button"
                   onClick={() => setGridDirection(dir)}
-                  className={`px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  className={`px-2 py-1 rounded text-[11px] font-mono transition-colors ${
                     gridDirection === dir
                       ? 'bg-[#1D2E30] text-[#7DD4C8] font-semibold'
                       : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                   }`}
                 >
-                  {FRIENDLY_DIR_SHORT[dir]}
+                  {dir}
                 </button>
               ))}
             </div>
 
-            {/* Art Style Preview */}
+            {/* Artistic Medium Preview */}
             <div
               role="group"
-              aria-label="Preview art style"
-              className="hidden xl:flex items-center p-0.5 rounded-md bg-[#0B1213]"
+              aria-label="Catalog color medium"
+              className="hidden xl:flex items-center p-0.5 rounded-md bg-[#0B1213] border border-white/[0.07]"
             >
               {COLOR_MEDIUMS.map((m) => (
                 <button
@@ -1016,7 +937,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
               ))}
               <button
                 type="button"
-                title="Plain grey shape preview"
+                title="Greyscale clay form study"
                 onClick={() => setGridFinish('GREYSCALE_STUDY')}
                 className={`px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
                   gridFinish === 'GREYSCALE_STUDY'
@@ -1024,7 +945,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                     : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                 }`}
               >
-                Plain Clay
+                Clay
               </button>
             </div>
           </div>
@@ -1034,9 +955,9 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-7">
           {groupedBySlot.length === 0 ? (
             <div className="h-full min-h-[220px] flex flex-col items-center justify-center gap-3 text-center px-6">
-              <p className="text-sm font-medium text-[#F7F1E5]/75">No matching items</p>
+              <p className="text-sm font-medium text-[#F7F1E5]/75">No matching wardrobe pieces</p>
               <p className="text-xs text-[#F7F1E5]/45 max-w-xs">
-                Try clearing your search or picking another group on the left.
+                Try clearing your search filter or picking another category from the left rail.
               </p>
               <button
                 type="button"
@@ -1047,7 +968,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                 }}
                 className="px-3.5 py-1.5 rounded-md bg-[#1D2E30] hover:bg-[#273E40] text-xs font-medium text-[#F7F1E5] transition-colors"
               >
-                Show Everything
+                Show All Pieces
               </button>
             </div>
           ) : (
@@ -1055,18 +976,17 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
               <div key={group.slotId} className="space-y-2.5">
                 <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
                   <div className="flex items-baseline gap-2">
-                    <h2 className="text-xs font-semibold text-[#F7F1E5]">
-                      {getFriendlySlotLabel(group.slotId, group.slotLabel)}
-                    </h2>
+                    <h2 className="text-xs font-semibold text-[#F7F1E5]">{group.slotLabel}</h2>
+                    <span className="text-[11px] font-mono text-[#F7F1E5]/45">{group.layerId}</span>
                     {group.isRearSlot && gridDirection === 'AUTO' && (
                       <>
                         <span aria-hidden="true" className="text-[#F7F1E5]/25">·</span>
-                        <span className="text-[11px] text-[#E3B261]/85">Back View</span>
+                        <span className="text-[11px] text-[#E3B261]/85">NE Rear View</span>
                       </>
                     )}
                   </div>
-                  <span className="tabular-nums text-[11px] text-[#F7F1E5]/40">
-                    {group.entries.length} {group.entries.length === 1 ? 'item' : 'items'}
+                  <span className="text-[11px] font-mono tabular-nums text-[#F7F1E5]/40">
+                    {group.entries.length} {group.entries.length === 1 ? 'piece' : 'pieces'}
                   </span>
                 </div>
 
@@ -1112,20 +1032,18 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                             </span>
                             {isEquipped && (
                               <span className="text-[10px] font-medium text-[#E88867] shrink-0">
-                                On
+                                Active
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-[10.5px] text-[#F7F1E5]/48 truncate">
+                          <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#F7F1E5]/48 truncate">
                             {entry.defaultColorHex && (
                               <span
                                 className="w-2.5 h-2.5 rounded-[2px] border border-white/20 shrink-0"
                                 style={{ backgroundColor: entry.defaultColorHex }}
                               />
                             )}
-                            <span className="truncate">
-                              {getFriendlySlotLabel(entry.slotId, entry.slotLabel)}
-                            </span>
+                            <span className="truncate">{entry.pieceId}</span>
                           </div>
                         </div>
                       </button>
@@ -1150,8 +1068,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
         <div className="shrink-0 px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] text-[#F7F1E5]/50 truncate">
-              {getFriendlyCategoryLabel(selectedEntry.categoryId, selectedEntry.categoryLabel)} ·{' '}
-              {getFriendlySlotLabel(selectedEntry.slotId, selectedEntry.slotLabel)}
+              {selectedEntry.categoryLabel} · {selectedEntry.slotLabel}
             </div>
             <h2 className="text-sm font-semibold text-[#F7F1E5] truncate">
               {selectedEntry.label}
@@ -1159,7 +1076,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
           </div>
           <button
             type="button"
-            aria-label="Close item details"
+            aria-label="Close piece details"
             onClick={() => setShowMobileDetail(false)}
             className="lg:hidden p-1.5 rounded-md text-[#F7F1E5]/65 hover:text-[#F7F1E5] hover:bg-white/10"
           >
@@ -1168,20 +1085,22 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
-          {/* Live 4-Angle Preview */}
+          {/* Live 4-Angle Turnaround Preview */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[#F7F1E5]/55">4-Angle View</span>
+              <span className="text-[11px] font-medium text-[#F7F1E5]/55">
+                4-Angle Turnaround
+              </span>
               <button
                 type="button"
                 onClick={() => setAnimateWalk((v) => !v)}
-                className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
                   animateWalk
-                    ? 'bg-[#52B3A6]/20 text-[#8AE0D4]'
-                    : 'bg-[#0B1213] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
+                    ? 'bg-[#52B3A6]/20 border-[#52B3A6]/70 text-[#8AE0D4]'
+                    : 'bg-[#0B1213] border-white/[0.08] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
                 }`}
               >
-                {animateWalk ? 'Stop' : 'Try Walk'}
+                {animateWalk ? 'Stop Walk' : 'Test Walk'}
               </button>
             </div>
             <PieceTurnaroundCanvas
@@ -1201,33 +1120,33 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
               <Check className="w-3.5 h-3.5 shrink-0" />
               {selectedEntry.slotId === 'bodyArchetype'
                 ? equippedOnCurrent
-                  ? 'Current Shape'
-                  : 'Use Shape'
+                  ? 'Active Archetype'
+                  : 'Apply Archetype'
                 : selectedEntry.isSwatch
-                  ? 'Use Color'
+                  ? 'Apply Swatch'
                   : equippedOnCurrent &&
                       !testColorHex &&
                       !testPattern &&
                       previewMedium === (wardrobe.colorMedium ?? 'felted_wool')
-                    ? 'Take Off'
-                    : 'Wear Item'}
+                    ? 'Unequip Piece'
+                    : 'Equip Piece'}
             </button>
             <button
               type="button"
               onClick={handleCopyPieceSpec}
-              title="Copy item details"
-              aria-label="Copy item details"
+              title="Copy piece metadata JSON"
+              aria-label="Copy piece spec JSON"
               className="p-2 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-white/[0.1] text-[#F7F1E5]/75 hover:text-[#F7F1E5] transition-colors"
             >
               <Copy className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Art Style & Color */}
+          {/* Artistic Color Medium & Swatch Studio */}
           <div className="space-y-3.5 pt-3 border-t border-white/[0.07]">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#F7F1E5]/55">Art Style</span>
+                <span className="text-[#F7F1E5]/55">Color Medium</span>
                 <span className="text-[#F7F1E5]/75">
                   {COLOR_MEDIUMS.find((m) => m.id === previewMedium)?.label}
                 </span>
@@ -1244,10 +1163,10 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                         setPreviewMedium(m.id);
                         setGridFinish('FELTED_WOOL');
                       }}
-                      className={`py-1.5 px-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      className={`py-1.5 px-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#1D2E30] text-[#F7F1E5] ring-1 ring-[#52B3A6]/60'
-                          : 'bg-[#0E1617] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                          ? 'bg-[#1D2E30] border-[#52B3A6]/70 text-[#F7F1E5]'
+                          : 'bg-[#0E1617] border-white/[0.06] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                       }`}
                     >
                       {m.shortLabel}
@@ -1261,13 +1180,13 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-[#F7F1E5]/55 truncate">
-                    {matchedSwatch ? matchedSwatch.name : 'Try a color'}
+                    {matchedSwatch ? matchedSwatch.name : 'Test Color'}
                   </span>
-                  <label className="flex items-center gap-1.5 text-[#F7F1E5]/70 cursor-pointer shrink-0">
-                    <span>Pick</span>
+                  <label className="flex items-center gap-1.5 font-mono tabular-nums text-[#F7F1E5]/75 cursor-pointer shrink-0">
+                    <span>{(effectiveColorHex ?? '#FFFFFF').toUpperCase()}</span>
                     <input
                       type="color"
-                      aria-label="Custom color"
+                      aria-label="Custom test color"
                       value={effectiveColorHex ?? '#C85A38'}
                       onChange={(e) => setTestColorHex(e.target.value)}
                       className="w-4 h-4 bg-transparent border-0 cursor-pointer"
@@ -1275,8 +1194,8 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                   </label>
                 </div>
 
-                {/* Palette Tabs */}
-                <div className="grid grid-cols-6 gap-1 p-0.5 rounded-md bg-[#0B1213]">
+                {/* 6-Palette Tabs */}
+                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0B1213] border border-white/[0.06]">
                   {ARTIST_COLOR_PALETTES.map((pal) => {
                     const active = pal.id === activePalette.id;
                     return (
@@ -1328,7 +1247,7 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
 
             {selectedEntry.patternKey && (
               <div className="space-y-1.5">
-                <div className="text-[11px] text-[#F7F1E5]/55">Material</div>
+                <div className="text-[11px] text-[#F7F1E5]/55">Test Fabric Texture</div>
                 <div className="grid grid-cols-5 gap-1">
                   {VECTOR_PATTERNS.map((pat) => {
                     const active = effectivePattern === pat.id;
@@ -1338,10 +1257,10 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
                         type="button"
                         title={pat.label}
                         onClick={() => setTestPattern(pat.id)}
-                        className={`py-1.5 px-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`py-1.5 px-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                           active
-                            ? 'bg-[#1D2E30] text-[#F7F1E5] ring-1 ring-[#52B3A6]/60'
-                            : 'bg-[#0E1617] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                            ? 'bg-[#1D2E30] border-[#52B3A6]/70 text-[#F7F1E5]'
+                            : 'bg-[#0E1617] border-white/[0.06] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                         }`}
                       >
                         {pat.shortLabel}
@@ -1353,57 +1272,61 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
             )}
           </div>
 
-          {/* Item Details */}
+          {/* Unboxed Rig Contract Specification Table */}
           <div className="pt-3 border-t border-white/[0.07] space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-[11px] font-semibold text-[#F7F1E5]/75">Item Info</h3>
+              <h3 className="text-[11px] font-semibold text-[#F7F1E5]/75">Rig Specification</h3>
               <button
                 type="button"
                 onClick={() => onJumpToSlotEditor(selectedEntry.slotId)}
                 className="text-[11px] font-medium text-[#7DD4C8] hover:underline"
               >
-                Open Editor
+                Open in Wardrobe
               </button>
             </div>
             <dl className="divide-y divide-white/[0.06] text-xs">
               <div className="py-1.5 flex items-center justify-between gap-2">
-                <dt className="text-[#F7F1E5]/50">Best Angle</dt>
-                <dd className="text-[#F7F1E5]">
-                  {FRIENDLY_DIR_LONG[selectedEntry.recommendedDirection]}
+                <dt className="text-[#F7F1E5]/50">Showcase Angle</dt>
+                <dd className="font-mono text-[#F7F1E5]">
+                  {selectedEntry.recommendedDirection} ·{' '}
+                  {selectedEntry.isRearShowcase ? 'Rear-Primary' : 'Front-Primary'}
                 </dd>
               </div>
               <div className="py-1.5 flex items-center justify-between gap-2">
-                <dt className="text-[#F7F1E5]/50">Body Area</dt>
-                <dd className="text-[#F7F1E5]">
-                  {FRIENDLY_LAYER_LABELS[selectedEntry.layerId] ?? selectedEntry.layer.label}
+                <dt className="text-[#F7F1E5]/50">Piece ID</dt>
+                <dd className="font-mono text-[#F7F1E5] truncate">{selectedEntry.pieceId}</dd>
+              </div>
+              <div className="py-1.5 flex items-center justify-between gap-2">
+                <dt className="text-[#F7F1E5]/50">Layer</dt>
+                <dd className="font-mono text-[#F7F1E5]">
+                  {selectedEntry.layerId} · {selectedEntry.layer.label}
                 </dd>
               </div>
               <div className="py-1.5 flex items-center justify-between gap-2">
-                <dt className="text-[#F7F1E5]/50">Moves With</dt>
-                <dd className="text-[#F7F1E5]">
-                  {getFriendlyNodeName(selectedEntry.layer.attachedNode)}
-                </dd>
+                <dt className="text-[#F7F1E5]/50">Attached Node</dt>
+                <dd className="font-mono text-[#F7F1E5]">{selectedEntry.layer.attachedNode}</dd>
               </div>
               <div className="py-1.5 flex items-center justify-between gap-2">
-                <dt className="text-[#F7F1E5]/50">Back View</dt>
-                <dd className="text-[#F7F1E5]">
-                  {selectedEntry.layer.backZ === null ? 'Hidden' : 'Shown'}
+                <dt className="text-[#F7F1E5]/50">Depth Order</dt>
+                <dd className="font-mono tabular-nums text-[#F7F1E5]">
+                  Front Z{selectedEntry.layer.frontZ} · Back{' '}
+                  {selectedEntry.layer.backZ === null ? 'Culled' : `Z${selectedEntry.layer.backZ}`}
                 </dd>
               </div>
               {selectedEntry.defaultPattern && (
                 <div className="py-1.5 flex items-center justify-between gap-2">
-                  <dt className="text-[#F7F1E5]/50">Default Material</dt>
+                  <dt className="text-[#F7F1E5]/50">Default Fabric</dt>
                   <dd className="text-[#F7F1E5]">{getPatternLabel(selectedEntry.defaultPattern)}</dd>
                 </div>
               )}
               <div className="py-2 space-y-1">
-                <dt className="text-[#F7F1E5]/50">How It Looks</dt>
+                <dt className="text-[#F7F1E5]/50">Directional Wrap</dt>
                 <dd className="text-[11.5px] leading-relaxed text-[#F7F1E5]/80">
                   {selectedEntry.facingBehavior}
                 </dd>
               </div>
               <div className="py-2 space-y-1">
-                <dt className="text-[#F7F1E5]/50">How It Moves</dt>
+                <dt className="text-[#F7F1E5]/50">Motion Hook</dt>
                 <dd className="text-[11.5px] leading-relaxed text-[#F7F1E5]/80">
                   {selectedEntry.layer.physicsHook}
                 </dd>
@@ -1411,14 +1334,14 @@ export const WardrobeCatalogInspector = React.memo(function WardrobeCatalogInspe
             </dl>
           </div>
 
-          {/* Characters Wearing This Item */}
+          {/* Cast Presets Using This Piece */}
           <div className="pt-3 border-t border-white/[0.07] space-y-2">
             <h3 className="text-[11px] font-semibold text-[#F7F1E5]/75">
-              Worn By ({presetsUsingPiece.length})
+              Used by Cast ({presetsUsingPiece.length})
             </h3>
             {presetsUsingPiece.length === 0 ? (
               <p className="text-xs text-[#F7F1E5]/45">
-                Not worn by any starter or saved character yet.
+                Not currently worn by any built-in or saved preset.
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">

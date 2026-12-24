@@ -1,6 +1,6 @@
 {
   "name": "Hearth & Roast Puppet Studio",
-  "description": "A bespoke pure-SVG 2D chibi puppet studio with 4-way isometric turnaround, 2-bone IK rigging, spring physics, and modular character customization.",
+  "description": "A unified diorama asset studio for authoring cutaway room architecture, 3D café props, and procedural material swatch packs.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

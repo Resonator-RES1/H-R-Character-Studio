@@ -5,17 +5,116 @@
  * generated adapter templates are fully verifiable in automated unit tests.
  */
 
-import { CAST_PRESETS, RIG_VERSION } from '../constants';
-import type { CapsuleRigPreset } from '../types';
-import {
-  buildStoreZip,
-  computeCrc32,
-  type ZipEntryInput,
-} from '../../shell/zipStore';
+import { CAST_PRESETS, RIG_VERSION } from '../../puppetEngine/constants';
+import type { CapsuleRigPreset } from '../../puppetEngine/types';
 
-export { buildStoreZip, computeCrc32, type ZipEntryInput };
+export interface ZipEntryInput {
+  path: string;
+  content: string | Uint8Array;
+}
 
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
 
+export function computeCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** Deterministic uncompressed (STORE) ZIP builder with UTF-8 filename support */
+export function buildStoreZip(entries: ZipEntryInput[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const normalized = entries.map((e) => {
+    const nameBytes = encoder.encode(e.path);
+    const dataBytes = typeof e.content === 'string' ? encoder.encode(e.content) : e.content;
+    const crc = computeCrc32(dataBytes);
+    return { nameBytes, dataBytes, crc };
+  });
+
+  // Deterministic DOS timestamp (2026-01-01 00:00:00)
+  const dosTime = 0;
+  const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
+  const utf8Flag = 0x0800;
+
+  let localTotalSize = 0;
+  let centralTotalSize = 0;
+  for (const item of normalized) {
+    localTotalSize += 30 + item.nameBytes.length + item.dataBytes.length;
+    centralTotalSize += 46 + item.nameBytes.length;
+  }
+
+  const totalSize = localTotalSize + centralTotalSize + 22;
+  const out = new Uint8Array(totalSize);
+  const view = new DataView(out.buffer);
+
+  const offsets: number[] = [];
+  let offset = 0;
+
+  for (const item of normalized) {
+    offsets.push(offset);
+    view.setUint32(offset + 0, 0x04034b50, true); // Local file header signature
+    view.setUint16(offset + 4, 20, true); // Version needed to extract (2.0)
+    view.setUint16(offset + 6, utf8Flag, true); // UTF-8 filename flag
+    view.setUint16(offset + 8, 0, true); // Compression method: 0 = STORE
+    view.setUint16(offset + 10, dosTime, true);
+    view.setUint16(offset + 12, dosDate, true);
+    view.setUint32(offset + 14, item.crc, true);
+    view.setUint32(offset + 18, item.dataBytes.length, true);
+    view.setUint32(offset + 22, item.dataBytes.length, true);
+    view.setUint16(offset + 26, item.nameBytes.length, true);
+    view.setUint16(offset + 28, 0, true);
+    out.set(item.nameBytes, offset + 30);
+    out.set(item.dataBytes, offset + 30 + item.nameBytes.length);
+    offset += 30 + item.nameBytes.length + item.dataBytes.length;
+  }
+
+  const centralStart = offset;
+  for (let i = 0; i < normalized.length; i++) {
+    const item = normalized[i];
+    view.setUint32(offset + 0, 0x02014b50, true); // Central directory signature
+    view.setUint16(offset + 4, 20, true);
+    view.setUint16(offset + 6, 20, true);
+    view.setUint16(offset + 8, utf8Flag, true);
+    view.setUint16(offset + 10, 0, true);
+    view.setUint16(offset + 12, dosTime, true);
+    view.setUint16(offset + 14, dosDate, true);
+    view.setUint32(offset + 16, item.crc, true);
+    view.setUint32(offset + 20, item.dataBytes.length, true);
+    view.setUint32(offset + 24, item.dataBytes.length, true);
+    view.setUint16(offset + 28, item.nameBytes.length, true);
+    view.setUint16(offset + 30, 0, true);
+    view.setUint16(offset + 32, 0, true);
+    view.setUint16(offset + 34, 0, true);
+    view.setUint16(offset + 36, 0, true);
+    view.setUint32(offset + 38, 0, true);
+    view.setUint32(offset + 42, offsets[i], true);
+    out.set(item.nameBytes, offset + 46);
+    offset += 46 + item.nameBytes.length;
+  }
+
+  view.setUint32(offset + 0, 0x06054b50, true); // End of central directory
+  view.setUint16(offset + 4, 0, true);
+  view.setUint16(offset + 6, 0, true);
+  view.setUint16(offset + 8, normalized.length, true);
+  view.setUint16(offset + 10, normalized.length, true);
+  view.setUint32(offset + 12, centralTotalSize, true);
+  view.setUint32(offset + 16, centralStart, true);
+  view.setUint16(offset + 20, 0, true);
+
+  return out;
+}
 
 export function buildStyle4AdapterSource(): string {
   return `/**
@@ -34,13 +133,7 @@ import {
   evaluateCapsuleRig,
   stepCapsuleSprings,
 } from './capsuleEngine';
-import { CAST_PRESETS } from './constants';
-import { DEFAULT_EXPRESSION } from './expressionEngine';
-import {
-  createExpressionInferenceState,
-  stepExpressionInference,
-  type ExpressionInferenceState,
-} from './expressionInference';
+import { CAST_PRESETS } from '../../puppetEngine/constants';
 import {
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
@@ -52,7 +145,7 @@ import type {
   CapsuleSpringRigState,
   Direction4,
   PropStyleId,
-} from './types';
+} from '../../puppetEngine/types';
 
 /** Structural mirror of main game's SimActor so this folder compiles cleanly anywhere */
 export interface HostSimActor {
@@ -125,7 +218,6 @@ interface ActorPuppetState {
   texture: Texture;
   sprite: Sprite;
   springs: CapsuleSpringRigState;
-  expressionInference: ExpressionInferenceState;
   preset: CapsuleRigPreset;
   dir: Direction4;
   animState: AnimPresetId;
@@ -156,26 +248,26 @@ export function resolveActorPreset(
 
   if (actor.role === 'barista') {
     if (actor.id === 'B1' || actor.staffProfile === 'front') {
-      return presetMap.get('b1_terracotta') ?? CAST_PRESETS[0];
+      return presetMap.get('staff_clara') ?? CAST_PRESETS[0];
     }
     if (actor.id === 'B2' || actor.staffProfile === 'support') {
-      return presetMap.get('b2_sage') ?? CAST_PRESETS[1];
+      return presetMap.get('staff_mateo') ?? CAST_PRESETS[1];
     }
     if (actor.id === 'B3' || actor.staffProfile === 'flex') {
-      return presetMap.get('b3_ochre') ?? CAST_PRESETS[2];
+      return presetMap.get('staff_jules') ?? CAST_PRESETS[2];
     }
-    return presetMap.get('b1_terracotta') ?? CAST_PRESETS[0];
+    return presetMap.get('staff_clara') ?? CAST_PRESETS[0];
   }
 
   switch (actor.archetype) {
     case 'commuter':
-      return presetMap.get('patron_commuter') ?? CAST_PRESETS[3];
+      return presetMap.get('rush_dev') ?? CAST_PRESETS[14];
     case 'reader':
-      return presetMap.get('patron_reader') ?? CAST_PRESETS[4];
+      return presetMap.get('evening_elena') ?? CAST_PRESETS[11];
     case 'social_pair':
-      return presetMap.get('patron_social') ?? CAST_PRESETS[5];
+      return presetMap.get('midday_hana') ?? CAST_PRESETS[9];
     case 'night_regular':
-      return presetMap.get('patron_night_regular') ?? CAST_PRESETS[6];
+      return presetMap.get('night_mabel') ?? CAST_PRESETS[18];
     default:
       return presetMap.get('felted_mannequin') ?? CAST_PRESETS[CAST_PRESETS.length - 1];
   }
@@ -299,9 +391,6 @@ export function createStyle4CapsuleAdapter(
         texture,
         sprite,
         springs: createCapsuleSprings(),
-        expressionInference: createExpressionInferenceState(
-          preset.expression ?? { ...DEFAULT_EXPRESSION, liveFaceEnabled: true }
-        ),
         preset,
         dir: 'SE',
         animState: 'Idle',
@@ -405,18 +494,9 @@ export function createStyle4CapsuleAdapter(
         dt
       );
 
-      const inferredExpression = stepExpressionInference(
-        state.expressionInference,
-        effectivePreset.expression ?? { ...DEFAULT_EXPRESSION, liveFaceEnabled: true },
-        state.animState,
-        state.phaseSec,
-        dt
-      );
-
       const frame = evaluateCapsuleRig(effectivePreset, state.animState, state.phaseSec, {
         direction: state.dir,
         springs: state.springs,
-        inferredExpression,
       });
 
       const useSticker = cardstock?.useStickerOutline ?? options.useStickerFilter ?? false;
@@ -474,14 +554,10 @@ Integrate the Style 4 Felted Wool Capsule puppet engine located in \`src/puppets
 
 ### 1. Files Provided in \`src/puppets/style4-capsule-runtime/\`
 - \`types.ts\` — \`style4-capsule-v1\` contract & evaluated frame types
-- \`constants.ts\` — \`DIRECTION_META\`, 12-layer manifest, and cast roster (\`B1\`–\`B3\`, 4 patron archetypes, mannequin)
-- \`expressionEngine.ts\` — 20 nuanced facial/body expression presets, organic blink, and eye-dart micro-saccades
-- \`expressionInference.ts\` — Second-order spring acting inference engine with staggered lead/follow-through & transition blinks
-- \`expressionRenderer.ts\` — Parametric facial expression, Duchenne cheek puff, eye moisture & micro-tell renderer
-- \`capsuleEngine.ts\` — Deterministic sculpted capsule kinematics, spring solver, and 12-layer depth order (zero React/DOM deps)
+- \`constants.ts\` — \`DIRECTION_META\`, 16-layer manifest, and cast roster (\`B1\`–\`B3\`, 4 patron archetypes, mannequin)
+- \`capsuleEngine.ts\` — Deterministic kinematics, Bézier arms, spring solver, and 16-layer depth order (zero React/DOM deps)
 - \`capsuleRenderer.ts\` — Deterministic Canvas2D felt renderer + \`renderCapsulePuppetToContext\`
-- \`wardrobeExtendedRenderer.ts\` — Extended 360° wardrobe silhouette renderers
-- \`wardrobeAtelierRenderer.ts\` — Footwear & atelier 360° silhouette renderers
+- \`curatedWardrobeRenderer.ts\` — Hand-crafted Ligne Claire 16-layer wardrobe & Bézier arm renderer
 - \`style4CapsuleAdapter.ts\` — Ready-to-use PixiJS v8 \`PixiPuppetRigAdapter\` implementation
 - \`presets.json\` — Exported character presets from the studio (active preset + cast + custom saves)
 - \`index.ts\` — Clean barrel exports
@@ -521,12 +597,10 @@ Audit \`style4CapsuleAdapter.ts\` against your actual \`SimActor\` / \`Affordanc
 }
 
 export function buildRuntimeIndexSource(): string {
-  return `export * from './types';
-export * from './constants';
+  return `export * from '../../puppetEngine/types';
+export * from '../../puppetEngine/constants';
 export * from './expressionEngine';
-export * from './expressionInference';
 export * from './capsuleEngine';
-export * from './hairEngine';
 export {
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
@@ -551,21 +625,12 @@ export {
 export interface RuntimeSourceFiles {
   typesTs: string;
   constantsTs: string;
-  bodyAdaptationTs?: string;
-  bodyExpressionCatalogTs?: string;
-  expressionPresetsCatalogTs?: string;
   expressionEngineTs: string;
-  expressionInferenceTs: string;
   expressionRendererTs: string;
   capsuleEngineTs: string;
   capsuleRendererTs: string;
-  hairEngineTs?: string;
-  hairFlowRendererTs?: string;
-  hairLayerRendererTs?: string;
-  wardrobeExtendedRendererTs: string;
-  wardrobeAtelierRendererTs: string;
-  wardrobeMultiPartRendererTs?: string;
-  wardrobeAllAgesRendererTs?: string;
+  curatedBottomRendererTs?: string;
+  curatedWardrobeRendererTs: string;
 }
 
 export interface RuntimeBundleBuildInputs {
@@ -610,41 +675,18 @@ export function assembleRuntimeBundleEntries(
     { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
     { path: `${root}/types.ts`, content: sources.typesTs },
     { path: `${root}/constants.ts`, content: sources.constantsTs },
-    ...(sources.bodyAdaptationTs
-      ? [{ path: `${root}/bodyAdaptation.ts`, content: sources.bodyAdaptationTs }]
-      : []),
-    ...(sources.bodyExpressionCatalogTs
-      ? [{ path: `${root}/bodyExpressionCatalog.ts`, content: sources.bodyExpressionCatalogTs }]
-      : []),
-    ...(sources.expressionPresetsCatalogTs
-      ? [{ path: `${root}/expressionPresetsCatalog.ts`, content: sources.expressionPresetsCatalogTs }]
-      : []),
     { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
-    { path: `${root}/expressionInference.ts`, content: sources.expressionInferenceTs },
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
-    ...(sources.hairEngineTs
-      ? [{ path: `${root}/hairEngine.ts`, content: sources.hairEngineTs }]
+    ...(sources.curatedBottomRendererTs
+      ? [{ path: `${root}/curatedBottomRenderer.ts`, content: sources.curatedBottomRendererTs }]
       : []),
-    ...(sources.hairFlowRendererTs
-      ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
-      : []),
-    ...(sources.hairLayerRendererTs
-      ? [{ path: `${root}/hairLayerRenderer.ts`, content: sources.hairLayerRendererTs }]
-      : []),
-    { path: `${root}/wardrobeExtendedRenderer.ts`, content: sources.wardrobeExtendedRendererTs },
-    { path: `${root}/wardrobeAtelierRenderer.ts`, content: sources.wardrobeAtelierRendererTs },
-    ...(sources.wardrobeMultiPartRendererTs
-      ? [{ path: `${root}/wardrobeMultiPartRenderer.ts`, content: sources.wardrobeMultiPartRendererTs }]
-      : []),
-    ...(sources.wardrobeAllAgesRendererTs
-      ? [{ path: `${root}/wardrobeAllAgesRenderer.ts`, content: sources.wardrobeAllAgesRendererTs }]
-      : []),
+    { path: `${root}/curatedWardrobeRenderer.ts`, content: sources.curatedWardrobeRendererTs },
     { path: `${root}/presets.json`, content: presetsJson },
   ];
 }
-export const ENGINE_VERSION = 'style4-engine-2026.12.7' as const;
+export const ENGINE_VERSION = 'style4-engine-2026.12.5' as const;
 
 export interface SystemUpdateSourceFiles extends RuntimeSourceFiles {
   wardrobeCatalogTs: string;
@@ -681,37 +723,14 @@ export function buildPuppetSystemUpdateManifest(sources: SystemUpdateSourceFiles
     makeEntry('style4CapsuleAdapter.ts', 'PixiJS v8 actor bridge & CanvasSource manager', buildStyle4AdapterSource()),
     makeEntry('types.ts', 'Contracts, wardrobe slots, expression & animation types', sources.typesTs),
     makeEntry('constants.ts', 'Layer manifest, Body Archetypes, palettes & cast defaults', sources.constantsTs),
-    ...(sources.bodyAdaptationTs
-      ? [makeEntry('bodyAdaptation.ts', 'Body-shape adaptive geometry, outline & face proportion solver', sources.bodyAdaptationTs)]
-      : []),
-    ...(sources.bodyExpressionCatalogTs
-      ? [makeEntry('bodyExpressionCatalog.ts', '12 composable full-body expression presets', sources.bodyExpressionCatalogTs)]
-      : []),
-    ...(sources.expressionPresetsCatalogTs
-      ? [makeEntry('expressionPresetsCatalog.ts', '32 facial & body mood presets catalog', sources.expressionPresetsCatalogTs)]
-      : []),
-    makeEntry('expressionEngine.ts', '32 nuanced facial/body expression presets, blink & eye-dart solver', sources.expressionEngineTs),
-    makeEntry('expressionInference.ts', 'Second-order spring acting inference engine with lead/follow-through & transition blinks', sources.expressionInferenceTs),
-    makeEntry('expressionRenderer.ts', 'Parametric facial expression, Duchenne cheek puff, eye glisten & micro-tell renderer', sources.expressionRendererTs),
-    makeEntry('capsuleEngine.ts', 'Deterministic kinematics, spine/arm flex & 12-layer depth solver', sources.capsuleEngineTs),
+    makeEntry('expressionEngine.ts', 'Deterministic facial/body expression presets, blink & eye-dart solver', sources.expressionEngineTs),
+    makeEntry('expressionRenderer.ts', 'Parametric facial expression & animated micro-tell renderer', sources.expressionRendererTs),
+    makeEntry('capsuleEngine.ts', 'Deterministic kinematics, spine/Bézier arm flex & 16-layer depth solver', sources.capsuleEngineTs),
     makeEntry('capsuleRenderer.ts', 'Canvas2D felt renderer, prop sockets & onion-skin pass', sources.capsuleRendererTs),
-    ...(sources.hairEngineTs
-      ? [makeEntry('hairEngine.ts', 'Unified skull frame, scalp bridge, hat fit & coupled hair physics engine', sources.hairEngineTs)]
+    ...(sources.curatedBottomRendererTs
+      ? [makeEntry('curatedBottomRenderer.ts', 'Hand-crafted Ligne Claire lower-body wardrobe renderer', sources.curatedBottomRendererTs)]
       : []),
-    ...(sources.hairFlowRendererTs
-      ? [makeEntry('hairFlowRenderer.ts', 'Multi-layered flowing long hair lock & secondary sway renderer', sources.hairFlowRendererTs)]
-      : []),
-    ...(sources.hairLayerRendererTs
-      ? [makeEntry('hairLayerRenderer.ts', 'Layered side locks, top extensions & hair clips renderer', sources.hairLayerRendererTs)]
-      : []),
-    makeEntry('wardrobeExtendedRenderer.ts', 'Extended wardrobe silhouettes & hair detail renderers', sources.wardrobeExtendedRendererTs),
-    makeEntry('wardrobeAtelierRenderer.ts', 'Atelier wardrobe & footwear silhouette renderers', sources.wardrobeAtelierRendererTs),
-    ...(sources.wardrobeMultiPartRendererTs
-      ? [makeEntry('wardrobeMultiPartRenderer.ts', 'Multi-component facial hair, face detail, outerwear, neckwear, belt, legwear & wristwear renderers', sources.wardrobeMultiPartRendererTs)]
-      : []),
-    ...(sources.wardrobeAllAgesRendererTs
-      ? [makeEntry('wardrobeAllAgesRenderer.ts', 'All-ages expanded hair, headwear, garments, aprons, bags, eyewear, footwear & props renderers', sources.wardrobeAllAgesRendererTs)]
-      : []),
+    makeEntry('curatedWardrobeRenderer.ts', 'Hand-crafted Ligne Claire wardrobe & Bézier arm renderer', sources.curatedWardrobeRendererTs),
     makeEntry('wardrobeCatalog.ts', 'Single-source-of-truth catalog index & rear showcase map', sources.wardrobeCatalogTs),
   ];
 
@@ -752,16 +771,10 @@ Apply the puppet engine update from \`puppet-system-update/\` into \`src/puppets
    - \`types.ts\`
    - \`constants.ts\`
    - \`expressionEngine.ts\`
-   - \`expressionInference.ts\`
    - \`expressionRenderer.ts\`
    - \`capsuleEngine.ts\`
    - \`capsuleRenderer.ts\`
-   - \`hairEngine.ts\`
-   - \`hairLayerRenderer.ts\`
-   - \`wardrobeExtendedRenderer.ts\`
-   - \`wardrobeAtelierRenderer.ts\`
-   - \`wardrobeMultiPartRenderer.ts\`
-   - \`wardrobeAllAgesRenderer.ts\`
+   - \`curatedWardrobeRenderer.ts\`
    - \`wardrobeCatalog.ts\`
    - \`animationSystem.ts\` (optional stop-motion keyframe clip evaluator)
 2. **Verify backward compatibility**:
@@ -788,37 +801,14 @@ export function assemblePuppetSystemUpdateEntries(
     { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
     { path: `${root}/types.ts`, content: sources.typesTs },
     { path: `${root}/constants.ts`, content: sources.constantsTs },
-    ...(sources.bodyAdaptationTs
-      ? [{ path: `${root}/bodyAdaptation.ts`, content: sources.bodyAdaptationTs }]
-      : []),
-    ...(sources.bodyExpressionCatalogTs
-      ? [{ path: `${root}/bodyExpressionCatalog.ts`, content: sources.bodyExpressionCatalogTs }]
-      : []),
-    ...(sources.expressionPresetsCatalogTs
-      ? [{ path: `${root}/expressionPresetsCatalog.ts`, content: sources.expressionPresetsCatalogTs }]
-      : []),
     { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
-    { path: `${root}/expressionInference.ts`, content: sources.expressionInferenceTs },
     { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
     { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
     { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
-    ...(sources.hairEngineTs
-      ? [{ path: `${root}/hairEngine.ts`, content: sources.hairEngineTs }]
+    ...(sources.curatedBottomRendererTs
+      ? [{ path: `${root}/curatedBottomRenderer.ts`, content: sources.curatedBottomRendererTs }]
       : []),
-    ...(sources.hairFlowRendererTs
-      ? [{ path: `${root}/hairFlowRenderer.ts`, content: sources.hairFlowRendererTs }]
-      : []),
-    ...(sources.hairLayerRendererTs
-      ? [{ path: `${root}/hairLayerRenderer.ts`, content: sources.hairLayerRendererTs }]
-      : []),
-    { path: `${root}/wardrobeExtendedRenderer.ts`, content: sources.wardrobeExtendedRendererTs },
-    { path: `${root}/wardrobeAtelierRenderer.ts`, content: sources.wardrobeAtelierRendererTs },
-    ...(sources.wardrobeMultiPartRendererTs
-      ? [{ path: `${root}/wardrobeMultiPartRenderer.ts`, content: sources.wardrobeMultiPartRendererTs }]
-      : []),
-    ...(sources.wardrobeAllAgesRendererTs
-      ? [{ path: `${root}/wardrobeAllAgesRenderer.ts`, content: sources.wardrobeAllAgesRendererTs }]
-      : []),
+    { path: `${root}/curatedWardrobeRenderer.ts`, content: sources.curatedWardrobeRendererTs },
     { path: `${root}/wardrobeCatalog.ts`, content: sources.wardrobeCatalogTs },
   ];
 

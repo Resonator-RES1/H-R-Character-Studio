@@ -12,6 +12,7 @@ export type ColorMediumId =
   | 'copic_marker';
 
 export type SwatchPaletteId =
+  | 'roast_and_glow'
   | 'hearth_roast'
   | 'pastel_chalk'
   | 'watercolor'
@@ -47,12 +48,8 @@ export type CapsuleNodeId =
   | 'root'
   | 'farFoot'
   | 'nearFoot'
-  | 'farHip'
-  | 'nearHip'
-  | 'pelvisCenter'
   | 'bodyCom'
   | 'chestCrossbar'
-  | 'neckJoint'
   | 'farElbow'
   | 'nearElbow'
   | 'farHand'
@@ -60,6 +57,7 @@ export type CapsuleNodeId =
   | 'headFace'
   | 'crownAnchor';
 
+/** 16-Layer Auto-Depth Z-Order Stack (Spec 2.0) */
 export type CapsuleLayerId =
   | 'L01'
   | 'L02'
@@ -72,40 +70,50 @@ export type CapsuleLayerId =
   | 'L09'
   | 'L10'
   | 'L11'
-  | 'L12';
+  | 'L12'
+  | 'L13'
+  | 'L14'
+  | 'L15'
+  | 'L16';
 
-export type LayerGroupId = 'BASE' | 'BODY' | 'FACE_HAIR' | 'PROPS';
+export type LayerGroupId = 'BASE' | 'BACKSTAGE' | 'TORSO' | 'HEAD_HAIR' | 'FOREGROUND';
 
 export type WardrobeCategoryId =
   | 'ARCHETYPE'
   | 'HAIR'
+  | 'HEAD_ACC'
   | 'FACE'
-  | 'OUTFIT'
+  | 'UPPER'
+  | 'LOWER'
+  | 'BODY_ACC'
   | 'FOOTWEAR'
   | 'BASE_NUBS'
   | 'PROPS';
 
+export type CastPresetGroupId =
+  | 'staff'
+  | 'morning'
+  | 'midday'
+  | 'evening'
+  | 'rush_hour'
+  | 'late_night'
+  | 'blank'
+  | 'custom';
+
 export type WardrobeSlotId =
   | 'bodyArchetype'
-  | 'hairBack'
+  | 'hairCrown'
   | 'hairFront'
-  | 'hairSide'
+  | 'hairBack'
   | 'hairExtension'
-  | 'hairAccessory'
   | 'headwear'
   | 'face'
   | 'eyewear'
-  | 'facialHair'
-  | 'faceDetail'
   | 'garment'
-  | 'outerwear'
+  | 'bottom'
   | 'apron'
-  | 'neckwear'
-  | 'waistBelt'
   | 'scarfOrBag'
   | 'footwear'
-  | 'legwear'
-  | 'wristwear'
   | 'woolBase'
   | 'feet'
   | 'mainProp'
@@ -121,282 +129,78 @@ export type BodyArchetypeId =
   | 'pear_cozy'
   | 'compact_sprite'
   | 'big_head_chibi'
-  | 'athletic_roaster'
-  | 'toddler_bean'
-  | 'kid_sprout'
-  | 'cozy_elder'
-  | 'grandparent_stout';
+  | 'athletic_roaster';
 
 export type VectorPatternId =
-  | 'felted_wool'
   | 'flat_matte'
+  | 'felted_wool'
   | 'ribbed_knit'
   | 'striped_cotton'
   | 'woven_canvas';
+
+/** Sleeve inheritance rule propagated from Torso Garment (L07) to Far/Near Bézier arms (L05/L15) */
+export type SleeveRule = 'bare' | 'short' | 'long' | 'cuffed';
+
+// ── Hand-Crafted Ligne Claire Starter Wardrobe (Section 5) ─────────────────
 
 export type GarmentStyleId =
   | 'none'
   | 'knit_sweater'
   | 'cafe_shirt'
-  | 'cardigan'
-  | 'hoodie'
-  | 'turtleneck'
-  | 'vest_layer'
-  | 'sweater_vest'
-  | 'pinafore_dress'
-  | 'pleated_skirt_top'
-  | 'sailor_collar'
-  | 'henley_top'
-  | 'bomber_jacket'
-  | 'denim_jacket'
-  | 'trench_coat'
-  | 'kimono_wrap'
-  | 'flannel_shirt'
-  | 'polo_shirt'
-  | 'fleece_pullover'
-  | 'cable_knit_pullover'
-  | 'peacoat_double'
-  | 'hooded_poncho'
-  | 'cropped_bolero'
-  | 'overalls_denim'
-  | 'peter_pan_blouse'
-  | 'varsity_jacket'
-  | 'shawl_cardigan'
-  | 'tunic_belted'
-  | 'parka_fur_trim'
-  | 'baby_romper'
-  | 'sailor_dress'
-  | 'school_blazer'
-  | 'letterman_sweater'
-  | 'retro_tracksuit'
-  | 'puffer_coat'
-  | 'grandpa_cardigan_argyle'
-  | 'floral_house_dress'
-  | 'linen_button_tunic'
-  | 'kurta_tunic'
-  | 'hanbok_jeogori'
-  | 'poncho_striped_vintage'
-  | 'suspenders_trousers'
-  | 'evening_tux_vest';
-
-export type OuterwearStyleId =
-  | 'none'
   | 'open_cardigan'
-  | 'denim_vest'
-  | 'puffer_gilet'
-  | 'knit_shawl'
-  | 'tweed_vest'
-  | 'cozy_cape'
-  | 'faux_fur_stole'
-  | 'haori_open'
-  | 'trench_lapel'
-  | 'varsity_shrug'
-  | 'quilted_gilet'
-  | 'hooded_capelet';
+  | 'chore_jacket';
 
-export type NeckwearStyleId =
+export type BottomStyleId =
   | 'none'
-  | 'ribbed_scarf_ring'
-  | 'satin_bowtie'
-  | 'classic_necktie'
-  | 'pearl_choker'
-  | 'lace_doily_collar'
-  | 'sailor_kerchief'
-  | 'ruffled_jabot'
-  | 'locket_pendant'
-  | 'chunky_snood'
-  | 'knit_cowl'
-  | 'vintage_ascot'
-  | 'id_badge_cord'
-  | 'ribbon_tie_neck'
-  | 'drool_bib_baby';
-
-export type WaistBeltStyleId =
-  | 'none'
-  | 'leather_buckle'
-  | 'braided_rope_sash'
-  | 'obi_sash'
-  | 'waist_pouch'
-  | 'clip_suspenders'
-  | 'craft_belt'
-  | 'charm_chain_belt'
-  | 'velvet_ribbon_sash'
-  | 'gingham_waist_tie'
-  | 'studded_belt'
-  | 'back_bow_sash'
-  | 'pearl_waist_chain';
+  | 'straight_chinos'
+  | 'rolled_denim'
+  | 'pleated_skirt'
+  | 'aline_mini_skirt'
+  | 'cuffed_shorts'
+  | 'wide_culottes'
+  | 'cozy_joggers'
+  | 'corduroy_trousers'
+  | 'overalls_skirt';
 
 export type ApronStyleId =
   | 'none'
-  | 'bib_apron'
-  | 'waist_apron'
-  | 'half_bistro_apron'
-  | 'crossback_pinafore'
-  | 'baker_smock'
-  | 'leather_work_apron'
-  | 'frill_cafe_apron'
-  | 'pocket_utility_apron'
-  | 'double_strap_barista'
-  | 'short_server_apron'
-  | 'ruffle_pinafore'
-  | 'tiered_patisserie'
-  | 'japanese_h_back'
-  | 'butcher_stripe_apron'
-  | 'floral_garden_apron'
-  | 'waxed_roaster_apron'
-  | 'tuxedo_sommelier'
-  | 'split_leg_potter'
-  | 'kids_paint_smock'
-  | 'craft_pocket_pouch'
-  | 'grandma_floral_pinafore'
-  | 'cobbler_leather_half'
-  | 'tea_host_ruffle'
-  | 'vintage_soda_jerk';
+  | 'full_bib_apron'
+  | 'waist_bistro_apron'
+  | 'pinafore_cross_back';
 
 export type ScarfOrBagStyleId =
   | 'none'
-  | 'knit_scarf'
-  | 'crossbody_satchel'
-  | 'chunky_infinity_scarf'
-  | 'ribbon_bow_tie'
-  | 'neckerchief'
-  | 'lanyard_badge'
-  | 'tote_bag'
-  | 'mini_backpack'
-  | 'messenger_bag'
-  | 'camera_strap'
-  | 'collar_bell_charm'
-  | 'suspenders'
-  | 'knotted_ascot'
-  | 'pearl_necklace'
-  | 'bandana_bib'
-  | 'drawstring_pack'
-  | 'wicker_basket_strap'
-  | 'crossbody_heart_bag'
-  | 'tool_holster_belt'
-  | 'capelet_shoulder'
-  | 'plush_boa'
-  | 'guitar_strap_pack'
-  | 'kids_animal_backpack'
-  | 'school_randoseru'
-  | 'vintage_briefcase'
-  | 'grocery_string_bag'
-  | 'fanny_pack_cross'
-  | 'knitting_yarn_tote'
-  | 'grandpa_pocket_chain'
-  | 'baby_sling_wrap';
+  | 'chunky_knit_scarf'
+  | 'cafe_neckerchief'
+  | 'crossbody_satchel';
 
-export type HairBackStyleId =
+export type HairCrownStyleId =
   | 'none'
-  | 'soft_bob'
-  | 'long_curtain'
-  | 'low_buns'
-  | 'fluffy_puff'
-  | 'ponytail_high'
-  | 'ponytail_low'
-  | 'braid_single'
-  | 'braids_twin'
-  | 'wavy_shoulder'
-  | 'curly_cloud'
-  | 'wolf_cut'
-  | 'chignon_bun'
-  | 'half_up_ribbon'
   | 'short_crop'
-  | 'pigtails_high'
-  | 'pigtails_low'
-  | 'dutch_crown_braid'
-  | 'bubble_ponytail'
-  | 'space_buns_high'
-  | 'long_wavy_mermaid'
-  | 'bob_flipped_out'
-  | 'mullet_shag'
-  | 'ribbon_low_tail'
-  | 'drill_curls'
-  | 'elder_silver_bun'
-  | 'toddler_whisps'
-  | 'balding_fringe'
-  | 'classic_mullet'
-  | 'afro_puff_big'
-  | 'locs_shoulder'
-  | 'cornrows_back'
-  | 'dread_bun'
-  | 'french_twist'
-  | 'tucked_nape_roll';
+  | 'cozy_bob'
+  | 'curly_puff'
+  | 'wavy_shag';
 
 export type HairFrontStyleId =
   | 'none'
-  | 'swoop_bangs'
-  | 'parted_fringe'
-  | 'tuft_curl'
-  | 'neat_bangs'
-  | 'side_swept_long'
   | 'curtain_bangs'
-  | 'wispy_blunt'
-  | 'baby_bangs'
-  | 'swept_back'
-  | 'middle_part_wave'
-  | 'curly_fringe'
-  | 'ahoge_twin'
-  | 'spiky_tuft'
-  | 'asym_emo'
-  | 'hime_sidelocks'
-  | 'braided_front_band'
-  | 'heart_part_bangs'
-  | 'pompadour_puff'
-  | 'feathered_swoop'
-  | 'split_horn_tufts'
-  | 'pin_clipped_bangs'
-  | 'long_eye_veil'
-  | 'wavy_side_part'
-  | 'slick_side_comb'
-  | 'balding_tuft'
-  | 'silver_wave_sweep'
-  | 'toddler_curl'
-  | 'thick_quiff'
-  | 'coiled_bangs'
-  | 'dread_fringe'
-  | 'braid_side_drop'
-  | 'soft_receding_part';
+  | 'blunt_fringe'
+  | 'side_swept'
+  | 'wispy_part';
 
-export type HairSideStyleId =
+export type HairBackStyleId =
   | 'none'
-  | 'cheek_wisps'
-  | 'hime_drops'
-  | 'ringlet_curls'
-  | 'braid_drops'
-  | 'ribbon_locks'
-  | 'feathered_tuck'
-  | 'bob_huggers'
-  | 'long_tendrils'
-  | 'flared_flicks'
-  | 'double_twists';
+  | 'short_nape'
+  | 'shoulder_drape'
+  | 'long_flow'
+  | 'low_ponytail';
 
 export type HairExtensionStyleId =
   | 'none'
-  | 'ahoge_sprout'
-  | 'curly_cowlick'
-  | 'top_knot_bun'
-  | 'twin_mini_buns'
-  | 'high_side_tail'
-  | 'braid_crown_halo'
-  | 'twin_micro_tails'
-  | 'volume_crest'
-  | 'ribbon_loop_puff'
-  | 'cat_tuft_horns';
-
-export type HairAccessoryStyleId =
-  | 'none'
-  | 'pearl_pins'
-  | 'gold_barrettes'
-  | 'velvet_bow'
-  | 'daisy_clip'
-  | 'star_pin'
-  | 'crescent_clip'
-  | 'cherry_clip'
-  | 'mushroom_pin'
-  | 'heart_clip'
-  | 'claw_clip'
-  | 'ribbon_tails';
+  | 'top_messy_bun'
+  | 'high_ponytail'
+  | 'twin_puffs'
+  | 'ahoge_tuft';
 
 export type FaceStyleId =
   | 'none'
@@ -406,220 +210,57 @@ export type FaceStyleId =
   | 'sleepy_rest'
   | 'wink_cheer'
   | 'sip_o'
-  | 'blush_shy'
-  | 'surprised_dot'
-  | 'cat_smile'
-  | 'grin_open'
-  | 'focused_brows'
-  | 'content_hum'
-  | 'sparkle_eyes'
-  | 'pout_cute'
-  | 'cheeky_tongue'
-  | 'sleepy_yawn'
-  | 'starstruck_awe'
-  | 'smug_grin'
-  | 'worried_sweat'
-  | 'blissful_sip'
-  | 'determined_spark'
-  | 'heart_eyes'
-  | 'whistle_tune'
-  | 'dizzy_swirl';
+  | 'blush_shy';
 
 export type EyewearStyleId =
   | 'none'
-  | 'round_glasses'
-  | 'half_rim'
-  | 'tea_shades'
-  | 'square_specs'
-  | 'cat_eye_frames'
-  | 'oval_wire'
-  | 'monocle_brass'
-  | 'sunglasses_wayfarer'
-  | 'heart_frames'
-  | 'reading_low'
-  | 'aviator_wire'
-  | 'star_shades'
-  | 'hex_geometric'
-  | 'browline_club'
-  | 'goggles_brass'
-  | 'sleep_mask_raised'
-  | 'rimless_oval'
-  | 'visor_tinted'
-  | 'kids_round_elastic'
-  | 'thick_hipster_frames'
-  | 'retro_90s_ovals'
-  | 'grandma_chain_specs'
-  | 'bifocal_wire'
-  | 'sports_wrap_shades'
-  | 'safety_craft_goggles'
-  | 'heart_tint_pastel';
-
-export type FacialHairStyleId =
-  | 'none'
-  | 'mustache_classic'
-  | 'mustache_handlebar'
-  | 'mustache_walrus'
-  | 'stubble_soft'
-  | 'goatee_neat'
-  | 'soul_patch'
-  | 'beard_short'
-  | 'beard_full_cozy'
-  | 'beard_elder_long'
-  | 'mutton_chops'
-  | 'sideburns_retro'
-  | 'vandyke_beard';
-
-export type FaceDetailStyleId =
-  | 'none'
-  | 'freckles_bridge'
-  | 'dimples_sweet'
-  | 'rosy_apples'
-  | 'laugh_lines'
-  | 'beauty_mark'
-  | 'cheek_bandaid'
-  | 'nose_blush'
-  | 'bindi_dot'
-  | 'whisker_lines'
-  | 'star_sticker'
-  | 'flour_smudge'
-  | 'cocoa_freckles';
+  | 'round_wireframes'
+  | 'tortoiseshell_frames'
+  | 'half_rim_reading';
 
 export type HatStyleId =
   | 'none'
   | 'pom_beanie'
   | 'newsboy_cap'
-  | 'cozy_beret'
-  | 'barista_visor'
   | 'bucket_hat'
-  | 'chef_toque'
-  | 'witch_brim'
-  | 'straw_boater'
-  | 'bowler_hat'
-  | 'baseball_cap'
-  | 'headband_ribbon'
-  | 'ear_muffs'
-  | 'flower_crown'
-  | 'bandana_knot'
-  | 'cat_ears_knit'
-  | 'sailor_cap'
-  | 'fedora_felt'
-  | 'tam_o_shanter'
-  | 'cloche_bell'
-  | 'sun_hat_wide'
-  | 'crown_mini'
-  | 'sprout_leaf'
-  | 'bunny_ears_knit'
-  | 'bear_ears_hood'
-  | 'newsboy_plaid_cap'
-  | 'baker_bandana'
-  | 'sun_bonnet_baby'
-  | 'propeller_cap'
-  | 'school_cap_vintage'
-  | 'graduation_cap'
-  | 'flat_driving_cap'
-  | 'newsboy_elder'
-  | 'turban_wrapped'
-  | 'hijab_wrap'
-  | 'knit_earflap_ushanka'
-  | 'wide_straw_sunhat'
-  | 'pilgrim_bonnet'
-  | 'top_hat_mini'
-  | 'pirate_tricorn'
-  | 'party_cone_hat';
+  | 'baker_beret';
 
 export type FootwearStyleId =
   | 'none'
-  | 'cozy_slippers'
-  | 'mary_janes'
-  | 'penny_loafers'
+  | 'bare_wool_nubs'
   | 'canvas_sneakers'
-  | 'lace_boots'
-  | 'rain_boots'
-  | 'wooden_clogs'
-  | 'knit_socks'
-  | 'oxford_brogues'
-  | 'ballet_flats'
-  | 'shearling_mules'
-  | 'high_tops'
-  | 'buckle_sandals'
-  | 'striped_legwarmers'
-  | 'work_boots'
-  | 'moccasins'
-  | 'baby_booties'
-  | 'toddler_velcro_sneaks'
-  | 'school_penny_shoes'
-  | 'skater_slip_ons'
-  | 'running_trainers'
-  | 'hiking_boots'
-  | 'chelsea_boots'
-  | 'house_tartan_slippers'
-  | 'velvet_dress_loafers'
-  | 'orthopedic_comfort_shoes';
-
-export type LegwearStyleId =
-  | 'none'
-  | 'striped_crew_socks'
-  | 'ruffle_anklets'
-  | 'argyle_socks'
-  | 'ribbed_kneehighs'
-  | 'cozy_slouch_warmers'
-  | 'lace_trim_socks'
-  | 'polkadot_tights'
-  | 'elder_wool_socks'
-  | 'solid_tights'
-  | 'ankle_charm_bands';
-
-export type WristwearStyleId =
-  | 'none'
-  | 'classic_wristwatch'
-  | 'knit_mittens'
-  | 'fingerless_gloves'
-  | 'scrunchie_cuff'
-  | 'beaded_bracelet'
-  | 'woven_bangle'
-  | 'leather_wrist_cuff'
-  | 'smart_watch'
-  | 'fur_hand_muff'
-  | 'cotton_bandage_wrap';
+  | 'leather_loafers'
+  | 'cozy_ankle_boots';
 
 export type PropStyleId =
   | 'none'
-  | 'latte_mug'
-  | 'cafe_tray'
-  | 'notebook'
-  | 'pastry_bag'
-  | 'takeaway_cup'
-  | 'espresso_shot'
-  | 'matcha_bowl'
-  | 'teapot_ceramic'
-  | 'croissant_plate'
-  | 'french_press'
-  | 'milk_pitcher'
-  | 'menu_board'
-  | 'broom_whisk'
-  | 'tote_bouquet'
-  | 'open_book'
-  | 'watering_can'
-  | 'iced_latte'
-  | 'cinnamon_roll'
-  | 'cake_slice'
-  | 'coffee_bag'
-  | 'espresso_portafilter'
-  | 'donut_glazed'
-  | 'lantern_warm'
-  | 'umbrella_folded'
-  | 'baby_rattle'
-  | 'teddy_plush'
-  | 'wooden_spoon'
-  | 'walking_cane'
-  | 'knitting_needles'
-  | 'rolled_newspaper'
-  | 'smartphone'
-  | 'vintage_radio'
-  | 'bouquet_roses'
-  | 'juice_box'
-  | 'clipboard_order'
-  | 'balloon_string';
+  | 'ceramic_latte_mug'
+  | 'wooden_serving_tray'
+  | 'espresso_pitcher'
+  | 'paper_pastry_bag'
+  | 'order_notepad';
+
+export interface Vec2Point {
+  x: number;
+  y: number;
+}
+
+/** Single continuous quadratic Bézier arm curve: Shoulder S → Elbow control C → Hand H */
+export interface BezierArmGeometry {
+  shoulder: Vec2Point;
+  elbow: Vec2Point;
+  hand: Vec2Point;
+  /** Exact curve midpoint evaluated at t = 0.5 (sleeve break anchor for short sleeves) */
+  midpoint: Vec2Point;
+  /** Tangent angle in radians at t = 0.5 along the quadratic Bézier curve */
+  tangentAngle: number;
+  /** Effective bend angle in degrees (5–10° relaxed Idle/Walk, 45–90° Carry/Pour/Wave) */
+  bendDeg: number;
+  /** Chord length from shoulder to hand in puppet units */
+  length: number;
+  /** Base shoulder-to-hand rotation angle in radians (0 = straight down) */
+  baseRotation: number;
+}
 
 export interface CapsuleProportionsConfig {
   /** Compact capsule height ratio (1.15H - 1.45H, default 1.30H) */
@@ -659,8 +300,6 @@ export interface CapsulePoseConfig {
   armSwing: number;
   /** Synced arm forward reach / carry arc in degrees (-25 to +55) */
   armReach: number;
-  /** Synced 2-joint elbow flexion angle in degrees (-90 to +135, positive bends forward) */
-  armElbow: number;
 }
 
 export interface CapsulePhysicsConfig {
@@ -686,42 +325,40 @@ export interface CapsuleWardrobeConfig {
   feetTintHex: string;
   footwearStyle: FootwearStyleId;
   footwearHex: string;
+  footwearAccentHex?: string;
   footwearPattern: VectorPatternId;
-  legwearStyle?: LegwearStyleId;
-  legwearHex?: string;
-  wristwearStyle?: WristwearStyleId;
-  wristwearHex?: string;
   garmentStyle: GarmentStyleId;
   garmentHex: string;
+  garmentAccentHex?: string;
   garmentPattern: VectorPatternId;
-  outerwearStyle?: OuterwearStyleId;
-  outerwearHex?: string;
-  outerwearPattern?: VectorPatternId;
+  bottomStyle?: BottomStyleId;
+  bottomHex?: string;
+  bottomAccentHex?: string;
+  bottomPattern?: VectorPatternId;
   apronStyle: ApronStyleId;
   apronHex: string;
+  apronAccentHex?: string;
   apronPattern: VectorPatternId;
-  neckwearStyle?: NeckwearStyleId;
-  neckwearHex?: string;
-  waistBeltStyle?: WaistBeltStyleId;
-  waistBeltHex?: string;
   scarfOrBagStyle: ScarfOrBagStyleId;
   scarfOrBagHex: string;
+  scarfOrBagAccentHex?: string;
+  /** L10 Base Crown / Side Cap (3+1 modular hair) */
+  hairCrownStyle?: HairCrownStyleId;
+  /** L03 Back Hair (3+1 modular hair) */
   hairBackStyle: HairBackStyleId;
+  /** L12 Front Fringe / Bangs (3+1 modular hair, SE/SW only) */
   hairFrontStyle: HairFrontStyleId;
-  hairSideStyle?: HairSideStyleId;
+  /** L13 Hair Extension (3+1 modular hair, auto-hides when Headwear L14 is equipped) */
   hairExtensionStyle?: HairExtensionStyleId;
-  hairAccessoryStyle?: HairAccessoryStyleId;
-  hairAccessoryHex?: string;
   hairHex: string;
+  hairAccentHex?: string;
   faceStyle: FaceStyleId;
   eyewearStyle: EyewearStyleId;
   eyewearHex: string;
-  facialHairStyle?: FacialHairStyleId;
-  facialHairHex?: string;
-  faceDetailStyle?: FaceDetailStyleId;
-  faceDetailHex?: string;
+  eyewearAccentHex?: string;
   hatStyle: HatStyleId;
   hatHex: string;
+  hatAccentHex?: string;
   hatPattern: VectorPatternId;
   mainPropStyle: PropStyleId;
   offHandPropStyle: PropStyleId;
@@ -730,53 +367,20 @@ export interface CapsuleWardrobeConfig {
 export type ExpressionPresetId =
   | 'neutral_cozy'
   | 'joyful_beam'
-  | 'soft_empathy'
   | 'curious_tilt'
-  | 'quiet_awe'
   | 'skeptical_sideeye'
   | 'flustered_shy'
   | 'proud_smug'
-  | 'bright_idea'
   | 'startled_gasp'
   | 'sleepy_drowsy'
   | 'heavy_sigh'
-  | 'exhausted_melt'
   | 'determined_focus'
   | 'playful_wink'
   | 'pouty_grump'
   | 'starstruck_awe'
   | 'worried_nervous'
   | 'blissful_sip'
-  | 'mischievous_cat'
-  // Expanded curated moods
-  | 'heart_flutter'
-  | 'giggle_fit'
-  | 'cozy_yawn'
-  | 'bashful_peek'
-  | 'eureka_spark'
-  | 'whistle_stroll'
-  | 'sly_schemer'
-  | 'shocked_freeze'
-  | 'overwhelmed_swirl'
-  | 'dramatic_gloom'
-  | 'fierce_bake'
-  | 'pleading_eyes';
-
-export type BodyExpressionPresetId =
-  | 'relaxed_neutral'
-  | 'cheerful_bounce'
-  | 'proud_akimbo'
-  | 'shy_hunch'
-  | 'startled_recoil'
-  | 'curious_lean'
-  | 'cozy_slouch'
-  | 'grumpy_stomp'
-  | 'dramatic_swoop'
-  | 'sleepy_droop'
-  | 'focused_brace'
-  | 'celebrate_cheer';
-
-export type InferenceSmoothingMode = 'instant' | 'responsive' | 'natural' | 'cinematic';
+  | 'mischievous_cat';
 
 export type ExpressionEyeShape =
   | 'neutral'
@@ -784,11 +388,7 @@ export type ExpressionEyeShape =
   | 'soft_droop'
   | 'sparkle'
   | 'wide'
-  | 'dizzy'
-  | 'heart'
-  | 'tight_squeeze'
-  | 'side_glint'
-  | 'teary_gloss';
+  | 'dizzy';
 
 export type ExpressionMouthShape =
   | 'curve'
@@ -796,11 +396,7 @@ export type ExpressionMouthShape =
   | 'wavy'
   | 'o_sip'
   | 'tongue'
-  | 'flat'
-  | 'beaming_d'
-  | 'gritted'
-  | 'whistle'
-  | 'yawn';
+  | 'flat';
 
 export type ExpressionTellId =
   | 'none'
@@ -812,66 +408,40 @@ export type ExpressionTellId =
   | 'heart_pop'
   | 'anger_vein'
   | 'sleep_zzz'
-  | 'music_note'
-  | 'lightbulb'
-  | 'exclamation'
-  | 'flower_bloom'
-  | 'gloom_lines';
+  | 'music_note';
 
 export interface ExpressionConfig {
-  /** Active preset id (or 'custom' once sculpted) */
   presetId: ExpressionPresetId | 'custom';
-  /** Active body-expression posture preset id (or 'custom' once sculpted) */
-  bodyPresetId?: BodyExpressionPresetId | 'custom';
-  /** Master acting multiplier (0.0 = calm subtle, 1.0 = full expression, 1.35 = theatrical) */
   intensity: number;
-  /** Toggle parametric live face renderer on top of capsule (false falls back to static wardrobe faceStyle) */
   liveFaceEnabled: boolean;
-  /** Real-time expression inference smoothing profile (optional for legacy JSON compatibility) */
-  inferenceMode?: InferenceSmoothingMode;
-  // Facial nuance channels
-  eyeOpenLeft: number; // 0 (closed) .. 1 (open) .. 1.35 (wide)
+  eyeOpenLeft: number;
   eyeOpenRight: number;
-  eyeSquint: number; // 0 .. 1 lower-lid cheek push
+  eyeSquint: number;
   eyeShape: ExpressionEyeShape;
-  pupilScale: number; // 0.45 .. 1.45
-  gazeX: number; // -1 .. +1 eye socket dart X
-  gazeY: number; // -1 .. +1 eye socket dart Y
-  browLeftHeight: number; // -1 .. +1
-  browRightHeight: number; // -1 .. +1
-  browLeftTilt: number; // -1 (worried outer drop) .. +1 (angry inner V)
-  browRightTilt: number; // -1 .. +1
-  browFurrow: number; // 0 .. 1 subtle inner glabella tension crease
-  mouthCurve: number; // -1 (frown) .. +1 (smile)
-  mouthOpen: number; // 0 .. 1
-  mouthWidth: number; // 0.45 .. 1.35
-  mouthSkew: number; // -1 .. +1 smirk asymmetry
-  mouthPucker: number; // 0 .. 1 thoughtful lip purse / gentle pout
+  pupilScale: number;
+  gazeX: number;
+  gazeY: number;
+  browLeftHeight: number;
+  browRightHeight: number;
+  browLeftTilt: number;
+  browRightTilt: number;
+  mouthCurve: number;
+  mouthOpen: number;
+  mouthWidth: number;
+  mouthSkew: number;
   mouthShape: ExpressionMouthShape;
-  blushIntensity: number; // 0 .. 1.5
-  cheekPuff: number; // -0.3 .. 1.0 Duchenne cheek lift / pout puff
-  eyeMoisture: number; // 0 .. 1 emotional glisten / starry meniscus shimmer
-  // Expressive body-language channels (eliminates rigid bean stiffness)
-  spineBend: number; // -1 (back arch) .. +1 (forward lean/slump C-curve)
-  chestPuff: number; // -1 (deflated/hunched) .. +1 (proud puffed ribcage)
-  shoulderShrug: number; // -1 (slumped drop) .. +1 (tense/shy shrug up)
-  shoulderTwist: number; // -1 .. +1 asymmetric contrapposto tilt
-  armCurveNear: number; // -1 .. +1 plush elbow curvature
-  armCurveFar: number; // -1 .. +1 plush elbow curvature
-  headBob: number; // -1 (tucked into shoulders) .. +1 (craned up curiously)
-  /** Expressive side-to-side body lean / tilt (-1 .. +1) */
-  bodyTilt?: number;
-  /** Expressive front/near shoulder arm lift (-1 tucked low .. +1 raised cheerfully/startled) */
-  armRaiseNear?: number;
-  /** Expressive back/far shoulder arm lift (-1 tucked low .. +1 raised cheerfully/startled) */
-  armRaiseFar?: number;
-  /** Expressive posture squash/stretch (-1 hunkered squash .. +1 tall perked stretch) */
-  postureSquash?: number;
-  // Micro-tells & autonomous organic life
+  blushIntensity: number;
+  spineBend: number;
+  chestPuff: number;
+  shoulderShrug: number;
+  shoulderTwist: number;
+  armCurveNear: number;
+  armCurveFar: number;
+  headBob: number;
   tellId: ExpressionTellId;
-  shiverIntensity: number; // 0 .. 1 nervous/excited micro-tremor
-  breathRate: number; // 0.5 .. 2.0
-  breathDepth: number; // 0.3 .. 2.0
+  shiverIntensity: number;
+  breathRate: number;
+  breathDepth: number;
   autoBlink: boolean;
   eyeDart: boolean;
 }
@@ -890,16 +460,12 @@ export interface EvaluatedExpressionFrame {
   browRightHeight: number;
   browLeftTilt: number;
   browRightTilt: number;
-  browFurrow: number;
   mouthCurve: number;
   mouthOpen: number;
   mouthWidth: number;
   mouthSkew: number;
-  mouthPucker: number;
   mouthShape: ExpressionMouthShape;
   blushIntensity: number;
-  cheekPuff: number;
-  eyeMoisture: number;
   spineBend: number;
   chestPuff: number;
   shoulderShrug: number;
@@ -907,10 +473,6 @@ export interface EvaluatedExpressionFrame {
   armCurveNear: number;
   armCurveFar: number;
   headBob: number;
-  bodyTilt: number;
-  armRaiseNear: number;
-  armRaiseFar: number;
-  postureSquash: number;
   breathSwell: number;
   shiverX: number;
   shiverY: number;
@@ -924,6 +486,7 @@ export interface CapsuleRigPreset {
   label: string;
   subtitle: string;
   role: 'barista' | 'patron' | 'mannequin' | 'custom';
+  group?: CastPresetGroupId;
   isCustom?: boolean;
   finish: MannequinFinishId;
   proportions: CapsuleProportionsConfig;
@@ -983,12 +546,89 @@ export interface CapsuleSpringChannel {
 
 export interface CapsuleSpringRigState {
   hairLag: CapsuleSpringChannel;
-  /** Secondary softer tip-follow-through spring trailing hairLag for organic whip & settle */
-  hairTipLag?: CapsuleSpringChannel;
   apronLag: CapsuleSpringChannel;
   crownLag: CapsuleSpringChannel;
   hopTurn: CapsuleSpringChannel;
   initialized: boolean;
+}
+
+/** Single canonical body-local anchor point with exact contour half-width for wardrobe alignment */
+export interface BodyAnchorPoint {
+  x: number;
+  y: number;
+  halfW: number;
+}
+
+/** Canonical body-local anchor map derived from capsule geometry for centered, archetype-aware wardrobe fitting */
+export interface CapsuleWardrobeAnchors {
+  crownTop: BodyAnchorPoint;
+  hatRim: BodyAnchorPoint;
+  browLine: BodyAnchorPoint;
+  faceCenter: BodyAnchorPoint;
+  napeLine: BodyAnchorPoint;
+  neckCollar: BodyAnchorPoint;
+  shoulderLine: BodyAnchorPoint;
+  chestCenter: BodyAnchorPoint;
+  waistLine: BodyAnchorPoint;
+  hipLine: BodyAnchorPoint;
+  garmentHem: BodyAnchorPoint;
+  apronHem: BodyAnchorPoint;
+  bellyBottom: BodyAnchorPoint;
+  /** Normalized width scale relative to classic bean (capsuleWidth) */
+  widthScale: number;
+  /** Normalized height scale relative to classic bean (capsuleHeight / 1.3) */
+  heightScale: number;
+  /** Effective head scale from proportions */
+  headScale: number;
+  /** Full local width across cheeks/head dome */
+  headWidth: number;
+  /** Local vertical span from crownTop to napeLine */
+  headHeight: number;
+  /** Proportional 3/4 horizontal yaw bias at face level (+X in SE/SW, -X in NE/NW) */
+  faceYawOffsetX: number;
+  /** Proportional 3/4 horizontal yaw bias at torso level (+X in SE/SW, -X in NE/NW) */
+  torsoYawOffsetX: number;
+  /** Proportional arm capsule diameter matched to body girth */
+  armDiam: number;
+}
+
+/** Layer-aware radial clearances & active garment flags shared across all wardrobe renderers */
+export interface WardrobeLayerFitContext {
+  anchors: CapsuleWardrobeAnchors;
+  garmentStyle: GarmentStyleId;
+  bottomStyle: BottomStyleId;
+  apronStyle: ApronStyleId;
+  scarfOrBagStyle: ScarfOrBagStyleId;
+  hasGarment: boolean;
+  hasBottom: boolean;
+  hasAnyApron: boolean;
+  hasBibApron: boolean;
+  hasScarf: boolean;
+  hasHairUnderHat: boolean;
+  hasBackHair: boolean;
+  hasHat: boolean;
+  garmentFlareTop: number;
+  garmentWaistFlare: number;
+  garmentHipFlare: number;
+  garmentFlareBot: number;
+  /** Effective top garment hem Y (rides above bottom waistband when a bottom is worn) */
+  topHemY: number;
+  /** Bottom garment top waistband Y, hem Y, and radial flares */
+  bottomTopY: number;
+  bottomHemY: number;
+  bottomFlareTop: number;
+  bottomFlareBot: number;
+  apronSkirtTopFlare: number;
+  apronSkirtBotFlare: number;
+  apronBibHalfW: number;
+  /** Half-width for scarf/collar wrapping strictly outside garment + apron straps/bib */
+  neckWrapHalfW: number;
+  /** Half-width for crossbody satchel strap/pouch clearing garment + apron skirt */
+  hipWrapHalfW: number;
+  /** Half-width for hat rim/brim expanding naturally over underlying hair volume */
+  hatRimHalfW: number;
+  isFront: boolean;
+  spineBend: number;
 }
 
 export interface CapsuleEvaluatedFrame {
@@ -1007,39 +647,30 @@ export interface CapsuleEvaluatedFrame {
   faceParallaxX: number;
   faceParallaxY: number;
   hairLagRad: number;
-  /** Secondary tip-follow-through lag angle (radians) trailing hairLagRad */
-  hairTipLagRad?: number;
   apronLagRad: number;
   crownLagY: number;
   crownLagRad: number;
   farFootBobY: number;
   nearFootBobY: number;
   footForwardTuckX: number;
-  /** Contiguous hip-to-foot bone rotation angles (radians) driving attached stubby feet */
-  farLegBoneAngleRad: number;
-  nearLegBoneAngleRad: number;
-  /** Effective contiguous hip-to-foot bone length synced to Torso Core Y-spring */
-  effectiveLegBoneLength: number;
-  /** Exact Euclidean separation error between hip sockets and attached foot roots (guaranteed === 0) */
-  legSeparationDistance: number;
-  /** Curved spine C-bend (-1 back arch .. +1 forward curve) for organic plush torso */
   spineBend: number;
-  /** Ribcage swell / puff from breathing & posture */
   chestPuff: number;
-  /** Shoulder shrug vertical lift (-1 slumped .. +1 shrugged) */
   shoulderShrug: number;
-  /** Asymmetric shoulder contrapposto tilt */
   shoulderTwist: number;
-  /** Plush elbow bend on near arm (-1..+1) */
   armCurveNear: number;
-  /** Plush elbow bend on far arm (-1..+1) */
   armCurveFar: number;
-  /** Near forearm local bend angle relative to upper arm (radians; negative bends forward) */
-  nearElbowBendRad: number;
-  /** Far forearm local bend angle relative to upper arm (radians; negative bends forward) */
-  farElbowBendRad: number;
-  /** Evaluated live facial & tell state for L08 & diegetic emotes */
+  /** Unified quadratic Bézier arm curve for Far Arm (L05) with exposed t=0.5 elbow midpoint */
+  farArmCurve: BezierArmGeometry;
+  /** Unified quadratic Bézier arm curve for Near Arm (L15) with exposed t=0.5 elbow midpoint */
+  nearArmCurve: BezierArmGeometry;
+  /** Propagated sleeve inheritance rule from active Torso Garment (L07) */
+  sleeveRule: SleeveRule;
+  /** True when L13 Hair Extension is automatically suppressed because L14 Headwear is equipped */
+  hairExtensionHiddenByHat: boolean;
+  /** Evaluated live facial & tell state for L11 & diegetic emotes */
   expression: EvaluatedExpressionFrame;
+  /** Canonical body-local anchor points used to center and size all wardrobe pieces */
+  anchors: CapsuleWardrobeAnchors;
   nodes: Record<CapsuleNodeId, NodeTransform2D>;
   layers: Record<CapsuleLayerId, LayerTransform2D>;
   drawOrder: CapsuleLayerId[];
@@ -1073,8 +704,12 @@ export interface DragFeedbackInfo {
 export interface StyleOptionDef<T extends string = string> {
   id: T;
   label: string;
+  shortLabel?: string;
+  desc?: string;
   defaultColorHex?: string;
+  defaultAccentHex?: string;
   defaultPattern?: VectorPatternId;
+  sleeveRule?: SleeveRule;
 }
 
 export type KeyframeEasing = 'step' | 'linear' | 'smooth' | 'easeIn' | 'easeOut';
@@ -1091,8 +726,6 @@ export interface StopMotionPose {
   headLookY: number;
   nearArmDeg: number;
   farArmDeg: number;
-  nearElbowDeg: number;
-  farElbowDeg: number;
   nearFootBobY: number;
   farFootBobY: number;
   nearFootStrideX: number;
@@ -1102,7 +735,6 @@ export interface StopMotionPose {
   footForwardTuckX: number;
   propTiltDeg: number;
   isSitting: boolean;
-  /** Optional expressive body & facial channels keyframed per stop-motion beat */
   expression?: ExpressionConfig;
 }
 
@@ -1131,93 +763,3 @@ export interface AnimationSheetPayload {
   exportedFrom: string;
   clips: AnimationClip[];
 }
-
-export type PuppetShaderMode =
-  | 'ligne_claire'
-  | 'storybook_toon'
-  | 'studio_pbr'
-  | 'gouache_phong'
-  | 'clay_matte';
-
-export type PuppetToneMappingMode = 'aces' | 'reinhard' | 'none';
-
-export type PuppetLightingPresetId =
-  | 'golden_hour'
-  | 'morning_cafe'
-  | 'midday_sun'
-  | 'twilight_candle'
-  | 'studio_neutral';
-
-/**
- * Rendering target context:
- * - 'portrait_ui': 2D Studio inspection / character card (Sticker Border permitted when enabled).
- * - 'world_3d': 3D Diorama turntable & transparent game-world sprite/SVG exports (Sticker Border auto-disabled).
- */
-export type PuppetRenderContext = 'portrait_ui' | 'world_3d';
-
-/**
- * Structurally compatible with StudioLightingShaderConfig so the 18 flat puppetEngine
- * runtime files remain 100% self-contained without importing from src/shell.
- */
-export interface PuppetStudioLightingConfig {
-  presetId: PuppetLightingPresetId;
-  shaderMode: PuppetShaderMode;
-  toneMapping: PuppetToneMappingMode;
-  exposure: number;
-  keyAzimuthDeg: number;
-  keyElevationDeg: number;
-  keyIntensity: number;
-  ambientIntensity: number;
-  rimIntensity: number;
-  warmLampIntensity: number;
-  toonBands: number;
-  roughnessScale: number;
-  rimScale: number;
-  showInkLines: boolean;
-  shadowsEnabled: boolean;
-}
-
-export interface PuppetLightingPassResult {
-  shaderMode: PuppetShaderMode;
-  presetId: PuppetLightingPresetId;
-  /** True when micro-noise surface textures (felt, canvas, chalk, wash, oil) must flatten to crisp matte fills */
-  flattenMicroNoise: boolean;
-  /** True when specular glints and soft felt halos should be suppressed */
-  suppressSpecularAndHalo: boolean;
-  /** True when rendering neutral clay sculpture audit finish */
-  isClayMatte: boolean;
-  /** Effective outer contour ink hex (unified to #2B1B17 espresso in Ligne Claire) */
-  inkHexOverride: string | null;
-  /** Normalized 2D key-light vector in puppet-local space (+X right, -Y up) */
-  sunDirX: number;
-  sunDirY: number;
-  /** Grounded directional drop shadow offset in puppet-local units */
-  shadowOffsetX: number;
-  shadowOffsetY: number;
-  /** Grounded directional drop shadow stretch scale along cast axis */
-  shadowStretchX: number;
-  shadowAlpha: number;
-  /** Sunlit directional rim highlight tint and opacity */
-  rimHex: string;
-  rimAlpha: number;
-  /** Opposite-side soft cel/tonal inner shadow tint and opacity */
-  shadeHex: string;
-  shadeAlpha: number;
-  /** Ambient lighting rig wash tint and opacity */
-  ambientHex: string;
-  ambientAlpha: number;
-  /** Exposure brightness multiplier clamped safely */
-  exposureGain: number;
-  /** Stepped cel band count (2..5) synced with Buildings & Props ToonMaterial */
-  toonBands: number;
-  /** Surface roughness multiplier (0.35..1.6) synced with PBR/Gouache modes */
-  roughnessScale: number;
-  /** Rim highlight intensity multiplier (0..2.0) */
-  rimScale: number;
-  /** Warm sconce/hearth bounce intensity matching room lamps */
-  warmLampIntensity: number;
-  /** Whether outlines should be drawn */
-  showInkLines: boolean;
-}
-
-

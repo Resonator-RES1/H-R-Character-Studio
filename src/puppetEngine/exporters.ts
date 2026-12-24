@@ -6,10 +6,10 @@ import {
   DIRECTIONS,
   LAYER_MANIFEST,
   RIG_VERSION,
-  UNCLAD_WARDROBE,
-} from '../constants';
-import { solveCapsuleDepthOrder } from '../capsuleEngine';
-import { clampExpressionConfig } from '../expressionEngine';
+  sanitizeWardrobeConfig,
+} from './constants';
+import { solveCapsuleDepthOrder } from './capsuleEngine';
+import { clampExpressionConfig } from './expressionEngine';
 import type {
   AnimPresetId,
   CapsuleLayerId,
@@ -21,7 +21,7 @@ import type {
   CapturedPoseKeyframe,
   ExpressionConfig,
   MannequinFinishId,
-} from '../types';
+} from './types';
 
 export interface ExportCapsuleInputs {
   presetMeta?: {
@@ -47,12 +47,14 @@ export interface ExportCapsuleInputs {
 
 /** Builds the canonical Hearth & Roast Style 4 Capsule Rig JSON preset (rigVersion: "style4-capsule-v1") */
 export function buildCapsuleRigPresetPayload(inputs: ExportCapsuleInputs) {
+  const hatEquipped = inputs.wardrobe.hatStyle !== 'none';
   const depthTables = Object.fromEntries(
     DIRECTIONS.map((dir) => {
       const res = solveCapsuleDepthOrder(
         dir,
         inputs.userLayerOrder,
-        inputs.useManualOrderOverride
+        inputs.useManualOrderOverride,
+        { hatEquipped }
       );
       return [
         dir,
@@ -67,12 +69,22 @@ export function buildCapsuleRigPresetPayload(inputs: ExportCapsuleInputs) {
     })
   );
 
+  const layerRows = LAYER_MANIFEST.map((m) => ({
+    ...m,
+    visible:
+      inputs.soloLayers.size > 0
+        ? inputs.soloLayers.has(m.id)
+        : !inputs.hiddenLayers.has(m.id),
+    solo: inputs.soloLayers.has(m.id),
+    opacity: inputs.layerOpacity[m.id] ?? 1,
+  }));
+
   return {
     rigVersion: RIG_VERSION,
     studio: 'Hearth & Roast Style 4 Capsule Rig Studio',
     id: inputs.presetMeta?.id ?? 'custom_capsule',
     label: inputs.presetMeta?.label ?? 'Custom Style 4 Capsule',
-    subtitle: inputs.presetMeta?.subtitle ?? 'Exported Style 4 Felted Wool Preset',
+    subtitle: inputs.presetMeta?.subtitle ?? 'Exported Style 4 Ligne Claire Preset',
     role: inputs.presetMeta?.role ?? 'custom',
     finish: inputs.finish,
     proportions: { ...inputs.proportions },
@@ -82,15 +94,8 @@ export function buildCapsuleRigPresetPayload(inputs: ExportCapsuleInputs) {
     ...(inputs.expression ? { expression: { ...inputs.expression } } : {}),
     activeAnimPreset: inputs.animPreset,
     capturedKeyframes: inputs.capturedKeyframes,
-    layers12: LAYER_MANIFEST.map((m) => ({
-      ...m,
-      visible:
-        inputs.soloLayers.size > 0
-          ? inputs.soloLayers.has(m.id)
-          : !inputs.hiddenLayers.has(m.id),
-      solo: inputs.soloLayers.has(m.id),
-      opacity: inputs.layerOpacity[m.id] ?? 1,
-    })),
+    layers16: layerRows,
+    layers12: layerRows,
     dynamicDepthTables: depthTables,
   };
 }
@@ -139,10 +144,9 @@ export function parseCapsuleRigPresetJson(jsonText: string): {
     ...(obj.proportions as Partial<CapsuleProportionsConfig>),
   };
 
-  const wardrobe: CapsuleWardrobeConfig = {
-    ...UNCLAD_WARDROBE,
-    ...(obj.wardrobe as Partial<CapsuleWardrobeConfig>),
-  };
+  const wardrobe: CapsuleWardrobeConfig = sanitizeWardrobeConfig(
+    obj.wardrobe as Partial<CapsuleWardrobeConfig>
+  );
 
   const physics: CapsulePhysicsConfig = {
     ...DEFAULT_PHYSICS,
@@ -203,4 +207,12 @@ export const STYLE4_DEPTH_TABLES = ${JSON.stringify(payload.dynamicDepthTables, 
 `;
 }
 
-export { triggerFileDownload } from '../../shell/download';
+export function triggerFileDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
   ArrowLeftRight,
-  ChevronDown,
-  ChevronRight,
   ClipboardCopy,
   ClipboardPaste,
   Copy,
@@ -28,7 +26,7 @@ import {
   EXPRESSION_PRESETS,
   EXPRESSION_TELL_OPTIONS,
 } from '../puppetEngine/expressionEngine';
-import { StudioSlider } from '../shell/StudioSlider';
+import { StudioSlider } from '../shell';
 import type {
   AnimationClip,
   AnimationKeyframe,
@@ -93,7 +91,6 @@ export function AnimatePanel({
   const [limbTab, setLimbTab] = useState<LimbGroupTab>('BODY');
   const [bakePreset, setBakePreset] = useState<AnimPresetId>('Walk Waddle');
   const [lockSquashVolume, setLockSquashVolume] = useState<boolean>(true);
-  const [showClipTools, setShowClipTools] = useState<boolean>(false);
 
   const starterClips = clips.filter((c) => c.isBuiltIn);
   const customClips = clips.filter((c) => !c.isBuiltIn);
@@ -110,24 +107,23 @@ export function AnimatePanel({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#111A1B] min-h-0">
+    <div className="flex flex-col h-full bg-[#0F1718] min-h-0">
       {/* Header with active action summary */}
-      <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.07] space-y-2.5">
+      <div className="shrink-0 px-4 pt-3.5 pb-3 border-b border-white/[0.08] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-[13px] font-semibold text-[#F7F1E5] truncate">
               {activeClip.name}
             </h2>
-            <p className="text-[11px] text-[#F7F1E5]/48 mt-0.5">
-              {activeClip.keyframes.length} {activeClip.keyframes.length === 1 ? 'pose' : 'poses'} ·{' '}
-              {activeClip.durationSec.toFixed(1)}s
+            <p className="font-mono text-[10.5px] tabular-nums text-[#F7F1E5]/48 mt-0.5">
+              {activeClip.keyframes.length} keys · {activeClip.fps} fps · {activeClip.durationSec.toFixed(2)}s
               {activeClip.isBuiltIn ? ' · Starter' : ' · Saved'}
             </p>
           </div>
           <button
             type="button"
             onClick={() => onDuplicateClip(activeClip.id)}
-            title="Make a copy of this clip"
+            title="Save a duplicate action preset"
             className="p-1.5 rounded-md text-[#F7F1E5]/55 hover:text-[#F7F1E5] hover:bg-white/[0.08] transition-colors shrink-0"
           >
             <Copy className="w-3.5 h-3.5" />
@@ -136,13 +132,13 @@ export function AnimatePanel({
 
         <div
           role="tablist"
-          aria-label="Motion sections"
-          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0A1112]"
+          aria-label="Animate panel sections"
+          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0A1112] border border-white/[0.06]"
         >
           {(
             [
-              { id: 'SCULPT' as const, label: 'Pose' },
-              { id: 'ACTIONS' as const, label: 'Clips' },
+              { id: 'SCULPT' as const, label: 'Sculpt Limbs' },
+              { id: 'ACTIONS' as const, label: 'Actions' },
             ] as const
           ).map((t) => {
             const active = panelTab === t.id;
@@ -170,36 +166,36 @@ export function AnimatePanel({
       <div className="flex-1 overflow-y-auto studio-scroll px-4 py-3.5 space-y-4">
         {panelTab === 'SCULPT' && (
           <>
-            {/* Active pose label editor */}
+            {/* Active keyframe label editor (or subtle auto-key notice when between keys) */}
             {parkedKeyframe ? (
-              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-[#D4603A]/35">
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#142022] border border-[#D4603A]/35">
                 <span className="w-2 h-2 rotate-45 bg-[#D4603A] shrink-0" />
                 <input
                   type="text"
-                  aria-label="Pose name"
+                  aria-label="Keyframe name"
                   value={parkedKeyframe.label ?? ''}
-                  placeholder={`Pose at ${parkedKeyframe.timeSec.toFixed(1)}s`}
+                  placeholder={`Key at ${parkedKeyframe.timeSec.toFixed(2)}s`}
                   onChange={(e) => onRenameKeyframe(parkedKeyframe.id, e.target.value)}
                   className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[#F7F1E5] placeholder:text-[#F7F1E5]/40 focus:outline-none"
                 />
-                <span className="text-[11px] tabular-nums text-[#F29A7C] shrink-0">
-                  {parkedKeyframe.timeSec.toFixed(1)}s
+                <span className="font-mono text-[10.5px] tabular-nums text-[#F29A7C] shrink-0">
+                  {parkedKeyframe.timeSec.toFixed(2)}s
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0A1112] text-[11px] text-[#F7F1E5]/50">
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B1415] border border-white/[0.06] text-[11px] text-[#F7F1E5]/50">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#52B3A6]/70 shrink-0" />
-                <span>Between poses — any change saves a new pose here</span>
+                <span>Between keyframes — edits create a new key</span>
               </div>
             )}
 
-            {/* Quick pose actions */}
+            {/* Quick stop-motion pose actions */}
             <div className="grid grid-cols-4 gap-1.5">
               <button
                 type="button"
                 onClick={onCopyPose}
                 title="Copy current pose"
-                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-medium text-[#F7F1E5]/82 transition-colors"
+                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] border border-white/[0.07] text-[11px] font-medium text-[#F7F1E5]/80 transition-colors"
               >
                 <ClipboardCopy className="w-3 h-3 text-[#7DD4C8]" />
                 <span>Copy</span>
@@ -208,8 +204,8 @@ export function AnimatePanel({
                 type="button"
                 disabled={!hasCopiedPose}
                 onClick={onPastePose}
-                title="Paste copied pose here"
-                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[11px] font-medium text-[#F7F1E5]/82 transition-colors"
+                title="Paste copied pose at playhead"
+                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[11px] font-medium text-[#F7F1E5]/80 transition-colors"
               >
                 <ClipboardPaste className="w-3 h-3 text-[#7DD4C8]" />
                 <span>Paste</span>
@@ -217,8 +213,8 @@ export function AnimatePanel({
               <button
                 type="button"
                 onClick={onFlipPose}
-                title="Swap left and right"
-                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-medium text-[#F7F1E5]/82 transition-colors"
+                title="Swap left and right limbs"
+                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] border border-white/[0.07] text-[11px] font-medium text-[#F7F1E5]/80 transition-colors"
               >
                 <FlipHorizontal2 className="w-3 h-3 text-[#E3B261]" />
                 <span>Flip</span>
@@ -226,15 +222,15 @@ export function AnimatePanel({
               <button
                 type="button"
                 onClick={onResetPose}
-                title="Reset to resting pose"
-                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-medium text-[#F7F1E5]/82 transition-colors"
+                title="Reset pose to neutral"
+                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] border border-white/[0.07] text-[11px] font-medium text-[#F7F1E5]/80 transition-colors"
               >
                 <RotateCcw className="w-3 h-3 text-[#F29A7C]" />
                 <span>Reset</span>
               </button>
             </div>
 
-            {/* Body part tabs */}
+            {/* Limb group tabs */}
             <div className="flex border-b border-white/[0.08] gap-1">
               {(
                 [
@@ -242,7 +238,7 @@ export function AnimatePanel({
                   { id: 'HEAD' as const, label: 'Head' },
                   { id: 'ARMS' as const, label: 'Arms' },
                   { id: 'FEET' as const, label: 'Feet' },
-                  { id: 'EXPRESS' as const, label: 'Mood' },
+                  { id: 'EXPRESS' as const, label: 'Express' },
                 ] as const
               ).map((tab) => {
                 const active = limbTab === tab.id;
@@ -327,12 +323,12 @@ export function AnimatePanel({
                         {lockSquashVolume ? (
                           <>
                             <Link2 className="w-3 h-3" />
-                            Natural squish
+                            Preserve volume
                           </>
                         ) : (
                           <>
                             <Unlink2 className="w-3 h-3 text-[#F7F1E5]/50" />
-                            <span className="text-[#F7F1E5]/55">Stretch freely</span>
+                            <span className="text-[#F7F1E5]/55">Free scale</span>
                           </>
                         )}
                       </button>
@@ -340,14 +336,14 @@ export function AnimatePanel({
 
                     {lockSquashVolume ? (
                       <StudioSlider
-                        label="Bouncy Squish"
+                        label="Squash / Stretch"
                         value={stretchDelta}
                         defaultValue={0}
                         min={-0.24}
                         max={0.28}
                         step={0.01}
                         formatValue={(v) =>
-                          v === 0 ? 'Normal' : v > 0 ? `Tall +${Math.round(v * 100)}%` : `Squish ${Math.round(v * 100)}%`
+                          v === 0 ? 'Neutral' : v > 0 ? `Stretch +${Math.round(v * 100)}%` : `Squash ${Math.round(v * 100)}%`
                         }
                         onChange={(v) => onSculptPose(applyVolumeSquash(v))}
                       />
@@ -409,7 +405,7 @@ export function AnimatePanel({
                     onChange={(v) => onSculptPose({ headTiltDeg: v })}
                   />
                   <StudioSlider
-                    label="Look Left / Right"
+                    label="Look-At Horizontal"
                     value={activePose.headLookX}
                     defaultValue={0}
                     min={-1}
@@ -419,7 +415,7 @@ export function AnimatePanel({
                     onChange={(v) => onSculptPose({ headLookX: v })}
                   />
                   <StudioSlider
-                    label="Look Up / Down"
+                    label="Look-At Vertical"
                     value={activePose.headLookY}
                     defaultValue={0}
                     min={-1}
@@ -434,7 +430,7 @@ export function AnimatePanel({
               {limbTab === 'ARMS' && (
                 <>
                   <StudioSlider
-                    label="Front Arm Swing"
+                    label="Near Arm Angle"
                     value={activePose.nearArmDeg}
                     defaultValue={0}
                     min={-70}
@@ -445,18 +441,7 @@ export function AnimatePanel({
                     onChange={(v) => onSculptPose({ nearArmDeg: v })}
                   />
                   <StudioSlider
-                    label="Front Elbow"
-                    value={activePose.nearElbowDeg ?? 0}
-                    defaultValue={0}
-                    min={-110}
-                    max={145}
-                    step={1}
-                    tone="warm"
-                    formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
-                    onChange={(v) => onSculptPose({ nearElbowDeg: v })}
-                  />
-                  <StudioSlider
-                    label="Back Arm Swing"
+                    label="Far Arm Angle"
                     value={activePose.farArmDeg}
                     defaultValue={0}
                     min={-70}
@@ -466,17 +451,7 @@ export function AnimatePanel({
                     onChange={(v) => onSculptPose({ farArmDeg: v })}
                   />
                   <StudioSlider
-                    label="Back Elbow"
-                    value={activePose.farElbowDeg ?? 0}
-                    defaultValue={0}
-                    min={-110}
-                    max={145}
-                    step={1}
-                    formatValue={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}°`}
-                    onChange={(v) => onSculptPose({ farElbowDeg: v })}
-                  />
-                  <StudioSlider
-                    label="Hand Item Tilt"
+                    label="Held Prop Tilt"
                     value={activePose.propTiltDeg}
                     defaultValue={0}
                     min={-55}
@@ -488,9 +463,9 @@ export function AnimatePanel({
                   <button
                     type="button"
                     onClick={onMirrorArms}
-                    className="w-full py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium text-[#8AE0D4] transition-colors"
+                    className="w-full py-2 rounded-lg bg-[#142022] hover:bg-[#1D2F31] border border-white/[0.08] text-xs font-medium text-[#8AE0D4] transition-colors"
                   >
-                    Match Both Arms
+                    Match Far Arm to Near Arm
                   </button>
                 </>
               )}
@@ -498,7 +473,7 @@ export function AnimatePanel({
               {limbTab === 'FEET' && (
                 <>
                   <div className="space-y-3">
-                    <div className="text-[11px] font-medium text-[#F7F1E5]/55">Front Foot</div>
+                    <div className="text-[11px] font-medium text-[#F7F1E5]/55">Near Foot</div>
                     <StudioSlider
                       label="Lift"
                       value={activePose.nearFootBobY}
@@ -512,7 +487,7 @@ export function AnimatePanel({
                       onChange={(v) => onSculptPose({ nearFootBobY: v })}
                     />
                     <StudioSlider
-                      label="Step"
+                      label="Stride"
                       value={activePose.nearFootStrideX}
                       defaultValue={0}
                       min={-28}
@@ -524,7 +499,7 @@ export function AnimatePanel({
                       onChange={(v) => onSculptPose({ nearFootStrideX: v })}
                     />
                     <StudioSlider
-                      label="Tilt"
+                      label="Foot Tilt"
                       value={activePose.nearFootPitchDeg}
                       defaultValue={0}
                       min={-45}
@@ -537,7 +512,7 @@ export function AnimatePanel({
                   </div>
 
                   <div className="space-y-3 pt-3 border-t border-white/[0.07]">
-                    <div className="text-[11px] font-medium text-[#F7F1E5]/55">Back Foot</div>
+                    <div className="text-[11px] font-medium text-[#F7F1E5]/55">Far Foot</div>
                     <StudioSlider
                       label="Lift"
                       value={activePose.farFootBobY}
@@ -550,7 +525,7 @@ export function AnimatePanel({
                       onChange={(v) => onSculptPose({ farFootBobY: v })}
                     />
                     <StudioSlider
-                      label="Step"
+                      label="Stride"
                       value={activePose.farFootStrideX}
                       defaultValue={0}
                       min={-28}
@@ -561,7 +536,7 @@ export function AnimatePanel({
                       onChange={(v) => onSculptPose({ farFootStrideX: v })}
                     />
                     <StudioSlider
-                      label="Tilt"
+                      label="Foot Tilt"
                       value={activePose.farFootPitchDeg}
                       defaultValue={0}
                       min={-45}
@@ -575,7 +550,7 @@ export function AnimatePanel({
 
                   <div className="pt-3 border-t border-white/[0.07]">
                     <StudioSlider
-                      label="Sit Foot Position"
+                      label="Seated Forward Tuck"
                       value={activePose.footForwardTuckX}
                       defaultValue={0}
                       min={-10}
@@ -593,7 +568,7 @@ export function AnimatePanel({
                 <>
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                      Pose Mood
+                      Keyframe Mood Preset
                     </span>
                     <div className="grid grid-cols-2 gap-1">
                       {EXPRESSION_PRESETS.map((preset) => {
@@ -609,10 +584,10 @@ export function AnimatePanel({
                                 ),
                               })
                             }
-                            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium truncate transition-colors ${
+                            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium border truncate transition-colors ${
                               active
-                                ? 'bg-[#1D2E30] ring-1 ring-[#52B3A6]/60 text-[#F7F1E5]'
-                                : 'bg-white/[0.03] text-[#F7F1E5]/68 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
+                                ? 'bg-[#1D2E30] border-[#52B3A6]/60 text-[#F7F1E5]'
+                                : 'bg-[#121D1E] border-white/[0.06] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
                             }`}
                           >
                             <span
@@ -628,7 +603,7 @@ export function AnimatePanel({
 
                   <div className="space-y-1.5 pt-2.5 border-t border-white/[0.06]">
                     <span className="text-[11px] font-medium text-[#F7F1E5]/55">
-                      Little Touch
+                      Micro-Tell
                     </span>
                     <div className="grid grid-cols-5 gap-1">
                       {EXPRESSION_TELL_OPTIONS.map((opt) => {
@@ -640,10 +615,10 @@ export function AnimatePanel({
                             onClick={() =>
                               patchPoseExpr({ presetId: poseExpr.presetId, tellId: opt.id })
                             }
-                            className={`py-1 px-1 rounded text-[10px] font-medium truncate transition-colors ${
+                            className={`py-1 px-1 rounded text-[10px] font-medium border truncate transition-colors ${
                               active
-                                ? 'bg-[#D4603A]/25 ring-1 ring-[#D4603A]/60 text-[#F7F1E5]'
-                                : 'bg-white/[0.03] text-[#F7F1E5]/58 hover:text-[#F7F1E5] hover:bg-white/[0.06]'
+                                ? 'bg-[#D4603A]/25 border-[#D4603A]/60 text-[#F7F1E5]'
+                                : 'bg-[#121D1E] border-white/[0.06] text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
                             }`}
                           >
                             {opt.shortLabel}
@@ -655,7 +630,7 @@ export function AnimatePanel({
 
                   <div className="space-y-3 pt-2.5 border-t border-white/[0.06]">
                     <StudioSlider
-                      label="Posture Lean"
+                      label="Spine C-Curve Bend"
                       value={poseExpr.spineBend}
                       defaultValue={0}
                       min={-1}
@@ -678,7 +653,7 @@ export function AnimatePanel({
                       onChange={(v) => patchPoseExpr({ shoulderShrug: v })}
                     />
                     <StudioSlider
-                      label="Front Arm Bend"
+                      label="Near Arm Curve"
                       value={poseExpr.armCurveNear}
                       defaultValue={0}
                       min={-1}
@@ -689,7 +664,7 @@ export function AnimatePanel({
                       onChange={(v) => patchPoseExpr({ armCurveNear: v })}
                     />
                     <StudioSlider
-                      label="Back Arm Bend"
+                      label="Far Arm Curve"
                       value={poseExpr.armCurveFar}
                       defaultValue={0}
                       min={-1}
@@ -700,7 +675,7 @@ export function AnimatePanel({
                       onChange={(v) => patchPoseExpr({ armCurveFar: v })}
                     />
                     <StudioSlider
-                      label="Smile / Frown"
+                      label="Smile / Frown Curve"
                       value={poseExpr.mouthCurve}
                       defaultValue={0.42}
                       min={-1}
@@ -723,7 +698,7 @@ export function AnimatePanel({
                       onChange={(v) => patchPoseExpr({ mouthOpen: v })}
                     />
                     <StudioSlider
-                      label="Look Left / Right"
+                      label="Eye Gaze X"
                       value={poseExpr.gazeX}
                       defaultValue={0}
                       min={-1}
@@ -738,8 +713,12 @@ export function AnimatePanel({
               )}
             </div>
 
-            <p className="text-[11px] leading-relaxed text-[#F7F1E5]/45 pt-3 border-t border-white/[0.06]">
-              Drag the dots on your character to pose directly. Press Space to play or pause, arrows to step, and K to add a pose.
+            <p className="text-[11px] leading-relaxed text-[#F7F1E5]/42 pt-3 border-t border-white/[0.06]">
+              Drag joints right on the canvas to sculpt limbs.{' '}
+              <span className="font-mono text-[#F7F1E5]/60">Space</span> play ·{' '}
+              <span className="font-mono text-[#F7F1E5]/60">←/→</span> frame ·{' '}
+              <span className="font-mono text-[#F7F1E5]/60">K</span> key ·{' '}
+              <span className="font-mono text-[#F7F1E5]/60">O</span> onion
             </p>
           </>
         )}
@@ -747,26 +726,26 @@ export function AnimatePanel({
         {panelTab === 'ACTIONS' && (
           <div className="space-y-4">
             {/* Active clip settings */}
-            <div className="space-y-3 pb-4 border-b border-white/[0.07]">
+            <div className="space-y-3 pb-4 border-b border-white/[0.08]">
               <div className="space-y-1">
                 <label
                   htmlFor="clip-name-input"
                   className="text-[11px] font-medium text-[#F7F1E5]/55"
                 >
-                  Clip Name
+                  Action Name
                 </label>
                 <input
                   id="clip-name-input"
                   type="text"
                   value={activeClip.name}
                   onChange={(e) => onUpdateClipMeta({ name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] text-xs text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
+                  className="w-full px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 text-xs text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
                 />
               </div>
 
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Length (seconds)</span>
+                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Duration (s)</span>
                   <input
                     type="number"
                     min={0.4}
@@ -779,126 +758,108 @@ export function AnimatePanel({
                         onUpdateClipMeta({ durationSec: Math.min(10, Math.max(0.4, val)) });
                       }
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] text-xs tabular-nums text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 font-mono text-xs tabular-nums text-[#F7F1E5] focus:outline-none focus:border-[#52B3A6]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Smoothness</span>
+                  <span className="text-[11px] font-medium text-[#F7F1E5]/55">Stop-Mo FPS</span>
                   <div className="grid grid-cols-4 gap-1">
-                    {STOP_MOTION_FPS_OPTIONS.map((fps) => {
-                      const label = fps === 6 ? 'Choppy' : fps === 8 ? 'Classic' : fps === 12 ? 'Smooth' : 'Silky';
-                      return (
-                        <button
-                          key={fps}
-                          type="button"
-                          onClick={() => onUpdateClipMeta({ fps })}
-                          className={`py-1.5 px-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
-                            activeClip.fps === fps
-                              ? 'bg-[#52B3A6] text-[#0A1313] font-semibold'
-                              : 'bg-white/[0.04] text-[#F7F1E5]/65 hover:text-[#F7F1E5]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
+                    {STOP_MOTION_FPS_OPTIONS.map((fps) => (
+                      <button
+                        key={fps}
+                        type="button"
+                        onClick={() => onUpdateClipMeta({ fps })}
+                        className={`py-1.5 rounded-md font-mono text-[11px] tabular-nums transition-colors ${
+                          activeClip.fps === fps
+                            ? 'bg-[#52B3A6] text-[#0A1313] font-bold'
+                            : 'bg-[#0A1112] text-[#F7F1E5]/65 hover:text-[#F7F1E5] border border-white/[0.07]'
+                        }`}
+                      >
+                        {fps}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
 
+              {/* Clip timing helpers */}
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={activeClip.keyframes.length <= 1}
+                  onClick={onSpaceKeysEvenly}
+                  title="Space all keyframes evenly across duration"
+                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                >
+                  <ArrowLeftRight className="w-3 h-3 text-[#7DD4C8]" />
+                  Space
+                </button>
+                <button
+                  type="button"
+                  disabled={activeClip.keyframes.length <= 1}
+                  onClick={onReverseClip}
+                  title="Reverse keyframe timing"
+                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                >
+                  <FlipHorizontal2 className="w-3 h-3 text-[#E3B261]" />
+                  Reverse
+                </button>
+                <button
+                  type="button"
+                  disabled={activeClip.keyframes.length <= 1}
+                  onClick={onMakePingPong}
+                  title="Append reversed return keyframes for a seamless loop"
+                  className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md bg-[#142022] hover:bg-[#1D2F31] disabled:opacity-35 border border-white/[0.07] text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
+                >
+                  <Repeat2 className="w-3 h-3 text-[#F29A7C]" />
+                  Ping-Pong
+                </button>
+              </div>
+            </div>
+
+            {/* New / Bake controls */}
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={onCreateBlankClip}
                 className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#D4603A] hover:bg-[#DF6D47] text-xs font-semibold text-[#F7F1E5] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Blank Clip
+                New Blank Action
               </button>
 
-              {/* Collapsible Clip Helpers */}
-              <div className="pt-1">
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Procedural motion to bake"
+                  value={bakePreset}
+                  onChange={(e) => setBakePreset(e.target.value as AnimPresetId)}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#0A1112] border border-white/10 text-xs text-[#F7F1E5]"
+                >
+                  {SIMULATION_ANIM_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.id}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
-                  aria-expanded={showClipTools}
-                  onClick={() => setShowClipTools((v) => !v)}
-                  className="w-full flex items-center justify-between py-1 text-[11.5px] font-medium text-[#F7F1E5]/65 hover:text-[#F7F1E5]"
+                  onClick={() => onBakeFromProcedural(bakePreset)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#162728] hover:bg-[#1E3536] border border-[#52B3A6]/35 text-xs font-medium text-[#8AE0D4] whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <span>Clip Helpers</span>
-                  {showClipTools ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-[#52B3A6]" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-[#F7F1E5]/45" />
-                  )}
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Bake
                 </button>
-                {showClipTools && (
-                  <div className="space-y-2.5 pt-2">
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={activeClip.keyframes.length <= 1}
-                        onClick={onSpaceKeysEvenly}
-                        title="Space all poses evenly across the clip"
-                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                      >
-                        <ArrowLeftRight className="w-3 h-3 text-[#7DD4C8]" />
-                        Even Out
-                      </button>
-                      <button
-                        type="button"
-                        disabled={activeClip.keyframes.length <= 1}
-                        onClick={onReverseClip}
-                        title="Play poses backward"
-                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                      >
-                        <FlipHorizontal2 className="w-3 h-3 text-[#E3B261]" />
-                        Reverse
-                      </button>
-                      <button
-                        type="button"
-                        disabled={activeClip.keyframes.length <= 1}
-                        onClick={onMakePingPong}
-                        title="Add the reverse back to the start for a smooth loop"
-                        className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-35 text-[10.5px] font-medium text-[#F7F1E5]/80 transition-colors whitespace-nowrap"
-                      >
-                        <Repeat2 className="w-3 h-3 text-[#F29A7C]" />
-                        Bounce
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        aria-label="Movement to start from"
-                        value={bakePreset}
-                        onChange={(e) => setBakePreset(e.target.value as AnimPresetId)}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0A1112] border border-white/[0.09] text-xs text-[#F7F1E5]"
-                      >
-                        {SIMULATION_ANIM_PRESETS.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.id}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => onBakeFromProcedural(bakePreset)}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#162728] hover:bg-[#1E3536] border border-[#52B3A6]/35 text-xs font-medium text-[#8AE0D4] whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        <Wand2 className="w-3.5 h-3.5" />
-                        Use It
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Saved clips */}
-            <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
+            {/* Saved custom actions */}
+            <div className="space-y-1.5 pt-2 border-t border-white/[0.08]">
               <div className="text-[11px] font-medium text-[#F7F1E5]/55">
-                My Clips ({customClips.length})
+                Saved Actions ({customClips.length})
               </div>
               {customClips.length === 0 ? (
-                <p className="text-[11.5px] text-[#F7F1E5]/42 py-2">
-                  Edit any starter clip or start a blank one to save your own here.
+                <p className="text-[11.5px] text-[#F7F1E5]/40 py-2">
+                  Edit any starter action or create a blank one to save your custom presets here.
                 </p>
               ) : (
                 <ul className="space-y-1">
@@ -907,10 +868,10 @@ export function AnimatePanel({
                     return (
                       <li
                         key={clip.id}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-colors ${
                           active
-                            ? 'bg-[#1C2C2E] ring-1 ring-[#52B3A6]/50'
-                            : 'bg-white/[0.03] hover:bg-white/[0.06]'
+                            ? 'bg-[#1A2D2E] border-[#52B3A6]/45'
+                            : 'bg-[#121D1E] border-white/[0.06] hover:bg-[#172526]'
                         }`}
                       >
                         <button
@@ -921,8 +882,8 @@ export function AnimatePanel({
                           <div className="text-xs font-medium text-[#F7F1E5] truncate">
                             {clip.name}
                           </div>
-                          <div className="text-[11px] text-[#F7F1E5]/45">
-                            {clip.keyframes.length} poses · {clip.durationSec.toFixed(1)}s
+                          <div className="font-mono text-[10.5px] tabular-nums text-[#F7F1E5]/45">
+                            {clip.keyframes.length} keys · {clip.fps} fps · {clip.durationSec.toFixed(2)}s
                           </div>
                         </button>
                         <button
@@ -940,19 +901,19 @@ export function AnimatePanel({
               )}
             </div>
 
-            {/* Starter clips */}
-            <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
-              <div className="text-[11px] font-medium text-[#F7F1E5]/55">Starter Clips</div>
+            {/* Starter actions */}
+            <div className="space-y-1.5 pt-2 border-t border-white/[0.08]">
+              <div className="text-[11px] font-medium text-[#F7F1E5]/55">Starter Actions</div>
               <ul className="space-y-1">
                 {starterClips.map((clip) => {
                   const active = clip.id === activeClip.id;
                   return (
                     <li
                       key={clip.id}
-                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
+                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-colors ${
                         active
-                          ? 'bg-[#1C2C2E] ring-1 ring-[#52B3A6]/50'
-                          : 'bg-white/[0.03] hover:bg-white/[0.06]'
+                          ? 'bg-[#1A2D2E] border-[#52B3A6]/45'
+                          : 'bg-[#121D1E] border-white/[0.06] hover:bg-[#172526]'
                       }`}
                     >
                       <button
@@ -963,13 +924,13 @@ export function AnimatePanel({
                         <div className="text-xs font-medium text-[#F7F1E5] truncate">
                           {clip.name}
                         </div>
-                        <div className="text-[11px] text-[#F7F1E5]/45">
-                          {clip.keyframes.length} poses · {clip.durationSec.toFixed(1)}s
+                        <div className="font-mono text-[10.5px] tabular-nums text-[#F7F1E5]/45">
+                          {clip.keyframes.length} keys · {clip.fps} fps · {clip.durationSec.toFixed(2)}s
                         </div>
                       </button>
                       <button
                         type="button"
-                        title="Save a copy to My Clips"
+                        title="Duplicate into Saved Actions"
                         onClick={() => onDuplicateClip(clip.id)}
                         className="p-1.5 rounded text-[#F7F1E5]/45 hover:text-[#7DD4C8] hover:bg-white/[0.08]"
                       >

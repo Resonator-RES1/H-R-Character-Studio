@@ -20,40 +20,26 @@ src/
     StudioSlider.tsx             # Shared range slider component
     StudioHub.tsx                # Atmospheric Title / Hub landing screen routing into workbenches
     StudioTopBar.tsx             # Compact persistent top navigation bar across active workbenches
-    stage/                       # Shared PixiJS v8 2D + @pixi/3d stage & audio
-      dioramaMath.ts             # Azimuth quadrant resolver, sprite height & WebGL capability probe
-      pixiStageEngine.ts         # Unified 2D/3D GPU stage engine synced to StudioLightingShaderConfig
+    stage/                       # Shared WebGL capability probe & procedural audio
+      rendererCapabilities.ts    # WebGL software rasterizer probe for 3D stages
       studioAudio.ts             # Procedural @pixi/sound foley engine
-  puppetEngine/                  # Isolated Character / Puppet domain engine
-    index.ts                     # Barrel export (engine + exporters + storage)
-    *.ts (18 flat modules)       # Self-contained runtime source files exported verbatim via Vite ?raw
-    puppetExport/                # Puppet-specific exporters & persistence
-      capsuleSvgExport.ts        # Style 4 vector SVG turnaround sheet renderer (World Mode ink & shadow)
-      exporters.ts               # style4-capsule-v1 JSON / TS preset serializer & parser
-      runtimeZipCore.ts          # Runtime & System Update ZIP manifest/entry assembler
-      runtimeBundle.ts           # Vite ?raw browser packager for exported runtime ZIPs
-      storage.ts                 # localStorage persistence (hearth_roast_capsule_studio_v4)
-    puppetTests/
-      capsuleEngine.test.ts      # Deterministic node:test suite for engine, lighting, exporters & math
-  puppetUi/                      # Isolated Character / Puppet presentation layer
+  puppetEngine/                  # Pure headless 2D/2.5D Ligne Claire Puppet Engine (zero React/DOM/Pixi)
     index.ts                     # Barrel export
-    PuppetWorkbench.tsx          # Complete Puppet Studio workspace synced to shared Studio lightingConfig
-    PuppetViewport.tsx           # PixiJS stage host, pointer IK/sculpting & World/Portrait render routing
-    StageToolbar.tsx             # Floating stage playback, view, lighting/shader & display controls
-    TimelineDock.tsx             # Stop-motion keyframe timeline scrubber
-    WardrobePanel.tsx            # Wardrobe slot & palette controls (14 body shapes, 513 modular items)
-    WardrobeCatalogInspector.tsx # Full silhouette catalog browser
-    ExpressionPanel.tsx          # Mood presets & expression tuning
-    AnimatePanel.tsx             # Stop-motion clip manager & pose sculpting controls
-    InspectorPanel.tsx           # Finish, proportions, pose, physics & rig keyframes
-    LayersPanel.tsx              # 12-layer stack & depth-order inspector
-    ExportModal.tsx              # Preset, animation, runtime ZIP & system update dialog
-    TestPanel.tsx                # Diagnostic test controls
-    puppetHooks/                 # Puppet workspace state hooks
-      useAnimationWorkspace.ts
-      useLayerStack.ts
-      useRigState.ts
-      useStudioExports.ts
+    types.ts                     # Rig, IK, animation, layer, lighting & preset contracts
+    catalog.ts                   # Declarative skin, face, stackable hair/headwear, outfit, prop & presets
+    rigSolver.ts                 # Master Root + Pelvis split, 5-node spine, 2-bone analytical Foot/Arm IK
+    animationController.ts       # Procedural Idle, Walk, Carry & Sit clip sampler
+    layerSorter.ts               # Angle-aware 12-layer Z-order stack resolver (NE/NW/SE/SW)
+    ligneClaireSvg.ts            # Flat-vector Ligne Claire path & crisp 2-tone cel-shadow builder
+    presets.ts                   # Local browser preset persistence & JSON export codec
+    puppetEngine.test.ts         # Deterministic node:test suite for Foot IK, Z-order, lighting & presets
+  puppetUi/                      # Isolated dark-themed Puppet Studio workbench (pure SVG stage)
+    index.ts                     # Barrel export
+    PuppetWorkbench.tsx          # Workbench shell, mode toggle, presets, transport dock & shortcuts
+    PuppetStudioStage.tsx        # Pure SVG isometric grid, Master Root ring, 12-layer puppet & overlays
+    PuppetSwatchPreview.tsx      # Flat-vector Ligne Claire mini-SVG swatch previews
+    RigMotionPanel.tsx           # Left panel: Idle/Walk/Carry/Sit, overlays, light sync & rig state
+    ModularStackPanel.tsx        # Right panel: 5-tab 12-layer modular stack & Z-order inspector
   diorama-core/                  # Isolated Building, Room, Prop, Swatch & Material Core
     index.ts                     # Barrel export (namespaced sub-domains + primary compilers/registries)
     swatches/                    # Unified 15-pack Swatch Registry (Packs 01–15) & procedural painters
@@ -95,8 +81,8 @@ src/
 | Source Domain | Allowed Imports | Strictly Forbidden |
 |---|---|---|
 | **`src/shell/**`** | External UI/Pixi/sound packages & sibling `src/shell/**` | `puppetEngine`, `puppetUi`, `diorama-core`, `dioramaUi` |
-| **`src/puppetEngine/*.ts`** *(18 flat `?raw` runtime modules, excl. `index.ts`)* | **Sibling `./` files ONLY** (zero external packages, zero `../`) | `src/shell`, `src/puppetUi`, `src/diorama-core`, `src/dioramaUi`, `../`, npm packages |
-| **`src/puppetEngine/puppetExport/**` & `src/puppetUi/**`** | `src/puppetEngine/**`, `src/shell/**`, React/UI packages | `src/diorama-core`, `src/dioramaUi` |
+| **`src/puppetEngine/**`** | Sibling `src/puppetEngine/**` pure TS modules only | `react`, `react-dom`, `pixi.js`, `@pixi/*`, `src/shell`, `src/puppetUi`, `src/diorama-core`, `src/dioramaUi` |
+| **`src/puppetUi/**`** | `src/puppetEngine/**`, `src/shell/**`, React/UI packages | `src/diorama-core`, `src/dioramaUi` |
 | **`src/diorama-core/**`** | Sibling `src/diorama-core/**`, `pixi.js`, `@pixi/3d` *(rendering folders only)* | `react`, `react-dom`, `src/dioramaUi`, `src/puppetEngine`, `src/puppetUi`, `src/shell` |
 | **`src/diorama-core/{dioramaSim,dioramaSpatial,swatches}/**`** | Pure headless TS modules only | `react`, `pixi.js`, `@pixi/*`, DOM APIs |
 | **`src/dioramaUi/dioramaLogic/**`** | `src/diorama-core/**`, `src/shell/studioLighting` | `react`, `pixi.js`, `@pixi/*`, `pixi-filters` |
@@ -126,30 +112,10 @@ src/
 
 ---
 
-## Puppet Studio & Prop 5-Domain Alignment Ruleset
-
-1. **Domain 1 — Grid Scale & Spatial Footprints**:
-   - Characters occupy a canonical **`1×1` tile** navigation footprint (`PUPPET_WORLD_FOOTPRINT_TILES = 1`) anchored at foot ground root `(0, 0)`.
-   - Café furniture, counters, and interactive stations align to half-tile (`0.5T`) or integer-tile (`1T`, `2T`) multiples on the `8×8` room grid.
-2. **Domain 2 — Silhouette Readability & Minimum Gauge**:
-   - All 14 Body Shapes, 513 modular wardrobe items, and prop definitions remain strictly data-driven and swappable.
-   - Thin puppet accessories (`Glasses`, `Clips`, `Held Items`, mug handles, apron straps) enforce `PUPPET_MIN_DETAIL_GAUGE` (`>= 2.2` px inner fill) and thin 3D prop rods/handles/rails/stretchers/cords enforce `MIN_PROP_STRUCTURAL_GAUGE` (`>= 0.016` tile units) in `PropMeshCollector.addRod()` so every small element holds a solid color fill cleanly between dark outlines at game zoom.
-3. **Domain 3 — Vector Surface Abstraction & `Hearth & Roast` Palette**:
-   - In `ligne_claire` mode, puppet surface overlays (`felted_wool`, `woven_canvas`, `pastel_chalk`, `watercolor`, `oil_painting`, `copic_marker` wash) and Pack 05A prop textures (`prop_brass`, `prop_copper`, `prop_burlap`, `prop_chalkboard`, `prop_ceramic`, `prop_terracotta_pot`, `prop_rug`) flatten micro-noise speckles/mottles/grain to **0** (flat **Matte** vector fills) without mutating non-`ligne_claire` shader modes.
-   - Intentional crisp graphic details (`striped_cotton`, `ribbed_knit`, pockets, chalkboard menu lettering, burlap coffee-bean emblem, woven rug diamond geometry) remain sharp.
-4. **Domain 4 — Stroke Parity, Zero Specular & World Mode Sticker Auto-Disable**:
-   - Outer puppet and prop silhouettes unify to Tier 1 warm dark-espresso ink **`#2B1B17`** (`LIGNE_CLAIRE_INK_HEX`) with Tier 2 interior seams and `0` specular glare / fuzzy felt halos in `ligne_claire`.
-   - **World Mode Sticker Border Invariant**: `resolveEffectiveStickerEnabled(requested, renderContext)` automatically disables the white/cream die-cut Sticker Border whenever `renderContext === 'world_3d'` (3D diorama turntable, transparent game-world sprite-sheet exports, and world SVG sheets). Sticker Border is permitted strictly in `'portrait_ui'` mode.
-5. **Domain 5 — 12-Layer Automatic Z-Order & Shared Studio Lighting Reactivity**:
-   - The 12-layer Automatic Z-order stack (`L01` Floor Shadow → `L12` Held Props in front views, deterministic back-view re-rank in `NE`/`NW`) remains symmetrical across `SE` (Front Right) and `SW` (Front Left) mirror flips with high-contrast facial readability and grounded `L01` foot shadows.
-   - Both 2D puppets, 3D puppet turntables (`pixiStageEngine.applyStudioLighting`), rooms, and props consume the single shared `StudioLightingShaderConfig` contract in `src/shell/studioLighting.ts` — reacting live to all 5 Shader Modes, all 5 Lighting Rigs (`Morning`, `Midday`, `Golden`, `Twilight`, `Studio`), Sun Angle, Elevation, Exposure, Ink Lines, and Ground Shadow toggles.
-
----
-
 ## Verification Commands
 
 - Domain boundary guardrails: `npm run check:boundaries`
 - Combined lint (boundaries + TypeScript): `npm run lint`
-- Puppet engine, lighting & export unit tests: `npx tsx --test src/puppetEngine/puppetTests/capsuleEngine.test.ts`
+- Puppet engine IK, Z-order & preset unit tests: `npx tsx --test src/puppetEngine/puppetEngine.test.ts`
 - Diorama specimen, prop gauge & shader unit tests: `npx tsx --test src/dioramaUi/dioramaLogic/dioramaSpecimens.test.ts`
 - Production build: `npm run build`

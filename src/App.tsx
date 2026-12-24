@@ -36,7 +36,7 @@ function resolveInitialRoute(): StudioRouteId {
  * (Puppet Studio, Buildings & Rooms, Props & Assets, Swatches Registry).
  * Unmounting the outgoing workbench cleanly releases its WebGL/PixiJS context
  * before the next mounts. Shares Unified Lighting & Shader config plus the
- * active Style Pack and tuned swatch overrides across Rooms, Props, and Swatches.
+ * active Style Pack and tuned swatch overrides across Studio workbenches.
  */
 export default function App() {
   const [route, setRoute] = useState<StudioRouteId>(resolveInitialRoute);
@@ -114,9 +114,8 @@ export default function App() {
       {route === 'PUPPET' && (
         <PuppetWorkbench
           key="PUPPET"
-          embeddedInShell
           lightingConfig={lightingConfig}
-          onLightingConfigChange={setLightingConfig}
+          onExitToHub={() => setRoute('HUB')}
         />
       )}
       {route === 'ROOMS' && (

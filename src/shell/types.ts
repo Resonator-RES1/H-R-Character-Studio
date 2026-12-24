@@ -1,9 +1,8 @@
 /**
  * Shared Studio Shell primitives & contracts.
  *
- * Domain-agnostic so future workbenches (Rooms/Buildings, Props) share the exact
- * same orientation, clamping, and workbench routing types without importing any
- * character/puppet module.
+ * Domain-agnostic so workbenches (Puppet Studio, Rooms/Buildings, Props, Swatches)
+ * share the exact same orientation, clamping, and workbench routing types.
  */
 
 export type StudioWorkbenchId = 'PUPPET' | 'ROOMS' | 'PROPS' | 'SWATCHES';

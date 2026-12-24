@@ -8,10 +8,9 @@
  *      Headless sub-domains (`dioramaSim/`, `dioramaSpatial/`, `swatches/`) also forbid `pixi.js` / `@pixi/*`.
  *   2. `src/dioramaUi/dioramaLogic/**`: zero imports from `react`, `pixi.js`, `@pixi/*`, `pixi-filters`.
  *   3. `src/dioramaUi/**`: zero imports from `puppetEngine`, `puppetUi`.
- *   4. `src/puppetEngine/**` & `src/puppetUi/**`: zero imports from `diorama-core`, `dioramaUi`.
- *      The 18 flat runtime files directly in `src/puppetEngine/*.ts` (excluding `index.ts`)
- *      must use ONLY sibling `./` imports (preserving Vite `?raw` standalone runtime ZIP export).
- *   5. `src/shell/**`: zero imports from `puppetEngine`, `puppetUi`, `diorama-core`, `dioramaUi`.
+ *   4. `src/puppetEngine/**`: pure headless TS — zero imports from `react`, `pixi.js`, `@pixi/*`, `diorama-core`, `dioramaUi`, `puppetUi`, `shell`.
+ *   5. `src/puppetUi/**`: zero imports from `diorama-core`, `dioramaUi`.
+ *   6. `src/shell/**`: zero imports from `puppetEngine`, `puppetUi`, `diorama-core`, `dioramaUi`.
  */
 
 import fs from 'node:fs';
@@ -112,9 +111,6 @@ function checkFile({ fullPath, relPath }) {
     violations.push(`${relPath}:${line} — forbidden import "${specifier}" (${rule})`);
   };
 
-  const isFlatPuppetRuntimeFile =
-    /^src\/puppetEngine\/[^/]+\.ts$/.test(relPath) && relPath !== 'src/puppetEngine/index.ts';
-
   for (const { specifier, line } of imports) {
     const { isRelative, resolvedPath } = resolveTarget(relPath, specifier);
 
@@ -153,25 +149,28 @@ function checkFile({ fullPath, relPath }) {
       }
     }
 
-    // Rule 4: src/puppetEngine/** & src/puppetUi/** isolation + 18-module flat ?raw invariant
-    if (relPath.startsWith('src/puppetEngine/') || relPath.startsWith('src/puppetUi/')) {
-      for (const forbidden of ['diorama-core', 'dioramaUi']) {
+    // Rule 4: src/puppetEngine/** pure headless isolation
+    if (relPath.startsWith('src/puppetEngine/')) {
+      if (!isRelative && (isReactPkg(resolvedPath) || isPixiPkg(resolvedPath))) {
+        addViolation(line, specifier, 'puppetEngine must remain React- and PixiJS-free');
+      }
+      for (const forbidden of ['diorama-core', 'dioramaUi', 'puppetUi', 'shell']) {
         if (isRelative && isDomain(resolvedPath, forbidden)) {
-          addViolation(line, specifier, `puppet domain must not import from ${forbidden}`);
+          addViolation(line, specifier, `puppetEngine must not import from ${forbidden}`);
         }
       }
     }
-    if (isFlatPuppetRuntimeFile) {
-      if (!specifier.startsWith('./') || specifier.slice(2).includes('/')) {
-        addViolation(
-          line,
-          specifier,
-          '18-module flat puppetEngine runtime invariant: only sibling ./ imports allowed'
-        );
+
+    // Rule 5: src/puppetUi/** isolation from diorama domains
+    if (relPath.startsWith('src/puppetUi/')) {
+      for (const forbidden of ['diorama-core', 'dioramaUi']) {
+        if (isRelative && isDomain(resolvedPath, forbidden)) {
+          addViolation(line, specifier, `puppetUi must not import from ${forbidden}`);
+        }
       }
     }
 
-    // Rule 5: src/shell/** purity
+    // Rule 6: src/shell/** purity
     if (relPath.startsWith('src/shell/')) {
       for (const forbidden of ['puppetEngine', 'puppetUi', 'diorama-core', 'dioramaUi']) {
         if (isRelative && isDomain(resolvedPath, forbidden)) {
@@ -203,4 +202,4 @@ if (allViolations.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-boundaries] OK — verified ${files.length} files across all 5 studio domain boundary rules.`);
+console.log(`[check-boundaries] OK — verified ${files.length} files across all studio domain boundary rules.`);

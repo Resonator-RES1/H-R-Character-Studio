@@ -3,7 +3,11 @@ import { solveCapsuleDepthOrder } from '../../puppetEngine/capsuleEngine';
 import { LAYER_MANIFEST } from '../../puppetEngine/constants';
 import type { ActiveViewFilter, CapsuleLayerId, Direction4, LayerGroupId } from '../../puppetEngine/types';
 
-export function useLayerStack(activeView: ActiveViewFilter, pushToast: (msg: string) => void) {
+export function useLayerStack(
+  activeView: ActiveViewFilter,
+  pushToast: (msg: string) => void,
+  hatEquipped = false
+) {
   const [hiddenLayers, setHiddenLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
   const [soloLayers, setSoloLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
   const [layerOpacity, setLayerOpacity] = useState<Record<CapsuleLayerId, number>>(
@@ -17,8 +21,11 @@ export function useLayerStack(activeView: ActiveViewFilter, pushToast: (msg: str
 
   const inspectDir: Direction4 = activeView === 'ALL' ? 'SE' : activeView;
   const inspectedDepth = useMemo(
-    () => solveCapsuleDepthOrder(inspectDir, userLayerOrder, useManualOrderOverride),
-    [inspectDir, userLayerOrder, useManualOrderOverride]
+    () =>
+      solveCapsuleDepthOrder(inspectDir, userLayerOrder, useManualOrderOverride, {
+        hatEquipped,
+      }),
+    [inspectDir, userLayerOrder, useManualOrderOverride, hatEquipped]
   );
 
   const handleToggleLayerHidden = useCallback((id: CapsuleLayerId) => {
@@ -93,7 +100,7 @@ export function useLayerStack(activeView: ActiveViewFilter, pushToast: (msg: str
     setLayerOpacity(
       Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<CapsuleLayerId, number>
     );
-    pushToast('Reset all 12 layers');
+    pushToast('Reset all 16 layers');
   }, [pushToast]);
 
   return {
