@@ -10,7 +10,7 @@ import {
   RotateCw,
   Search,
 } from 'lucide-react';
-import { dioramaPlacement, dioramaSwatches } from '../diorama-core';
+import { dioramaPlacement, dioramaStyles, dioramaSwatches } from '../diorama-core';
 import type {
   PropMaterialId,
   TexturePackConfig,
@@ -55,11 +55,13 @@ import {
   type PropDomainFilter,
   type SurfacePedestalMode,
 } from './dioramaLogic/dioramaSpecimens';
+import { studioStyleOverrideStore } from './dioramaLogic/styleOverrideStore';
 import {
   createDioramaViewportEngine,
   type DioramaViewportInstance,
 } from './dioramaStage/dioramaViewportEngine';
 import {
+  CutoutCleanupModal,
   DioramaExportModal,
   buildBlueprintOverridesJson,
   buildDioramaIntegrationPrompt,
@@ -77,6 +79,7 @@ import {
   type PropExportSnapshot,
 } from './dioramaExport';
 import { DioramaStageBar } from './DioramaStageBar';
+import { StylePresetPanel } from './StylePresetPanel';
 import { UnifiedLightingPanel } from './UnifiedLightingPanel';
 
 const CATEGORY_OPTIONS: readonly { id: PropCatalogCategory; label: string }[] = [
@@ -188,6 +191,23 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
   const [projectedAnchors, setProjectedAnchors] = useState<ProjectedBlueprintAnchor[]>([]);
   const [applyToAllMatching, setApplyToAllMatching] = useState<boolean>(false);
 
+  // Per-prop configurable Studio Art Style overrides (persisted in IndexedDB)
+  const [propStyleOverrides, setPropStyleOverrides] = useState<
+    Record<string, dioramaStyles.StyleOverrideRecord>
+  >({});
+  const [cutoutOpen, setCutoutOpen] = useState<boolean>(false);
+  const [cutoutSourceUrl, setCutoutSourceUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void studioStyleOverrideStore.hydrate().then((snap) => {
+      if (active) setPropStyleOverrides(snap.propOverrides);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DioramaViewportInstance | null>(null);
   const dragRef = useRef<{
@@ -208,6 +228,13 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
     () => catalog.find((c) => c.uid === selectedUid) ?? catalog[0],
     [catalog, selectedUid]
   );
+
+  const activePropStyleRecord = propStyleOverrides[selectedItem.uid];
+  const defaultPropStyleId = selectedItem.styleId;
+  const activePropStyleId: dioramaStyles.StudioArtStyleId =
+    activePropStyleRecord?.styleId ?? defaultPropStyleId;
+  const activePropStyleOverride =
+    activePropStyleRecord?.styleOverride ?? selectedItem.styleOverride;
 
   const textureConfig = useMemo<Required<TexturePackConfig>>(
     () => ({
@@ -253,9 +280,13 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
         selectedItem,
         windZone,
         propRotation,
-        surfacePedestalMode
+        surfacePedestalMode,
+        {
+          styleId: activePropStyleId,
+          styleOverride: activePropStyleOverride,
+        }
       ),
-    [selectedItem, windZone, propRotation, surfacePedestalMode]
+    [selectedItem, windZone, propRotation, surfacePedestalMode, activePropStyleId, activePropStyleOverride]
   );
 
   const currentPropOverrides = propOverridesByUid[selectedItem.uid] ?? {};
@@ -306,6 +337,8 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
         lighting: evaluatedRig,
         activeSwatchId: activeInspectedSwatch?.id ?? inspectedSwatchId,
         blueprintSlots,
+        styleId: activePropStyleId,
+        styleOverride: activePropStyleOverride,
       }),
     [
       selectedItem,
@@ -317,6 +350,8 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
       activeInspectedSwatch,
       inspectedSwatchId,
       blueprintSlots,
+      activePropStyleId,
+      activePropStyleOverride,
     ]
   );
 
@@ -333,6 +368,8 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
       swatchOverrides,
       activeSwatchId: activeInspectedSwatch?.id ?? inspectedSwatchId,
       blueprintSlots,
+      styleId: activePropStyleId,
+      ...(activePropStyleOverride ? { styleOverride: activePropStyleOverride } : {}),
     }),
     [
       selectedItem,
@@ -347,6 +384,8 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
       activeInspectedSwatch,
       inspectedSwatchId,
       blueprintSlots,
+      activePropStyleId,
+      activePropStyleOverride,
     ]
   );
 
@@ -449,6 +488,13 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
     if (!engineReady || !engine) return;
     engine.setInkLinesVisible(lightingConfig.showInkLines);
   }, [engineReady, lightingConfig.showInkLines]);
+
+  // Sync active per-prop Studio Art Style preset ink color & metadata
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engineReady || !engine) return;
+    engine.setStylePreset(activePropStyleId, activePropStyleOverride);
+  }, [engineReady, activePropStyleId, activePropStyleOverride]);
 
   // Sync shader mode & surface response changes
   useEffect(() => {
@@ -662,6 +708,54 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
     showExportToast(`Saved ${slug}-cutout.png`);
   };
 
+  const handleOpenCutoutCleanup = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({ transparent: true });
+    if (!dataUrl) {
+      showExportToast('Transparent cutout unavailable.');
+      return;
+    }
+    setCutoutSourceUrl(dataUrl);
+    setCutoutOpen(true);
+  };
+
+  const handleSelectPropStyle = (nextStyleId: dioramaStyles.StudioArtStyleId) => {
+    unlockStudioAudio();
+    playStudioSfx('switch_mode', 0.75);
+    const record: dioramaStyles.StyleOverrideRecord = {
+      styleId: nextStyleId,
+      updatedAt: Date.now(),
+    };
+    setPropStyleOverrides((prev) => ({ ...prev, [selectedItem.uid]: record }));
+    void studioStyleOverrideStore.setPropStyle(selectedItem.uid, nextStyleId);
+    const preset = dioramaStyles.getStylePreset(nextStyleId);
+    onLightingConfigChange({
+      ...lightingConfig,
+      shaderMode: preset.defaultShaderMode,
+    });
+    showExportToast(`Prop style set to ${preset.label}.`);
+  };
+
+  const handleResetPropStyle = () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    setPropStyleOverrides((prev) => {
+      const next = { ...prev };
+      delete next[selectedItem.uid];
+      return next;
+    });
+    void studioStyleOverrideStore.resetPropStyle(selectedItem.uid);
+    const defaultPreset = dioramaStyles.getStylePreset(defaultPropStyleId);
+    onLightingConfigChange({
+      ...lightingConfig,
+      shaderMode: defaultPreset.defaultShaderMode,
+    });
+    showExportToast(`Reset prop style to ${defaultPreset.label}.`);
+  };
+
   const handleDownloadTurnaroundPng = () => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -824,6 +918,15 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
     }
     if (patch.activePackId) {
       onActivePackChange(patch.activePackId);
+    }
+    if (patch.styleId) {
+      const record: dioramaStyles.StyleOverrideRecord = {
+        styleId: patch.styleId,
+        ...(patch.styleOverride ? { styleOverride: patch.styleOverride } : {}),
+        updatedAt: Date.now(),
+      };
+      setPropStyleOverrides((prev) => ({ ...prev, [targetUid]: record }));
+      void studioStyleOverrideStore.setPropStyle(targetUid, patch.styleId, patch.styleOverride);
     }
     if (patch.blueprintOverrides) {
       setPropOverridesByUid((prev) => ({
@@ -1264,6 +1367,18 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
 
           {inspectorTab === 'materials' && (
             <div className="space-y-4">
+              <StylePresetPanel
+                targetLabel={selectedItem.name}
+                targetScope="prop"
+                activeStyleId={activePropStyleId}
+                defaultStyleId={defaultPropStyleId}
+                styleOverride={activePropStyleOverride}
+                hasPersistedOverride={Boolean(activePropStyleRecord)}
+                onSelectStyle={handleSelectPropStyle}
+                onResetToDefault={handleResetPropStyle}
+                testIdPrefix="props-style-preset"
+              />
+
               {/* Active Style Pack Selector + Deep Link to Swatches Tab */}
               <section className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1655,6 +1770,7 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
         onCopyIntegrationGuide={handleCopyIntegrationGuide}
         onDownloadSnapshotPng={handleDownloadSnapshotPng}
         onDownloadTransparentPng={handleDownloadTransparentPng}
+        onOpenCutoutCleanup={handleOpenCutoutCleanup}
         onDownloadTurnaroundPng={handleDownloadTurnaroundPng}
         onDownloadObjMesh={handleDownloadObjMesh}
         onDownloadConfigJson={handleDownloadConfigJson}
@@ -1667,6 +1783,15 @@ export const PropsWorkbench: React.FC<PropsWorkbenchProps> = ({
         onDownloadSystemUpdateZip={handleDownloadSystemUpdateZip}
         onCopySystemUpdateGuide={handleCopySystemUpdateGuide}
         onImportJson={handleImportPropJson}
+      />
+
+      <CutoutCleanupModal
+        isOpen={cutoutOpen}
+        onClose={() => setCutoutOpen(false)}
+        sourceDataUrl={cutoutSourceUrl}
+        assetLabel={selectedItem.name}
+        filenameBase={slugifyAssetFilename(selectedItem.id)}
+        styleId={activePropStyleId}
       />
     </div>
   );

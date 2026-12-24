@@ -18,6 +18,11 @@ import {
   seedFromSlotId,
 } from '../dioramaMaterials/prng';
 import { ISO_3D_Y_SCALE } from '../dioramaSpatial/dioramaCamera/pixi3dCamera';
+import {
+  DEFAULT_FOLIAGE_STYLE_ID,
+  resolveEffectiveStyle,
+  type StudioArtStyleId,
+} from '../dioramaStyles/stylePresets';
 
 export type BotanicalCardArtId =
   | 'menu_chalkboard'
@@ -40,8 +45,8 @@ export const CARD_DEPTH_OFFSETS = {
 let sharedUnitCardGeom: Geometry3D | null = null;
 let sharedSoftShadowTex: Texture | null = null;
 let sharedWallShadowMat: FlatMaterial | null = null;
-const cachedCardTextures = new Map<BotanicalCardArtId, Texture>();
-const cachedCardMaterials = new Map<BotanicalCardArtId, Material3D>();
+const cachedCardTextures = new Map<string, Texture>();
+const cachedCardMaterials = new Map<string, Material3D>();
 
 /** Shared vertical XY plane (`[-0.5..+0.5]` X, `[-0.5..+0.5]` Y, facing `+Z`) */
 export function getSharedUnitCardGeometry(): Geometry3D {
@@ -108,11 +113,26 @@ function getSharedWallContactShadowMaterial(): FlatMaterial {
   return sharedWallShadowMat;
 }
 
-/** Paint a feathered-alpha botanical or framed-art Canvas 2D surface (zero white borders) */
-export function paintBotanicalCardCanvas(artId: BotanicalCardArtId): HTMLCanvasElement | null {
+/** Paint a crisp, shimmer-free botanical or framed-art Canvas 2D surface driven by active style preset */
+export function paintBotanicalCardCanvas(
+  artId: BotanicalCardArtId,
+  styleId: StudioArtStyleId = DEFAULT_FOLIAGE_STYLE_ID
+): HTMLCanvasElement | null {
   if (artId === 'menu_chalkboard') {
     return paintPack05ASwatchCanvas('prop_chalkboard', { tileSize: 256 });
   }
+
+  const preset = resolveEffectiveStyle({
+    styleId,
+    isFoliage: artId !== 'botanical_frame_art',
+  });
+  const isBlocky = preset.foliageMode === 'blocky_toy_diorama';
+  const isCutPaper = preset.foliageMode === 'layered_cut_paper';
+  const inkColor = preset.palette.ink;
+  const trimCream = preset.palette.artbookTrimCream;
+  const terracotta = preset.palette.terracotta;
+  const sage = preset.palette.sage;
+  const cocoa = preset.palette.cocoa;
 
   const size = 256;
   const canvas = createSurfaceCanvas(size, size);
@@ -120,34 +140,34 @@ export function paintBotanicalCardCanvas(artId: BotanicalCardArtId): HTMLCanvasE
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const rand = mulberry32(seedFromSlotId(`card_${artId}`, 11));
+  const rand = mulberry32(seedFromSlotId(`card_${artId}_${preset.id}`, 11));
   ctx.clearRect(0, 0, size, size);
 
   switch (artId) {
     case 'botanical_frame_art': {
-      // Roasted-oak outer frame + warm cream archival mat + gouache coffee-branch study
-      ctx.fillStyle = '#5D3A24';
+      // Roasted-oak outer frame + warm cream archival mat + coffee-branch study
+      ctx.fillStyle = cocoa;
       ctx.fillRect(0, 0, size, size);
-      ctx.strokeStyle = '#2B1B17';
+      ctx.strokeStyle = inkColor;
       ctx.lineWidth = 6;
       ctx.strokeRect(3, 3, size - 6, size - 6);
 
-      // Warm cream archival paper mat
-      ctx.fillStyle = '#F6EBDA';
+      // Warm cream archival paper mat (uses protected artbook trim cream)
+      ctx.fillStyle = trimCream;
       ctx.fillRect(18, 18, size - 36, size - 36);
-      ctx.strokeStyle = 'rgba(110, 69, 42, 0.35)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isCutPaper ? inkColor : 'rgba(110, 69, 42, 0.35)';
+      ctx.lineWidth = isCutPaper ? 2.5 : 2;
       ctx.strokeRect(26, 26, size - 52, size - 52);
 
       // Painted coffee-plant stem
-      ctx.strokeStyle = '#4B3624';
+      ctx.strokeStyle = inkColor;
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(size * 0.46, size - 44);
       ctx.quadraticCurveTo(size * 0.48, size * 0.52, size * 0.56, 46);
       ctx.stroke();
 
-      // Matte olive leaves along the branch
+      // Matte olive / sage leaves along the branch
       const leaves: ReadonlyArray<[number, number, number, number]> = [
         [0.48, 0.72, -0.75, 28],
         [0.52, 0.66, 0.65, 26],
@@ -160,80 +180,110 @@ export function paintBotanicalCardCanvas(artId: BotanicalCardArtId): HTMLCanvasE
         ctx.save();
         ctx.translate(size * fx, size * fy);
         ctx.rotate(ang);
-        ctx.fillStyle = '#577347';
+        if (isCutPaper) {
+          // Subtle cardstock depth offset shadow
+          ctx.fillStyle = 'rgba(43, 27, 23, 0.18)';
+          ctx.beginPath();
+          ctx.moveTo(3, 4);
+          ctx.quadraticCurveTo(len * 0.5 + 3, -9, len + 3, 4);
+          ctx.quadraticCurveTo(len * 0.5 + 3, 17, 3, 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = isCutPaper ? sage : '#577347';
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.quadraticCurveTo(len * 0.5, -13, len, 0);
         ctx.quadraticCurveTo(len * 0.5, 13, 0, 0);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(43, 27, 23, 0.32)';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isCutPaper || isBlocky ? inkColor : 'rgba(43, 27, 23, 0.32)';
+        ctx.lineWidth = isCutPaper || isBlocky ? 2.0 : 1.2;
+        ctx.stroke();
         ctx.beginPath();
         ctx.moveTo(2, 0);
         ctx.lineTo(len * 0.84, 0);
         ctx.stroke();
         ctx.restore();
       }
-      // Subtle coffee cherries (muted terracotta)
+      // Coffee cherries in preset terracotta
       for (const [cx, cy] of [
         [0.51, 0.59],
         [0.47, 0.43],
         [0.55, 0.38],
       ]) {
-        ctx.fillStyle = '#B84B2A';
+        ctx.fillStyle = terracotta;
         ctx.beginPath();
-        ctx.arc(size * cx, size * cy, 5.5, 0, Math.PI * 2);
+        ctx.arc(size * cx, size * cy, 5.8, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       }
       break;
     }
 
     case 'hanging_wall_fern':
     case 'hanging_basket_vines': {
-      // Feathered gouache fern fronds arching out & trailing downward (zero white borders)
-      const fronds = artId === 'hanging_wall_fern' ? 9 : 11;
+      // Shimmer-free modular fern blades (Blocky Toy-Diorama faceted planes or Cut-Paper layers)
+      const fronds = isBlocky ? 7 : artId === 'hanging_wall_fern' ? 9 : 11;
       const anchorX = size * 0.5;
       const anchorY = size * 0.24;
-      const palette = ['#3D5734', '#4E6B40', '#63804E', '#75925B'];
+      const palette = isBlocky
+        ? ['#4C6B50', sage, '#80A182', '#3F5B43']
+        : ['#3D5734', '#4E6B40', '#63804E', '#75925B'];
 
       for (let f = 0; f < fronds; f++) {
-        const frac = f / (fronds - 1) - 0.5; // -0.5..+0.5
-        const endX = anchorX + frac * size * 0.82;
-        const endY = size * (0.64 + (1 - Math.abs(frac) * 1.3) * 0.28);
-        const ctrlX = anchorX + frac * size * 0.58;
-        const ctrlY = anchorY + 14 + Math.abs(frac) * 16;
+        const frac = f / Math.max(1, fronds - 1) - 0.5;
+        const endX = anchorX + frac * size * 0.78;
+        const endY = size * (0.66 + (1 - Math.abs(frac) * 1.25) * 0.24);
+        const ctrlX = anchorX + frac * size * 0.52;
+        const ctrlY = anchorY + 18 + Math.abs(frac) * 14;
 
-        ctx.strokeStyle = 'rgba(62, 52, 34, 0.72)';
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = isBlocky || isCutPaper ? inkColor : 'rgba(62, 52, 34, 0.72)';
+        ctx.lineWidth = isBlocky ? 3.2 : 2.2;
         ctx.beginPath();
         ctx.moveTo(anchorX, anchorY);
         ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
         ctx.stroke();
 
-        const leaflets = 10;
+        const leaflets = isBlocky ? 5 : 8;
         for (let l = 1; l <= leaflets; l++) {
-          const t = l / (leaflets + 0.5);
+          const t = l / (leaflets + 0.45);
           const mt = 1 - t;
           const px = mt * mt * anchorX + 2 * mt * t * ctrlX + t * t * endX;
           const py = mt * mt * anchorY + 2 * mt * t * ctrlY + t * t * endY;
-          const r = (12 - t * 5) * (0.85 + rand() * 0.3);
+          const r = (isBlocky ? 20 - t * 6 : 14 - t * 5) * (0.9 + rand() * 0.18);
           const col = palette[(f + l) % palette.length];
 
           for (const side of [-1, 1]) {
             ctx.save();
             ctx.translate(px, py);
-            ctx.rotate(frac * 1.1 + side * 0.85);
-            // Soft alpha feather halo matching foliage hue (never white)
-            ctx.fillStyle = 'rgba(61, 87, 52, 0.24)';
-            ctx.beginPath();
-            ctx.ellipse(r * 0.55, 0, r * 0.72, r * 0.34, 0, 0, Math.PI * 2);
-            ctx.fill();
-            // Gouache leaflet
+            ctx.rotate(frac * 1.05 + side * 0.85);
+            if (isCutPaper) {
+              ctx.fillStyle = 'rgba(43, 27, 23, 0.2)';
+              ctx.beginPath();
+              ctx.ellipse(r * 0.55 + 2, 3, r * 0.62, r * 0.34, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
             ctx.fillStyle = col;
             ctx.beginPath();
-            ctx.ellipse(r * 0.52, 0, r * 0.58, r * 0.24, 0, 0, Math.PI * 2);
+            if (isBlocky) {
+              // Faceted angular leaf block for crisp isometric readability
+              ctx.moveTo(0, -r * 0.28);
+              ctx.lineTo(r * 0.92, -r * 0.16);
+              ctx.lineTo(r * 1.05, 0.12 * r);
+              ctx.lineTo(r * 0.18, r * 0.34);
+            } else {
+              ctx.ellipse(r * 0.52, 0, r * 0.62, r * 0.3, 0, 0, Math.PI * 2);
+            }
+            ctx.closePath();
             ctx.fill();
+            if (isBlocky || isCutPaper) {
+              ctx.strokeStyle = inkColor;
+              ctx.lineWidth = isBlocky ? 2.4 : 1.8;
+              ctx.stroke();
+            }
             ctx.restore();
           }
         }
@@ -302,41 +352,62 @@ export function paintBotanicalCardCanvas(artId: BotanicalCardArtId): HTMLCanvasE
     case 'olive_canopy': {
       const palette =
         artId === 'olive_canopy'
-          ? ['#4F684A', '#647D5B', '#7B9370', '#3F563C', '#8DA282']
-          : ['#3D5834', '#4F6E42', '#648552', '#7A9A63', '#354D2E'];
-      const leafCount = artId === 'outdoor_shrub' ? 42 : 32;
+          ? ['#4F684A', sage, '#809C7F', '#3F563C', '#94AD90']
+          : ['#3D5834', '#4F6E42', sage, '#7A9A63', '#354D2E'];
+      const leafCount = isBlocky ? (artId === 'outdoor_shrub' ? 18 : 14) : 28;
       const cx = size * 0.5;
       const cy = artId === 'broadleaf_cluster' ? size * 0.54 : size * 0.52;
 
       for (let i = 0; i < leafCount; i++) {
-        const ang = rand() * Math.PI * 2;
-        const rad = Math.sqrt(rand()) * size * (artId === 'outdoor_shrub' ? 0.36 : 0.34);
+        const ang = (i / leafCount) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+        const rad = Math.sqrt((i + 0.4) / leafCount) * size * (artId === 'outdoor_shrub' ? 0.33 : 0.3);
         const lx = cx + Math.cos(ang) * rad;
-        const ly = cy + Math.sin(ang) * rad * 0.86;
-        const rx = (artId === 'broadleaf_cluster' ? 24 : 17) + rand() * 11;
-        const ry = (artId === 'broadleaf_cluster' ? 12 : 9) + rand() * 5;
-        const rot = Math.atan2(ly - cy, lx - cx) + (rand() - 0.5) * 0.65;
+        const ly = cy + Math.sin(ang) * rad * 0.84;
+        const rx = isBlocky ? 26 + rand() * 8 : (artId === 'broadleaf_cluster' ? 24 : 18) + rand() * 9;
+        const ry = isBlocky ? 19 + rand() * 6 : (artId === 'broadleaf_cluster' ? 14 : 11) + rand() * 5;
+        const rot = Math.atan2(ly - cy, lx - cx) + (rand() - 0.5) * 0.45;
 
         ctx.save();
         ctx.translate(lx, ly);
         ctx.rotate(rot);
-        ctx.fillStyle = 'rgba(61, 88, 52, 0.22)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx + 3, ry + 2.2, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (isCutPaper) {
+          ctx.fillStyle = 'rgba(43, 27, 23, 0.2)';
+          ctx.beginPath();
+          ctx.ellipse(3, 4, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = palette[i % palette.length];
         ctx.beginPath();
-        ctx.moveTo(-rx, 0);
-        ctx.quadraticCurveTo(0, -ry * 1.25, rx, 0);
-        ctx.quadraticCurveTo(0, ry * 1.25, -rx, 0);
+        if (isBlocky) {
+          // Crisp modular polygon facet (Toy-Diorama aesthetic)
+          ctx.moveTo(-rx, 0);
+          ctx.lineTo(-rx * 0.42, -ry);
+          ctx.lineTo(rx * 0.48, -ry * 0.85);
+          ctx.lineTo(rx, 0);
+          ctx.lineTo(rx * 0.42, ry);
+          ctx.lineTo(-rx * 0.48, ry * 0.82);
+        } else {
+          ctx.moveTo(-rx, 0);
+          ctx.quadraticCurveTo(0, -ry * 1.2, rx, 0);
+          ctx.quadraticCurveTo(0, ry * 1.2, -rx, 0);
+        }
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(43, 27, 23, 0.28)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(-rx * 0.72, 0);
-        ctx.lineTo(rx * 0.72, 0);
+        ctx.strokeStyle = isBlocky || isCutPaper ? inkColor : 'rgba(43, 27, 23, 0.35)';
+        ctx.lineWidth = isBlocky ? 3.2 : isCutPaper ? 2.2 : 1.4;
         ctx.stroke();
+
+        // Crisp mid-rib 2-tone value accent for Blocky Toy-Diorama planes
+        if (isBlocky) {
+          ctx.fillStyle = 'rgba(247, 241, 229, 0.14)';
+          ctx.beginPath();
+          ctx.moveTo(-rx * 0.78, 0);
+          ctx.lineTo(-rx * 0.35, -ry * 0.78);
+          ctx.lineTo(rx * 0.42, -ry * 0.68);
+          ctx.lineTo(rx * 0.78, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
       break;
@@ -346,14 +417,18 @@ export function paintBotanicalCardCanvas(artId: BotanicalCardArtId): HTMLCanvasE
   return canvas;
 }
 
-/** Lazily fetch cached lit `@pixi/3d` `Material3D` (`depthMask = false`) for any card art ID */
-export function getBotanicalCardMaterial(artId: BotanicalCardArtId): Material3D {
-  let mat = cachedCardMaterials.get(artId);
+/** Lazily fetch cached lit `@pixi/3d` `Material3D` (`depthMask = false`) for any card art ID & style preset */
+export function getBotanicalCardMaterial(
+  artId: BotanicalCardArtId,
+  styleId: StudioArtStyleId = DEFAULT_FOLIAGE_STYLE_ID
+): Material3D {
+  const cacheKey = `${artId}::${styleId}`;
+  let mat = cachedCardMaterials.get(cacheKey);
   if (!mat) {
-    let tex = cachedCardTextures.get(artId);
+    let tex = cachedCardTextures.get(cacheKey);
     if (!tex) {
-      tex = createCanvasTexture(paintBotanicalCardCanvas(artId), false);
-      cachedCardTextures.set(artId, tex);
+      tex = createCanvasTexture(paintBotanicalCardCanvas(artId, styleId), false);
+      cachedCardTextures.set(cacheKey, tex);
     }
     const isOpaqueBoard = artId === 'menu_chalkboard' || artId === 'botanical_frame_art';
     mat = new Material3D({
@@ -368,7 +443,7 @@ export function getBotanicalCardMaterial(artId: BotanicalCardArtId): Material3D 
     if (!isOpaqueBoard) {
       enforceTranslucentDepthState(mat, 'normal');
     }
-    cachedCardMaterials.set(artId, mat);
+    cachedCardMaterials.set(cacheKey, mat);
   }
   return mat;
 }
@@ -394,10 +469,11 @@ export function buildWallCardRig(options: {
   wallOffsetT: number;
   pivotTop?: boolean;
   includeContactShadow?: boolean;
+  styleId?: StudioArtStyleId;
 }): BuiltWallCardRig {
   const root = new Container3D();
   const geom = getSharedUnitCardGeometry();
-  const cardMat = getBotanicalCardMaterial(options.artId);
+  const cardMat = getBotanicalCardMaterial(options.artId, options.styleId);
 
   const height3D = options.heightT * ISO_3D_Y_SCALE;
   let shadowMesh: Mesh3D | null = null;
@@ -438,10 +514,11 @@ export function buildCrossedFoliageCluster(options: {
   widthT: number;
   heightT: number;
   pivotBottom?: boolean;
+  styleId?: StudioArtStyleId;
 }): Container3D {
   const pivot = new Container3D();
   const geom = getSharedUnitCardGeometry();
-  const mat = getBotanicalCardMaterial(options.artId);
+  const mat = getBotanicalCardMaterial(options.artId, options.styleId);
   const h3D = options.heightT * ISO_3D_Y_SCALE;
   const yOffset = options.pivotBottom ? h3D * 0.5 : 0;
 

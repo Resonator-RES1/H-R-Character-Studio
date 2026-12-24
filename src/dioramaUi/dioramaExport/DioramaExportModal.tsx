@@ -6,6 +6,7 @@ import {
   Code2,
   Copy,
   Download,
+  Eraser,
   FileJson,
   Grid2x2,
   Image as ImageIcon,
@@ -36,6 +37,7 @@ export interface DioramaExportModalProps {
   onCopyIntegrationGuide: () => void;
   onDownloadSnapshotPng: () => void;
   onDownloadTransparentPng: () => void;
+  onOpenCutoutCleanup?: () => void;
   onDownloadTurnaroundPng: () => void;
   onDownloadObjMesh: () => void;
   onDownloadConfigJson: () => void;
@@ -73,6 +75,7 @@ export const DioramaExportModal: React.FC<DioramaExportModalProps> = ({
   onCopyIntegrationGuide,
   onDownloadSnapshotPng,
   onDownloadTransparentPng,
+  onOpenCutoutCleanup,
   onDownloadTurnaroundPng,
   onDownloadObjMesh,
   onDownloadConfigJson,
@@ -305,6 +308,28 @@ export const DioramaExportModal: React.FC<DioramaExportModalProps> = ({
                       <div className="text-[11px] text-[#F7F1E5]/50">Transparent PNG</div>
                     </div>
                   </button>
+
+                  {onOpenCutoutCleanup && (
+                    <button
+                      type="button"
+                      data-testid="export-cutout-cleanup"
+                      onClick={() => {
+                        onClose();
+                        onOpenCutoutCleanup();
+                      }}
+                      className="sm:col-span-2 flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-[#0E1617] hover:bg-[#192627] border border-[#52B3A6]/35 text-left transition-colors cursor-pointer"
+                    >
+                      <Eraser className="w-4 h-4 text-[#7DD4C8] shrink-0" />
+                      <div>
+                        <div className="text-xs font-semibold text-[#F7F1E5]">
+                          Cutout Cleanup &amp; Grounding
+                        </div>
+                        <div className="text-[11px] text-[#F7F1E5]/55">
+                          Remove #FFFFFF inner holes, Erase Hole tool, protect #F7F1E5 &amp; anchor y = 0
+                        </div>
+                      </div>
+                    </button>
+                  )}
 
                   <button
                     type="button"

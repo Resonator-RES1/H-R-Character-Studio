@@ -9,6 +9,10 @@
 import type { RoomArchetype } from '../dioramaRooms/roomZone';
 import type { GridCoord, CardinalDir } from '../../dioramaSpatial/types';
 import type { SmartPropArchetypeId } from '../dioramaSimTypes';
+import type {
+  StudioArtStyleId,
+  StyleOverridePatch,
+} from '../../dioramaStyles/stylePresets';
 
 /** Five unified spatial mount domains */
 export type MountDomain =
@@ -183,6 +187,10 @@ export interface DecorPropCatalogEntry {
   emissiveAtNight?: boolean;
   /** Animation channel driven by `propAnimator.ts` */
   animationKind?: 'none' | 'foliage_sway' | 'steam' | 'candle_flicker' | 'clock' | 'cat_breathe';
+  /** Default or per-archetype Studio Art Style preset override (e.g. blocky_toy_diorama for foliage) */
+  styleId?: StudioArtStyleId;
+  /** Optional per-archetype style patch overrides */
+  styleOverride?: StyleOverridePatch;
 }
 
 export type PropStashReason =
@@ -215,6 +223,10 @@ export interface PlacedDecorProp {
   beamHeightZ?: number;
   /** Optional custom span in tiles for linear beam props like string lights */
   spanTiles?: number;
+  /** Optional per-instance Studio Art Style override ID */
+  styleId?: StudioArtStyleId;
+  /** Optional per-instance Studio Art Style field overrides */
+  styleOverride?: StyleOverridePatch;
 }
 
 export interface StashedDecorProp {

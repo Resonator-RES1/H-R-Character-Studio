@@ -6,7 +6,7 @@
  * verifiable in automated `node:test` suites.
  */
 
-import { dioramaProps, dioramaSwatches } from '../../diorama-core';
+import { dioramaProps, dioramaStyles, dioramaSwatches } from '../../diorama-core';
 import type { TexturePackConfig } from '../../diorama-core/dioramaMaterials';
 import type { WindZoneId } from '../../diorama-core/dioramaSim/dioramaPlacement';
 import type { CameraAngle, LotRotation } from '../../diorama-core/dioramaSpatial/types';
@@ -253,6 +253,8 @@ export interface RoomExportSnapshot {
   activePackId: StylePackId;
   swatchOverrides: SwatchOverridesRecord;
   blueprintSlots: readonly BlueprintMaterialSlot[];
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
 }
 
 export interface PropExportSnapshot {
@@ -267,13 +269,19 @@ export interface PropExportSnapshot {
   swatchOverrides: SwatchOverridesRecord;
   activeSwatchId: string;
   blueprintSlots: readonly BlueprintMaterialSlot[];
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
 }
 
 export function buildRoomTsModule(snapshot: RoomExportSnapshot): string {
   const ident = `${toPascalIdent(snapshot.config.presetId)}RoomPreset`;
   const configObj = JSON.parse(
     buildRoomConfigJson(
-      snapshot.config,
+      {
+        ...snapshot.config,
+        ...(snapshot.styleId ? { styleId: snapshot.styleId } : {}),
+        ...(snapshot.styleOverride ? { styleOverride: snapshot.styleOverride } : {}),
+      },
       snapshot.evaluatedRig,
       snapshot.specimen,
       snapshot.blueprintSlots
@@ -307,6 +315,8 @@ export function buildPropTsModule(snapshot: PropExportSnapshot): string {
       lighting: snapshot.evaluatedRig,
       activeSwatchId: snapshot.activeSwatchId,
       blueprintSlots: snapshot.blueprintSlots,
+      styleId: snapshot.styleId,
+      styleOverride: snapshot.styleOverride,
     })
   );
   const fullPayload = {
@@ -479,6 +489,8 @@ export interface ImportedRoomPresetPatch {
   lightingPresetId?: DioramaLightingPresetId;
   shaderMode?: DioramaShaderMode;
   activePackId?: StylePackId;
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
   blueprintOverrides?: BlueprintSlotOverridesMap;
 }
 
@@ -567,6 +579,20 @@ export function parseImportedRoomConfig(jsonText: string): ImportedRoomPresetPat
     }
   }
 
+  const rawRoomStyleId =
+    typeof obj.styleId === 'string'
+      ? obj.styleId
+      : obj.artStyle && typeof obj.artStyle === 'object'
+        ? (obj.artStyle as Record<string, unknown>).styleId
+        : undefined;
+  if (typeof rawRoomStyleId === 'string') {
+    patch.styleId = dioramaStyles.normalizeStyleId(rawRoomStyleId);
+  }
+  const sanitizedRoomOverride = dioramaStyles.sanitizeStyleOverridePatch(obj.styleOverride);
+  if (sanitizedRoomOverride) {
+    patch.styleOverride = sanitizedRoomOverride;
+  }
+
   if (schema === 'hearth-roast-blueprint-slot-v1') {
     patch.blueprintOverrides = extractBlueprintOverrides([obj]);
   } else {
@@ -590,6 +616,8 @@ export interface ImportedPropPresetPatch {
   lightingPresetId?: DioramaLightingPresetId;
   shaderMode?: DioramaShaderMode;
   activePackId?: StylePackId;
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
   blueprintOverrides?: BlueprintSlotOverridesMap;
 }
 
@@ -657,6 +685,20 @@ export function parseImportedPropConfig(jsonText: string): ImportedPropPresetPat
     }
   }
 
+  const rawPropStyleId =
+    typeof obj.styleId === 'string'
+      ? obj.styleId
+      : obj.artStyle && typeof obj.artStyle === 'object'
+        ? (obj.artStyle as Record<string, unknown>).styleId
+        : undefined;
+  if (typeof rawPropStyleId === 'string') {
+    patch.styleId = dioramaStyles.normalizeStyleId(rawPropStyleId);
+  }
+  const sanitizedPropOverride = dioramaStyles.sanitizeStyleOverridePatch(obj.styleOverride);
+  if (sanitizedPropOverride) {
+    patch.styleOverride = sanitizedPropOverride;
+  }
+
   if (schema === 'hearth-roast-blueprint-slot-v1') {
     patch.blueprintOverrides = extractBlueprintOverrides([obj]);
   } else {
@@ -715,6 +757,9 @@ export function inferDioramaModuleRole(relativePath: string): string {
   }
   if (relativePath.startsWith('dioramaSpatial/')) {
     return 'Tile grid solver, isometric @pixi/3d camera math & layout catalogs';
+  }
+  if (relativePath.startsWith('dioramaStyles/')) {
+    return 'Configurable Studio art style presets, palette lock & cutout grounding contract';
   }
   if (relativePath.startsWith('dioramaSim/')) {
     return 'Pure headless room zones, slot ledger & prop placement rules';
@@ -842,7 +887,11 @@ export function assembleRoomRuntimeBundleEntries(
 ): ZipEntryInput[] {
   const root = 'diorama-rooms-runtime';
   const configJson = buildRoomConfigJson(
-    snapshot.config,
+    {
+      ...snapshot.config,
+      ...(snapshot.styleId ? { styleId: snapshot.styleId } : {}),
+      ...(snapshot.styleOverride ? { styleOverride: snapshot.styleOverride } : {}),
+    },
     snapshot.evaluatedRig,
     snapshot.specimen,
     snapshot.blueprintSlots
@@ -859,6 +908,7 @@ export function assembleRoomRuntimeBundleEntries(
     snapshot.activePackId,
     snapshot.swatchOverrides
   );
+  const stylePresetsJson = dioramaStyles.serializeStylePresetsJson();
   const catalogJson = buildRoomsCatalogManifestJson();
   const objContent = exportRoomSpecimenToObj(snapshot.specimen);
 
@@ -868,6 +918,7 @@ export function assembleRoomRuntimeBundleEntries(
     { path: `${root}/preset.ts`, content: tsSource },
     { path: `${root}/blueprint-overrides.json`, content: overridesJson },
     { path: `${root}/style-pack.json`, content: packJson },
+    { path: `${root}/style-presets.json`, content: stylePresetsJson },
     { path: `${root}/catalog.json`, content: catalogJson },
     { path: `${root}/model.obj`, content: objContent },
   ];
@@ -900,6 +951,8 @@ export function assemblePropRuntimeBundleEntries(
     lighting: snapshot.evaluatedRig,
     activeSwatchId: snapshot.activeSwatchId,
     blueprintSlots: snapshot.blueprintSlots,
+    styleId: snapshot.styleId,
+    styleOverride: snapshot.styleOverride,
   });
   const tsSource = buildPropTsModule(snapshot);
   const overridesJson = buildBlueprintOverridesJson(
@@ -913,6 +966,7 @@ export function assemblePropRuntimeBundleEntries(
     snapshot.activePackId,
     snapshot.swatchOverrides
   );
+  const stylePresetsJson = dioramaStyles.serializeStylePresetsJson();
   const catalogJson = buildPropsCatalogManifestJson();
 
   const entries: ZipEntryInput[] = [
@@ -921,6 +975,7 @@ export function assemblePropRuntimeBundleEntries(
     { path: `${root}/preset.ts`, content: tsSource },
     { path: `${root}/blueprint-overrides.json`, content: overridesJson },
     { path: `${root}/style-pack.json`, content: packJson },
+    { path: `${root}/style-presets.json`, content: stylePresetsJson },
     { path: `${root}/catalog.json`, content: catalogJson },
   ];
 

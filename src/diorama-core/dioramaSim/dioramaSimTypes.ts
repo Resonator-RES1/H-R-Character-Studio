@@ -169,6 +169,10 @@ export interface SmartProp {
   /** Optional base unrotated role-specific stand offsets (e.g. barista behind counter/keg/pour/pastry, patron in front) */
   roleStandOffsets?: Partial<Record<SimActorRole, GridCoord>>;
   state: SmartPropStateSlots;
+  /** Optional per-instance Studio Art Style override ID */
+  styleId?: import('../dioramaStyles/stylePresets').StudioArtStyleId;
+  /** Optional per-instance Studio Art Style field overrides */
+  styleOverride?: import('../dioramaStyles/stylePresets').StyleOverridePatch;
 }
 
 export interface StashedSmartPropItem {
@@ -437,6 +441,10 @@ export interface SmartPropArchetypeDef {
   roleStandOffsets?: Partial<Record<SimActorRole, GridCoord>>;
   createInitialSlots: () => SmartPropStateSlots;
   affordances: readonly PropAffordance[];
+  /** Optional archetype-level Studio Art Style preset override */
+  styleId?: import('../dioramaStyles/stylePresets').StudioArtStyleId;
+  /** Optional archetype-level style patch overrides */
+  styleOverride?: import('../dioramaStyles/stylePresets').StyleOverridePatch;
 }
 
 export interface ScoredAffordanceCandidate {

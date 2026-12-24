@@ -34,6 +34,7 @@ import {
   buildDecorProps3DScene,
   dioramaPixi3DCamera,
   dioramaProps,
+  dioramaStyles,
   dioramaSwatches,
 } from '../../diorama-core';
 import type { RegistryMaterialId, TexturePackConfig } from '../../diorama-core/dioramaMaterials';
@@ -105,6 +106,10 @@ export interface DioramaViewportInstance {
   setCamera: (params: DioramaCameraParams) => void;
   setUnifiedLighting: (rig: EvaluatedLightingRig) => void;
   setTexturePackConfig: (config: TexturePackConfig) => void;
+  setStylePreset: (
+    styleId: dioramaStyles.StudioArtStyleId,
+    styleOverride?: dioramaStyles.StyleOverridePatch
+  ) => void;
   setInkLinesVisible: (visible: boolean) => void;
   setAnimationPlaying: (playing: boolean) => void;
   setBlueprintState: (params: BlueprintEngineParams) => void;
@@ -203,7 +208,9 @@ export async function createDioramaViewportEngine(
   });
   view3d.root.addChild(warmLamp);
 
-  let registry = new MaterialRegistry(options.initialTextureConfig);
+  let activeStyleId: dioramaStyles.StudioArtStyleId = dioramaStyles.DEFAULT_STYLE_PRESET_ID;
+  let activeStyleOverride: dioramaStyles.StyleOverridePatch | undefined;
+  let registry = new MaterialRegistry(options.initialTextureConfig, activeStyleId, activeStyleOverride);
   const animator = new PropAnimator();
 
   // Active disposable specimen groups
@@ -794,7 +801,7 @@ export async function createDioramaViewportEngine(
       const prevProp = lastPropArgs;
       clearSpecimenNodes();
       registry.dispose();
-      registry = new MaterialRegistry(config);
+      registry = new MaterialRegistry(config, activeStyleId, activeStyleOverride);
       if (lastLighting) {
         applyLightingToRegistry(lastLighting);
       }
@@ -805,6 +812,14 @@ export async function createDioramaViewportEngine(
       } else {
         renderNow();
       }
+    },
+
+    setStylePreset(styleId, styleOverride) {
+      if (destroyed) return;
+      activeStyleId = styleId;
+      activeStyleOverride = styleOverride;
+      registry.setStylePreset(styleId, styleOverride);
+      renderNow();
     },
 
     setInkLinesVisible(visible) {

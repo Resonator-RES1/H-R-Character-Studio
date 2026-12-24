@@ -17,6 +17,7 @@ export * as dioramaCamera from './dioramaSpatial/dioramaCamera/isoProjection';
 export * as dioramaPixi3DCamera from './dioramaSpatial/dioramaCamera/pixi3dCamera';
 export * as dioramaMaterials from './dioramaMaterials';
 export * as dioramaSwatches from './swatches';
+export * as dioramaStyles from './dioramaStyles';
 export * as dioramaArchitecture from './dioramaArchitecture';
 export * as dioramaProps from './dioramaProps';
 

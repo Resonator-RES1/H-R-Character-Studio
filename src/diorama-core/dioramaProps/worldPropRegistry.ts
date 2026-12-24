@@ -31,6 +31,12 @@ import type {
   SmartPropCategory,
 } from '../dioramaSim/dioramaSimTypes';
 import type { GridCoord } from '../dioramaSpatial/types';
+import {
+  DEFAULT_FOLIAGE_STYLE_ID,
+  DEFAULT_STYLE_PRESET_ID,
+  type StudioArtStyleId,
+  type StyleOverridePatch,
+} from '../dioramaStyles/stylePresets';
 
 export {
   FUTURE_SMART_PROP_HOOKS,
@@ -71,6 +77,9 @@ export interface WorldPropDescriptor {
   readonly emitters: PropEmitterProfile;
   readonly materialBindings: readonly PropMaterialId[];
   readonly simDef: SmartPropArchetypeDef;
+  readonly defaultStyleId: StudioArtStyleId;
+  readonly styleId?: StudioArtStyleId;
+  readonly styleOverride?: StyleOverridePatch;
 }
 
 const PROP_MATERIAL_BINDINGS: Record<SmartPropArchetypeId, readonly PropMaterialId[]> = {
@@ -124,6 +133,9 @@ function buildWorldPropDescriptor(id: SmartPropArchetypeId): WorldPropDescriptor
     emitters: PROP_EMITTER_PROFILES[id],
     materialBindings: PROP_MATERIAL_BINDINGS[id],
     simDef,
+    defaultStyleId: simDef.styleId ?? DEFAULT_STYLE_PRESET_ID,
+    ...(simDef.styleId ? { styleId: simDef.styleId } : {}),
+    ...(simDef.styleOverride ? { styleOverride: simDef.styleOverride } : {}),
   };
 }
 
@@ -159,6 +171,8 @@ export interface FoliagePropDescriptor {
   readonly canopyColorHex: number;
   readonly planterMaterial: PropMaterialId;
   readonly heightTiles: number;
+  readonly styleId: StudioArtStyleId;
+  readonly styleOverride?: StyleOverridePatch;
 }
 
 export const FOLIAGE_PROP_CATALOG: Record<FoliagePropId, FoliagePropDescriptor> = {
@@ -170,6 +184,7 @@ export const FOLIAGE_PROP_CATALOG: Record<FoliagePropId, FoliagePropDescriptor> 
     canopyColorHex: 0x5c7d57,
     planterMaterial: 'terracotta_felt',
     heightTiles: 0.95,
+    styleId: DEFAULT_FOLIAGE_STYLE_ID,
   },
   potted_olive_tree: {
     id: 'potted_olive_tree',
@@ -179,6 +194,7 @@ export const FOLIAGE_PROP_CATALOG: Record<FoliagePropId, FoliagePropDescriptor> 
     canopyColorHex: 0x6f8b67,
     planterMaterial: 'terracotta_felt',
     heightTiles: 1.65,
+    styleId: DEFAULT_FOLIAGE_STYLE_ID,
   },
   herb_planter_box: {
     id: 'herb_planter_box',
@@ -188,5 +204,6 @@ export const FOLIAGE_PROP_CATALOG: Record<FoliagePropId, FoliagePropDescriptor> 
     canopyColorHex: 0x61815a,
     planterMaterial: 'oak_dark',
     heightTiles: 0.72,
+    styleId: DEFAULT_FOLIAGE_STYLE_ID,
   },
 };

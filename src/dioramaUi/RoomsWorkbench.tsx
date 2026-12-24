@@ -11,7 +11,7 @@ import {
   Grid3x3,
   Layers,
 } from 'lucide-react';
-import { dioramaMaterials, dioramaSwatches } from '../diorama-core';
+import { dioramaMaterials, dioramaStyles, dioramaSwatches } from '../diorama-core';
 import type {
   MaterialSlotId,
   TexturePackConfig,
@@ -51,11 +51,13 @@ import {
   type RoomFootprintPreset,
   type RoomSpecimenPresetId,
 } from './dioramaLogic/dioramaSpecimens';
+import { studioStyleOverrideStore } from './dioramaLogic/styleOverrideStore';
 import {
   createDioramaViewportEngine,
   type DioramaViewportInstance,
 } from './dioramaStage/dioramaViewportEngine';
 import {
+  CutoutCleanupModal,
   DioramaExportModal,
   buildBlueprintOverridesJson,
   buildDioramaIntegrationPrompt,
@@ -73,6 +75,7 @@ import {
   type RoomExportSnapshot,
 } from './dioramaExport';
 import { DioramaStageBar } from './DioramaStageBar';
+import { StylePresetPanel } from './StylePresetPanel';
 import { UnifiedLightingPanel } from './UnifiedLightingPanel';
 
 const FOOTPRINT_OPTIONS: readonly RoomFootprintPreset[] = ['4x4', '6x6', '8x8'] as const;
@@ -184,6 +187,28 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [projectedAnchors, setProjectedAnchors] = useState<ProjectedBlueprintAnchor[]>([]);
   const [applyToAllMatching, setApplyToAllMatching] = useState<boolean>(false);
+
+  // Per-lot configurable Studio Art Style overrides (persisted in IndexedDB)
+  const [lotStyleOverrides, setLotStyleOverrides] = useState<
+    Record<string, dioramaStyles.StyleOverrideRecord>
+  >({});
+  const [cutoutOpen, setCutoutOpen] = useState<boolean>(false);
+  const [cutoutSourceUrl, setCutoutSourceUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void studioStyleOverrideStore.hydrate().then((snap) => {
+      if (active) setLotStyleOverrides(snap.lotOverrides);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeLotStyleRecord = lotStyleOverrides[presetId];
+  const activeLotStyleId: dioramaStyles.StudioArtStyleId =
+    activeLotStyleRecord?.styleId ?? dioramaStyles.DEFAULT_STYLE_PRESET_ID;
+  const activeLotStyleOverride = activeLotStyleRecord?.styleOverride;
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DioramaViewportInstance | null>(null);
@@ -300,6 +325,8 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
       showOccupancyReserves,
       showBaseboardHighlight,
       textureConfig,
+      styleId: activeLotStyleId,
+      ...(activeLotStyleOverride ? { styleOverride: activeLotStyleOverride } : {}),
     }),
     [
       presetId,
@@ -311,29 +338,41 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
       showOccupancyReserves,
       showBaseboardHighlight,
       textureConfig,
+      activeLotStyleId,
+      activeLotStyleOverride,
     ]
   );
 
   const configJson = useMemo(
     () =>
       buildRoomConfigJson(
-        roomSpecimenConfig,
+        {
+          ...roomSpecimenConfig,
+          styleId: activeLotStyleId,
+          ...(activeLotStyleOverride ? { styleOverride: activeLotStyleOverride } : {}),
+        },
         evaluatedRig,
         specimen,
         blueprintSlots
       ),
-    [roomSpecimenConfig, evaluatedRig, specimen, blueprintSlots]
+    [roomSpecimenConfig, evaluatedRig, specimen, blueprintSlots, activeLotStyleId, activeLotStyleOverride]
   );
 
   const roomExportSnapshot = useMemo<RoomExportSnapshot>(
     () => ({
-      config: roomSpecimenConfig,
+      config: {
+        ...roomSpecimenConfig,
+        styleId: activeLotStyleId,
+        ...(activeLotStyleOverride ? { styleOverride: activeLotStyleOverride } : {}),
+      },
       lightingConfig,
       evaluatedRig,
       specimen,
       activePackId,
       swatchOverrides,
       blueprintSlots,
+      styleId: activeLotStyleId,
+      ...(activeLotStyleOverride ? { styleOverride: activeLotStyleOverride } : {}),
     }),
     [
       roomSpecimenConfig,
@@ -343,6 +382,8 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
       activePackId,
       swatchOverrides,
       blueprintSlots,
+      activeLotStyleId,
+      activeLotStyleOverride,
     ]
   );
 
@@ -437,6 +478,13 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     if (!engineReady || !engine) return;
     engine.setInkLinesVisible(lightingConfig.showInkLines);
   }, [engineReady, lightingConfig.showInkLines]);
+
+  // Sync active per-lot Studio Art Style preset ink color & metadata
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engineReady || !engine) return;
+    engine.setStylePreset(activeLotStyleId, activeLotStyleOverride);
+  }, [engineReady, activeLotStyleId, activeLotStyleOverride]);
 
   // Sync procedural texture pack & shader pipeline changes
   useEffect(() => {
@@ -642,6 +690,54 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     const slug = slugifyAssetFilename(specimen.option.id);
     downloadDataUrlPng(`${slug}-cutout.png`, dataUrl);
     showExportToast(`Saved ${slug}-cutout.png`);
+  };
+
+  const handleOpenCutoutCleanup = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    unlockStudioAudio();
+    playStudioSfx('snap_capture', 0.85);
+    const dataUrl = engine.captureSnapshotDataUrl({ transparent: true });
+    if (!dataUrl) {
+      showExportToast('Transparent cutout unavailable.');
+      return;
+    }
+    setCutoutSourceUrl(dataUrl);
+    setCutoutOpen(true);
+  };
+
+  const handleSelectLotStyle = (nextStyleId: dioramaStyles.StudioArtStyleId) => {
+    unlockStudioAudio();
+    playStudioSfx('switch_mode', 0.75);
+    const record: dioramaStyles.StyleOverrideRecord = {
+      styleId: nextStyleId,
+      updatedAt: Date.now(),
+    };
+    setLotStyleOverrides((prev) => ({ ...prev, [presetId]: record }));
+    void studioStyleOverrideStore.setLotStyle(presetId, nextStyleId);
+    const preset = dioramaStyles.getStylePreset(nextStyleId);
+    onLightingConfigChange({
+      ...lightingConfig,
+      shaderMode: preset.defaultShaderMode,
+    });
+    showExportToast(`Lot style set to ${preset.label}.`);
+  };
+
+  const handleResetLotStyle = () => {
+    unlockStudioAudio();
+    playStudioSfx('key_tick', 0.75);
+    setLotStyleOverrides((prev) => {
+      const next = { ...prev };
+      delete next[presetId];
+      return next;
+    });
+    void studioStyleOverrideStore.resetLotStyle(presetId);
+    const defaultPreset = dioramaStyles.getStylePreset(dioramaStyles.DEFAULT_STYLE_PRESET_ID);
+    onLightingConfigChange({
+      ...lightingConfig,
+      shaderMode: defaultPreset.defaultShaderMode,
+    });
+    showExportToast(`Reset lot style to ${defaultPreset.label}.`);
   };
 
   const handleDownloadTurnaroundPng = () => {
@@ -857,6 +953,15 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
     }
     if (patch.activePackId) {
       onActivePackChange(patch.activePackId);
+    }
+    if (patch.styleId) {
+      const record: dioramaStyles.StyleOverrideRecord = {
+        styleId: patch.styleId,
+        ...(patch.styleOverride ? { styleOverride: patch.styleOverride } : {}),
+        updatedAt: Date.now(),
+      };
+      setLotStyleOverrides((prev) => ({ ...prev, [targetPresetId]: record }));
+      void studioStyleOverrideStore.setLotStyle(targetPresetId, patch.styleId, patch.styleOverride);
     }
     if (patch.blueprintOverrides) {
       setRoomOverridesByPreset((prev) => ({
@@ -1376,6 +1481,18 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
 
           {inspectorTab === 'materials' && (
             <div className="space-y-4">
+              <StylePresetPanel
+                targetLabel={specimen.option.label}
+                targetScope="lot"
+                activeStyleId={activeLotStyleId}
+                defaultStyleId={dioramaStyles.DEFAULT_STYLE_PRESET_ID}
+                styleOverride={activeLotStyleOverride}
+                hasPersistedOverride={Boolean(activeLotStyleRecord)}
+                onSelectStyle={handleSelectLotStyle}
+                onResetToDefault={handleResetLotStyle}
+                testIdPrefix="rooms-style-preset"
+              />
+
               {/* Active Style Pack Selector + Deep Link to Swatches Tab */}
               <section className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1671,6 +1788,7 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
         onCopyIntegrationGuide={handleCopyIntegrationGuide}
         onDownloadSnapshotPng={handleDownloadSnapshotPng}
         onDownloadTransparentPng={handleDownloadTransparentPng}
+        onOpenCutoutCleanup={handleOpenCutoutCleanup}
         onDownloadTurnaroundPng={handleDownloadTurnaroundPng}
         onDownloadObjMesh={handleDownloadObjMesh}
         onDownloadConfigJson={handleDownloadConfigJson}
@@ -1683,6 +1801,15 @@ export const RoomsWorkbench: React.FC<RoomsWorkbenchProps> = ({
         onDownloadSystemUpdateZip={handleDownloadSystemUpdateZip}
         onCopySystemUpdateGuide={handleCopySystemUpdateGuide}
         onImportJson={handleImportRoomJson}
+      />
+
+      <CutoutCleanupModal
+        isOpen={cutoutOpen}
+        onClose={() => setCutoutOpen(false)}
+        sourceDataUrl={cutoutSourceUrl}
+        assetLabel={specimen.option.label}
+        filenameBase={slugifyAssetFilename(specimen.option.id)}
+        styleId={activeLotStyleId}
       />
     </div>
   );

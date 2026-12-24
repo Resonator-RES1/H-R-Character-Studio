@@ -44,6 +44,12 @@ import {
   paintSwatchDefinitionCanvas,
   type SwatchDefinition,
 } from '../swatches';
+import {
+  DEFAULT_STYLE_PRESET_ID,
+  resolveEffectiveStyle,
+  type StudioArtStyleId,
+  type StyleOverridePatch,
+} from '../dioramaStyles';
 
 export type SpecialMaterialId =
   | 'ink_line'
@@ -146,6 +152,8 @@ export function bakePropSwatchTextures(
 
 export class MaterialRegistry {
   private config: ResolvedTexturePackConfig;
+  private styleId: StudioArtStyleId;
+  private styleOverride?: StyleOverridePatch;
   private slotTextures = new Map<MaterialSlotId, Texture>();
   private propTextures = new Map<PropMaterialId, Texture>();
   private decalTextures = new Map<DecalTextureId, Texture>();
@@ -157,8 +165,14 @@ export class MaterialRegistry {
   private initialized = false;
   private disposed = false;
 
-  constructor(config?: TexturePackConfig) {
+  constructor(
+    config?: TexturePackConfig,
+    styleId: StudioArtStyleId = DEFAULT_STYLE_PRESET_ID,
+    styleOverride?: StyleOverridePatch
+  ) {
     this.config = resolveTexturePackConfig(config);
+    this.styleId = styleId;
+    this.styleOverride = styleOverride;
   }
 
   /** Lazily initialize all texture packs and `@pixi/3d` material instances */
@@ -171,6 +185,30 @@ export class MaterialRegistry {
 
   getConfig(): Readonly<ResolvedTexturePackConfig> {
     return this.config;
+  }
+
+  getStylePreset(): { styleId: StudioArtStyleId; styleOverride?: StyleOverridePatch } {
+    return {
+      styleId: this.styleId,
+      ...(this.styleOverride ? { styleOverride: this.styleOverride } : {}),
+    };
+  }
+
+  setStylePreset(styleId: StudioArtStyleId, styleOverride?: StyleOverridePatch): void {
+    this.styleId = styleId;
+    this.styleOverride = styleOverride;
+    const inkColor = resolveEffectiveStyle({
+      styleId: this.styleId,
+      styleOverride: this.styleOverride,
+    }).inkHex;
+    const inkLine = this.specialMaterials.get('ink_line');
+    if (inkLine && 'baseColor' in inkLine) {
+      (inkLine as FlatMaterial).baseColor = inkColor;
+    }
+    const inkHair = this.specialMaterials.get('ink_hairline');
+    if (inkHair && 'baseColor' in inkHair) {
+      (inkHair as FlatMaterial).baseColor = inkColor;
+    }
   }
 
   private buildOpaqueSurfaceMaterial(params: {
@@ -402,17 +440,21 @@ export class MaterialRegistry {
     this.decalTextures.set('sunbeam_mullion', sunbeamMullionTex);
     this.decalTextures.set('closed_sign', closedSignTex);
 
-    // Special / Lighting / Decal Materials
+    // Special / Lighting / Decal Materials (ink color driven by active style preset)
+    const resolvedInkColor = resolveEffectiveStyle({
+      styleId: this.styleId,
+      styleOverride: this.styleOverride,
+    }).inkHex;
     this.specialMaterials.set(
       'ink_line',
       new FlatMaterial({
-        baseColor: 0x2b1b17,
+        baseColor: resolvedInkColor,
         alphaMode: 'opaque',
       })
     );
 
     const inkHairlineMat = new FlatMaterial({
-      baseColor: 0x2b1b17,
+      baseColor: resolvedInkColor,
       alphaMode: 'blend',
       alpha: 0.26,
     });

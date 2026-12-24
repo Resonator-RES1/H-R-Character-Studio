@@ -44,6 +44,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['brew_hall', 'lounge', 'glasshouse', 'patio', 'exterior'],
     materials: ['prop_terracotta_pot', 'prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   potted_fiddle_leaf: {
     id: 'potted_fiddle_leaf',
@@ -59,6 +60,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['lounge', 'glasshouse', 'patio'],
     materials: ['prop_ceramic', 'prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   a_frame_sign: {
     id: 'a_frame_sign',
@@ -88,6 +90,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['patio', 'exterior'],
     materials: ['prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   courtyard_olive_tree: {
     id: 'courtyard_olive_tree',
@@ -103,6 +106,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['patio', 'exterior'],
     materials: ['oak_dark', 'prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   bistro_chair_cushion: {
     id: 'bistro_chair_cushion',
@@ -227,6 +231,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['brew_hall', 'lounge', 'pantry'],
     materials: ['oak_dark', 'cream_panel', 'prop_foliage_card'],
     animationKind: 'none',
+    styleId: 'layered_cut_paper',
   },
   hanging_wall_fern: {
     id: 'hanging_wall_fern',
@@ -246,6 +251,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['brew_hall', 'lounge', 'pantry', 'glasshouse'],
     materials: ['prop_terracotta_pot', 'prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   trailing_pothos: {
     id: 'trailing_pothos',
@@ -265,6 +271,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['brew_hall', 'lounge', 'glasshouse'],
     materials: ['prop_ceramic', 'prop_foliage_card'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   cafe_wall_clock: {
     id: 'cafe_wall_clock',
@@ -386,6 +393,7 @@ export const DECOR_PROP_CATALOG: Record<DecorPropId, DecorPropCatalogEntry> = {
     allowedRooms: ['glasshouse', 'lounge', 'brew_hall'],
     materials: ['prop_terracotta_pot', 'prop_foliage_card', 'prop_brass'],
     animationKind: 'foliage_sway',
+    styleId: 'blocky_toy_diorama',
   },
   glasshouse_string_lights: {
     id: 'glasshouse_string_lights',

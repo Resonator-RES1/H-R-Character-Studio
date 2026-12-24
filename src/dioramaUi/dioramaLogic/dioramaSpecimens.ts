@@ -14,6 +14,7 @@ import {
   dioramaMaterials,
   dioramaPlacement,
   dioramaProps,
+  dioramaStyles,
   type CompiledCompositeScene,
   type PropMaterialId,
 } from '../../diorama-core';
@@ -376,6 +377,8 @@ export interface RoomSpecimenConfig {
   showOccupancyReserves: boolean;
   showBaseboardHighlight: boolean;
   textureConfig: Required<TexturePackConfig>;
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
 }
 
 export interface CompiledRoomSpecimen {
@@ -665,6 +668,12 @@ export function buildRoomConfigJson(
       showInkLines: lighting.showInkLines,
       shadowsEnabled: lighting.shadowsEnabled,
     },
+    artStyle: dioramaStyles.createStylePresetMetadata({
+      styleId: config.styleId ?? dioramaStyles.DEFAULT_STYLE_PRESET_ID,
+      styleOverride: config.styleOverride,
+    }),
+    styleId: config.styleId ?? dioramaStyles.DEFAULT_STYLE_PRESET_ID,
+    ...(config.styleOverride ? { styleOverride: config.styleOverride } : {}),
     compositeMetrics: specimen.metrics,
     activeMaterialSlots: specimen.activeMaterialSlots,
     ...(blueprintSlots && blueprintSlots.length > 0
@@ -708,6 +717,8 @@ export interface UnifiedPropItem {
   emissiveAtNight?: boolean;
   cost: number;
   smartCategory?: string;
+  styleId: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
 }
 
 const SMART_PROP_MATERIALS: Record<SmartPropArchetypeId, readonly PropMaterialId[]> = {
@@ -749,6 +760,8 @@ export function buildUnifiedPropCatalog(): readonly UnifiedPropItem[] {
       footprint: { width: 1, height: 1 },
       cost: dioramaPlacement.PROP_COIN_COSTS[smartId] ?? 100,
       smartCategory: def.category,
+      styleId: def.styleId ?? dioramaStyles.DEFAULT_STYLE_PRESET_ID,
+      ...(def.styleOverride ? { styleOverride: def.styleOverride } : {}),
     });
   }
 
@@ -778,6 +791,12 @@ export function buildUnifiedPropCatalog(): readonly UnifiedPropItem[] {
       surfaceTag: entry.surfaceTag,
       emissiveAtNight: entry.emissiveAtNight,
       cost: entry.cost,
+      styleId:
+        entry.styleId ??
+        (isFoliage
+          ? dioramaStyles.DEFAULT_FOLIAGE_STYLE_ID
+          : dioramaStyles.DEFAULT_STYLE_PRESET_ID),
+      ...(entry.styleOverride ? { styleOverride: entry.styleOverride } : {}),
     });
   }
 
@@ -905,8 +924,14 @@ export function buildPropSpecimenInputs(
   item: UnifiedPropItem,
   windZone: WindZoneId,
   rotation: LotRotation,
-  surfacePedestalMode: SurfacePedestalMode = 'compact_plinth'
+  surfacePedestalMode: SurfacePedestalMode = 'compact_plinth',
+  styleOverrideChoice?: {
+    styleId?: dioramaStyles.StudioArtStyleId;
+    styleOverride?: dioramaStyles.StyleOverridePatch;
+  }
 ): PropSpecimenSceneInputs {
+  const effectiveStyleId = styleOverrideChoice?.styleId ?? item.styleId;
+  const effectiveStylePatch = styleOverrideChoice?.styleOverride ?? item.styleOverride;
   const pedestalKind = getPedestalKindForDomain(item.mountDomain);
   const windArchetype = windZoneToArchetype(windZone);
   const heroTileHalfW = resolveHeroTileHalfW(item, surfacePedestalMode);
@@ -926,6 +951,8 @@ export function buildPropSpecimenInputs(
     y: -1,
     rotation: 0,
     paintedTiles,
+    styleId: effectiveStyleId,
+    ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
   };
   const geometry = dioramaGrid.solveWorldGeometry([specimenLot]);
   const visibleWallFaces = new Map<string, VisibleWallFaceInfo>();
@@ -938,6 +965,8 @@ export function buildPropSpecimenInputs(
       { x: 0, y: 0 },
       { rotation }
     );
+    smartProp.styleId = effectiveStyleId;
+    if (effectiveStylePatch) smartProp.styleOverride = effectiveStylePatch;
     return {
       item,
       pedestalKind,
@@ -982,10 +1011,11 @@ export function buildPropSpecimenInputs(
       tileY: 0,
       rotation: 0,
       wallAnchor: { edge, u: 0, v: preferredV },
+      styleId: effectiveStyleId,
+      ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
     };
 
     const cols = item.wallSizeCells?.cols ?? 1;
-    const rows = item.wallSizeCells?.rows ?? 1;
     return {
       item,
       pedestalKind,
@@ -1017,6 +1047,8 @@ export function buildPropSpecimenInputs(
         tileX: 0,
         tileY: 0,
         rotation: rotDeg,
+        styleId: effectiveStyleId,
+        ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
       };
       return {
         item,
@@ -1056,6 +1088,8 @@ export function buildPropSpecimenInputs(
         parentKind: 'smart_prop',
         slotId: hostInfo.slotId,
       },
+      styleId: effectiveStyleId,
+      ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
     };
     return {
       item,
@@ -1081,6 +1115,8 @@ export function buildPropSpecimenInputs(
       tileY: 0,
       rotation: rotDeg,
       beamHeightZ: 2.35,
+      styleId: effectiveStyleId,
+      ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
     };
     return {
       item,
@@ -1109,6 +1145,8 @@ export function buildPropSpecimenInputs(
     tileX: 0,
     tileY: 0,
     rotation: rotDeg,
+    styleId: effectiveStyleId,
+    ...(effectiveStylePatch ? { styleOverride: effectiveStylePatch } : {}),
   };
   return {
     item,
@@ -1138,6 +1176,8 @@ export function buildPropConfigJson(params: {
   lighting: EvaluatedLightingRig;
   activeSwatchId: string;
   blueprintSlots?: readonly BlueprintMaterialSlot[];
+  styleId?: dioramaStyles.StudioArtStyleId;
+  styleOverride?: dioramaStyles.StyleOverridePatch;
 }): string {
   const {
     item,
@@ -1148,7 +1188,11 @@ export function buildPropConfigJson(params: {
     lighting,
     activeSwatchId,
     blueprintSlots,
+    styleId,
+    styleOverride,
   } = params;
+  const effectiveStyleId = styleId ?? item.styleId;
+  const effectiveOverride = styleOverride ?? item.styleOverride;
   const payload = {
     schema: 'hearth-roast-prop-specimen-v2',
     uid: item.uid,
@@ -1163,6 +1207,13 @@ export function buildPropConfigJson(params: {
     wallOffsetT: item.wallOffsetT ?? null,
     overhangDownCells: item.overhangDownCells ?? null,
     surfaceTag: item.surfaceTag ?? null,
+    styleId: effectiveStyleId,
+    ...(effectiveOverride ? { styleOverride: effectiveOverride } : {}),
+    artStyle: dioramaStyles.createStylePresetMetadata({
+      styleId: effectiveStyleId,
+      styleOverride: effectiveOverride,
+      isFoliage: item.isFoliage,
+    }),
     animation: {
       kind: item.animationKind,
       windZone,

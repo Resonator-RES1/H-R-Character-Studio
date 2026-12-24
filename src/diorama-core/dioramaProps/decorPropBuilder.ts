@@ -218,6 +218,7 @@ export function buildDecorProps3DScene(options: {
   for (const prop of decorProps) {
     const entry = DECOR_PROP_CATALOG[prop.catalogId];
     if (!entry) continue;
+    const resolvedStyleId = prop.styleId ?? entry.styleId;
 
     const container = new Container3D();
     const phaseHash = hashPropPhase(prop.instanceId);
@@ -329,6 +330,7 @@ export function buildDecorProps3DScene(options: {
           widthT: isFiddle ? 0.96 : 0.82,
           heightT: isFiddle ? 1.22 : 0.88,
           pivotBottom: true,
+          styleId: resolvedStyleId,
         });
         foliage.position.set(0, (potH - 0.02) * ISO_3D_Y_SCALE, 0);
         container.addChild(foliage);
@@ -401,6 +403,7 @@ export function buildDecorProps3DScene(options: {
           widthT: 0.96,
           heightT: 0.82,
           pivotBottom: true,
+          styleId: resolvedStyleId,
         });
         shrub.position.set(0, 0.06 * ISO_3D_Y_SCALE, 0);
         container.addChild(shrub);
@@ -441,6 +444,7 @@ export function buildDecorProps3DScene(options: {
           widthT: 1.52,
           heightT: 1.40,
           pivotBottom: true,
+          styleId: resolvedStyleId,
         });
         canopy.position.set(0, 1.04 * ISO_3D_Y_SCALE, 0);
         container.addChild(canopy);
@@ -567,6 +571,7 @@ export function buildDecorProps3DScene(options: {
           wallOffsetT: 0.032,
           pivotTop: false,
           includeContactShadow: true,
+          styleId: resolvedStyleId,
         });
         container.addChild(rig.root);
         break;
@@ -676,6 +681,7 @@ export function buildDecorProps3DScene(options: {
           wallOffsetT: entry.wallOffsetT ?? CARD_DEPTH_OFFSETS.wallFoliageT,
           pivotTop: true,
           includeContactShadow: true,
+          styleId: resolvedStyleId,
         });
         rig.root.position.set(0, (isPothos ? -0.34 : -0.19) * ISO_3D_Y_SCALE, 0.06);
         container.addChild(rig.root);
@@ -1073,6 +1079,7 @@ export function buildDecorProps3DScene(options: {
           widthT: 0.90,
           heightT: 0.84,
           pivotBottom: false,
+          styleId: resolvedStyleId,
         });
         vines.position.set(0, -0.64 * ISO_3D_Y_SCALE, 0);
         swayPivot.addChild(vines);

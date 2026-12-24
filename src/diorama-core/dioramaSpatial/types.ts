@@ -80,6 +80,10 @@ export interface PlacedLot {
   connectorStyle?: ConnectorStyle;
   /** Optional freeform painted interior tiles (bounded within 8×8 bbox). When omitted, uses getLotRect(lot). */
   paintedTiles?: GridCoord[];
+  /** Optional per-lot Studio Art Style override ID (defaults to centralized preset config) */
+  styleId?: import('../dioramaStyles/stylePresets').StudioArtStyleId;
+  /** Optional per-lot Studio Art Style field overrides */
+  styleOverride?: import('../dioramaStyles/stylePresets').StyleOverridePatch;
 }
 
 export interface LotPalette {

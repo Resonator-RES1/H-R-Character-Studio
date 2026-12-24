@@ -127,6 +127,7 @@ function checkFile({ fullPath, relPath }) {
       const isPureHeadlessCore =
         relPath.startsWith('src/diorama-core/dioramaSim/') ||
         relPath.startsWith('src/diorama-core/dioramaSpatial/') ||
+        relPath.startsWith('src/diorama-core/dioramaStyles/') ||
         relPath.startsWith('src/diorama-core/swatches/');
       if (isPureHeadlessCore && !isRelative && isPixiPkg(resolvedPath)) {
         addViolation(line, specifier, 'pure headless diorama-core sub-domain must remain PixiJS-free');
