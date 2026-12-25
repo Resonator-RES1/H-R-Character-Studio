@@ -130,6 +130,12 @@ function openStyleOverridesDb(): Promise<IDBDatabase | null> {
   });
 }
 
+const FORBIDDEN_OVERRIDE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeOverrideKey(key: string): boolean {
+  return key.length > 0 && !FORBIDDEN_OVERRIDE_KEYS.has(key);
+}
+
 function readAllFromStore(
   db: IDBDatabase,
   storeName: string
@@ -138,7 +144,7 @@ function readAllFromStore(
     try {
       const tx = db.transaction(storeName, 'readonly');
       const store = tx.objectStore(storeName);
-      const out: Record<string, StyleOverrideRecord> = {};
+      const out: Record<string, StyleOverrideRecord> = Object.create(null);
       const req = store.openCursor();
       req.onsuccess = () => {
         const cursor = req.result;
@@ -146,15 +152,16 @@ function readAllFromStore(
           resolve(out);
           return;
         }
+        const key = String(cursor.key);
         const cleaned = sanitizeRecord(cursor.value);
-        if (cleaned) {
-          out[String(cursor.key)] = cleaned;
+        if (cleaned && isSafeOverrideKey(key)) {
+          out[key] = cleaned;
         }
         cursor.continue();
       };
       req.onerror = () => resolve(out);
     } catch {
-      resolve({});
+      resolve(Object.create(null));
     }
   });
 }
@@ -305,17 +312,24 @@ export class StyleOverrideStore {
     styleId: StudioArtStyleId,
     styleOverride?: StyleOverridePatch
   ): Promise<StyleOverrideRecord> {
-    const record: StyleOverrideRecord = {
+    if (!isSafeOverrideKey(lotId)) {
+      throw new Error(`Invalid lot override key: ${lotId}`);
+    }
+    const record = sanitizeRecord({
       styleId,
       ...(styleOverride ? { styleOverride } : {}),
       updatedAt: Date.now(),
-    };
+    });
+    if (!record) {
+      throw new Error(`Invalid style override for lot: ${lotId}`);
+    }
     this.state.lotOverrides[lotId] = record;
     await this.adapter.putOverride('lot', lotId, record);
     return record;
   }
 
   async resetLotStyle(lotId: string): Promise<void> {
+    if (!isSafeOverrideKey(lotId)) return;
     delete this.state.lotOverrides[lotId];
     await this.adapter.deleteOverride('lot', lotId);
   }
@@ -325,24 +339,32 @@ export class StyleOverrideStore {
     styleId: StudioArtStyleId,
     styleOverride?: StyleOverridePatch
   ): Promise<StyleOverrideRecord> {
-    const record: StyleOverrideRecord = {
+    if (!isSafeOverrideKey(propUid)) {
+      throw new Error(`Invalid prop override key: ${propUid}`);
+    }
+    const record = sanitizeRecord({
       styleId,
       ...(styleOverride ? { styleOverride } : {}),
       updatedAt: Date.now(),
-    };
+    });
+    if (!record) {
+      throw new Error(`Invalid style override for prop: ${propUid}`);
+    }
     this.state.propOverrides[propUid] = record;
     await this.adapter.putOverride('prop', propUid, record);
     return record;
   }
 
   async resetPropStyle(propUid: string): Promise<void> {
+    if (!isSafeOverrideKey(propUid)) return;
     delete this.state.propOverrides[propUid];
     await this.adapter.deleteOverride('prop', propUid);
   }
 
   async setDefaultStyleId(styleId: StudioArtStyleId): Promise<void> {
-    this.state.defaultStyleId = styleId;
-    await this.adapter.setDefaultStyleId(styleId);
+    const normalized = normalizeStyleId(styleId) ?? DEFAULT_STYLE_PRESET_ID;
+    this.state.defaultStyleId = normalized;
+    await this.adapter.setDefaultStyleId(normalized);
   }
 
   async clearAll(): Promise<void> {

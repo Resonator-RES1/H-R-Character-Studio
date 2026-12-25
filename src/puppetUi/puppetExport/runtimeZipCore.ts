@@ -178,14 +178,11 @@ export function mapCarryToPropStyle(actor: HostSimActor): PropStyleId {
   const carry = actor.carrying ?? 'none';
   if (carry === 'none') return 'none';
   if (carry === 'coffee' || carry === 'cold_brew' || carry === 'tea') {
-    const isTakeaway =
-      actor.role === 'patron' &&
-      (actor.patronState === 'leaving' || actor.patronState === 'done' || actor.archetype === 'commuter');
-    return isTakeaway ? 'takeaway_cup' : 'latte_mug';
+    return 'ceramic_latte_mug';
   }
-  if (carry === 'pastry' || carry === 'beans') return 'pastry_bag';
-  if (carry === 'dirty_mugs') return 'cafe_tray';
-  return 'latte_mug';
+  if (carry === 'pastry' || carry === 'beans') return 'paper_pastry_bag';
+  if (carry === 'dirty_mugs') return 'wooden_serving_tray';
+  return 'ceramic_latte_mug';
 }
 
 export function mapActorToAnimState(actor: HostSimActor, speed: number): AnimPresetId {

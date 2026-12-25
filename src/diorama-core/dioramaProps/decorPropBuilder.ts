@@ -224,8 +224,11 @@ export function buildDecorProps3DScene(options: {
     const phaseHash = hashPropPhase(prop.instanceId);
 
     // 1. Resolve world-space placement & microclimate wind zone
-    let wx = prop.tileX + entry.footprint.width * 0.5;
-    let wy = prop.tileY + entry.footprint.height * 0.5;
+    const swappedFp = prop.rotation === 90 || prop.rotation === 270;
+    const fpW = swappedFp ? entry.footprint.height : entry.footprint.width;
+    const fpH = swappedFp ? entry.footprint.width : entry.footprint.height;
+    let wx = prop.tileX + fpW * 0.5;
+    let wy = prop.tileY + fpH * 0.5;
     let wz = 0;
     let yawDeg = -prop.rotation;
 

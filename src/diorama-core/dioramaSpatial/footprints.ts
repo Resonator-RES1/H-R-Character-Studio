@@ -114,7 +114,23 @@ export function extractDoorwayThresholds(
   for (const edge of geometry.edges) {
     if (edge.kind !== 'archway' && !edge.isEntranceDoor) continue;
     if (edge.kind === 'archway') {
-      if (edge.orientation === 'H') {
+      if (edge.isDirectBoundary) {
+        if (edge.orientation === 'H') {
+          links.push({
+            edgeId: edge.id,
+            tileA: { x: edge.x, y: edge.y - 1 },
+            tileB: { x: edge.x, y: edge.y },
+            isEntranceDoor: false,
+          });
+        } else {
+          links.push({
+            edgeId: edge.id,
+            tileA: { x: edge.x - 1, y: edge.y },
+            tileB: { x: edge.x, y: edge.y },
+            isEntranceDoor: false,
+          });
+        }
+      } else if (edge.orientation === 'H') {
         links.push({
           edgeId: edge.id,
           tileA: { x: edge.x, y: edge.y - 1 },

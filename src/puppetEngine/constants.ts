@@ -1816,13 +1816,66 @@ export const VALID_FOOTWEAR_IDS = new Set<string>(FOOTWEAR_STYLES.map((s) => s.i
 export const VALID_PROP_IDS = new Set<string>(PROP_STYLES.map((s) => s.id));
 export const VALID_PATTERN_IDS = new Set<string>(VECTOR_PATTERNS.map((s) => s.id));
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeHexColor(val: unknown, fallback: string): string {
+  return typeof val === 'string' && HEX_COLOR_RE.test(val) ? val : fallback;
+}
+
+function sanitizeOptionalHexColor(val: unknown, fallback?: string): string | undefined {
+  if (val === undefined || val === null) return fallback;
+  return typeof val === 'string' && HEX_COLOR_RE.test(val) ? val : fallback;
+}
+
 export function sanitizeWardrobeConfig(
   raw: Partial<CapsuleWardrobeConfig> | undefined | null
 ): CapsuleWardrobeConfig {
   const base = { ...UNCLAD_WARDROBE, ...(raw ?? {}) };
+  const safeInkWidth =
+    typeof base.inkWidth === 'number' && Number.isFinite(base.inkWidth)
+      ? Math.max(0.5, Math.min(6, base.inkWidth))
+      : UNCLAD_WARDROBE.inkWidth;
+
   return {
     ...base,
     inkHex: LIGNE_CLAIRE_INK,
+    inkWidth: safeInkWidth,
+    woolBaseHex: sanitizeHexColor(base.woolBaseHex, UNCLAD_WARDROBE.woolBaseHex),
+    feetTintHex: sanitizeHexColor(base.feetTintHex, UNCLAD_WARDROBE.feetTintHex),
+    footwearHex: sanitizeHexColor(base.footwearHex, UNCLAD_WARDROBE.footwearHex),
+    footwearAccentHex: sanitizeOptionalHexColor(
+      base.footwearAccentHex,
+      UNCLAD_WARDROBE.footwearAccentHex
+    ),
+    garmentHex: sanitizeHexColor(base.garmentHex, UNCLAD_WARDROBE.garmentHex),
+    garmentAccentHex: sanitizeOptionalHexColor(
+      base.garmentAccentHex,
+      UNCLAD_WARDROBE.garmentAccentHex
+    ),
+    bottomHex: sanitizeOptionalHexColor(base.bottomHex, UNCLAD_WARDROBE.bottomHex),
+    bottomAccentHex: sanitizeOptionalHexColor(
+      base.bottomAccentHex,
+      UNCLAD_WARDROBE.bottomAccentHex
+    ),
+    apronHex: sanitizeHexColor(base.apronHex, UNCLAD_WARDROBE.apronHex),
+    apronAccentHex: sanitizeOptionalHexColor(
+      base.apronAccentHex,
+      UNCLAD_WARDROBE.apronAccentHex
+    ),
+    scarfOrBagHex: sanitizeHexColor(base.scarfOrBagHex, UNCLAD_WARDROBE.scarfOrBagHex),
+    scarfOrBagAccentHex: sanitizeOptionalHexColor(
+      base.scarfOrBagAccentHex,
+      UNCLAD_WARDROBE.scarfOrBagAccentHex
+    ),
+    hairHex: sanitizeHexColor(base.hairHex, UNCLAD_WARDROBE.hairHex),
+    hairAccentHex: sanitizeOptionalHexColor(base.hairAccentHex, UNCLAD_WARDROBE.hairAccentHex),
+    eyewearHex: sanitizeHexColor(base.eyewearHex, UNCLAD_WARDROBE.eyewearHex),
+    eyewearAccentHex: sanitizeOptionalHexColor(
+      base.eyewearAccentHex,
+      UNCLAD_WARDROBE.eyewearAccentHex
+    ),
+    hatHex: sanitizeHexColor(base.hatHex, UNCLAD_WARDROBE.hatHex),
+    hatAccentHex: sanitizeOptionalHexColor(base.hatAccentHex, UNCLAD_WARDROBE.hatAccentHex),
     garmentStyle: VALID_GARMENT_IDS.has(base.garmentStyle) ? base.garmentStyle : 'none',
     bottomStyle:
       base.bottomStyle && VALID_BOTTOM_IDS.has(base.bottomStyle) ? base.bottomStyle : 'none',

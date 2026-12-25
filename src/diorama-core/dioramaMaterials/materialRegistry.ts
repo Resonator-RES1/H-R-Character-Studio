@@ -932,8 +932,17 @@ export class MaterialRegistry {
    * Properly disposes previous GPU textures and updates toon cel-band settings.
    */
   rebuildTexturePack(config?: TexturePackConfig): void {
-    this.config = resolveTexturePackConfig(config);
+    const nextConfig = resolveTexturePackConfig(config);
+    const shaderChanged = this.built && nextConfig.shaderMode !== this.config.shaderMode;
+    if (shaderChanged) {
+      this.dispose();
+    }
+    this.config = nextConfig;
     this.ensureBuilt();
+    if (shaderChanged) {
+      this.rebuildCount += 1;
+      return;
+    }
     this.clearVariants();
 
     const freshTextures = bakeMaterialSlotTextures(this.config);
@@ -943,6 +952,15 @@ export class MaterialRegistry {
       const mat = this.archMaterials.get(slotId);
       if (mat && 'baseColorTexture' in mat) {
         (mat as unknown as { baseColorTexture?: Texture }).baseColorTexture = nextTex;
+      }
+      if (slotId === 'tinted_glass') {
+        const windowGlass = this.specialMaterials.get('window_glass');
+        if (windowGlass && 'baseColorTexture' in windowGlass) {
+          const wg = windowGlass as unknown as { baseColorTexture?: Texture };
+          if (wg.baseColorTexture === oldTex || this.config.shaderMode === 'ligne_claire') {
+            wg.baseColorTexture = nextTex;
+          }
+        }
       }
       if (mat instanceof ToonMaterial) {
         mat.data.bands = this.config.toonBands;

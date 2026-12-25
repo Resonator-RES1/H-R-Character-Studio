@@ -64,7 +64,7 @@ export function collectAllSurfaceSlots(
   for (const sp of smartProps) {
     const defs = SMART_PROP_SURFACE_SLOTS[sp.archetypeId];
     if (!defs || defs.length === 0) continue;
-    const rot = ((sp.rotation % 360) as 0 | 90 | 180 | 270);
+    const rot = ((((sp.rotation % 4) + 4) % 4) * 90) as 0 | 90 | 180 | 270;
     for (const def of defs) {
       const { dx, dy } = rotateLocalOffset(def.localX, def.localY, rot);
       const k = `smart_prop:${sp.id}:${def.slotId}`;
@@ -92,8 +92,26 @@ export function collectAllSurfaceSlots(
         ? dp.wallAnchor.v * 0.5 + 0.14
         : 0;
 
-    const cx = dp.tileX + entry.footprint.width * 0.5;
-    const cy = dp.tileY + entry.footprint.height * 0.5;
+    const swapped = dp.rotation === 90 || dp.rotation === 270;
+    const fpW = swapped ? entry.footprint.height : entry.footprint.width;
+    const fpH = swapped ? entry.footprint.width : entry.footprint.height;
+    let cx = dp.tileX + fpW * 0.5;
+    let cy = dp.tileY + fpH * 0.5;
+
+    if (dp.mountDomain === 'WALL_CELL' && dp.wallAnchor) {
+      const { edge, u } = dp.wallAnchor;
+      const spanHalfT = (entry.wallSizeCells?.cols ?? 1) * 0.25;
+      const faceDist = 0.225 + (entry.wallOffsetT ?? 0.08);
+      if (edge.axis === 'N') {
+        const ny = edge.side === 'pos' ? 1 : -1;
+        cx = edge.x + u * 0.5 + spanHalfT;
+        cy = edge.y + ny * faceDist;
+      } else {
+        const nx = edge.side === 'pos' ? 1 : -1;
+        cx = edge.x + nx * faceDist;
+        cy = edge.y + u * 0.5 + spanHalfT;
+      }
+    }
 
     for (const def of defs) {
       const { dx, dy } = rotateLocalOffset(def.localX, def.localY, dp.rotation);

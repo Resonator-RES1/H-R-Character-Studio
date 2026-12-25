@@ -98,11 +98,16 @@ export function parseHostSystemUpdateManifest(jsonText: string): ParsedHostManif
     throw new Error('Manifest is missing a valid "modules" array.');
   }
 
-  const crcMap: Record<string, string> = {};
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const crcMap: Record<string, string> = Object.create(null);
   for (const item of modulesRaw) {
     if (!item || typeof item !== 'object') continue;
     const entry = item as Record<string, unknown>;
-    if (typeof entry.file === 'string' && typeof entry.crc32 === 'string') {
+    if (
+      typeof entry.file === 'string' &&
+      !FORBIDDEN_KEYS.has(entry.file) &&
+      typeof entry.crc32 === 'string'
+    ) {
       crcMap[entry.file] = entry.crc32.trim().toUpperCase();
     }
   }
@@ -141,7 +146,9 @@ export function computeExportDelta(
     detectionSource = 'host_manifest';
     baselineLabel = `Diff vs host SYSTEM_UPDATE.json (${hostManifest.engineVersion})`;
     for (const mod of modules) {
-      const hostCrc = hostManifest.crcMap[mod.file];
+      const hostCrc = Object.prototype.hasOwnProperty.call(hostManifest.crcMap, mod.file)
+        ? hostManifest.crcMap[mod.file]
+        : undefined;
       if (!hostCrc) {
         entries.push({
           ...mod,
@@ -165,7 +172,9 @@ export function computeExportDelta(
     baselineTimestamp = storedBaseline.exportedAt;
     baselineLabel = `Tracked against last export (${storedBaseline.engineVersion})`;
     for (const mod of modules) {
-      const prevCrc = storedBaseline.moduleCrcs[mod.file];
+      const prevCrc = Object.prototype.hasOwnProperty.call(storedBaseline.moduleCrcs, mod.file)
+        ? storedBaseline.moduleCrcs[mod.file]
+        : undefined;
       const hint = recentRevisionHints[mod.file];
       if (!prevCrc || prevCrc === PENDING_SENTINEL_ADDED) {
         entries.push({

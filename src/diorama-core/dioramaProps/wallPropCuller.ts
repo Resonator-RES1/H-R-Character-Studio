@@ -14,6 +14,7 @@
 import {
   CanonicalWallEdge,
   CanonicalWallSegmentDescriptor,
+  DECOR_PROP_CATALOG,
   PlacedDecorProp,
   WallArchitecturalReserve,
   WallSubGridAnchor,
@@ -77,7 +78,8 @@ export function resolveWallAnchorWorldPose(
   anchor: WallSubGridAnchor,
   cols: number,
   rows: number,
-  wallOffsetT: number
+  wallOffsetT: number,
+  planeCoord?: number
 ): {
   wx: number;
   wy: number;
@@ -95,13 +97,15 @@ export function resolveWallAnchorWorldPose(
 
   if (anchor.edge.axis === 'N') {
     const wx = anchor.edge.x + anchor.u * 0.5 + spanHalfT;
-    const wy = anchor.edge.y + ny * faceDist;
+    const wy =
+      planeCoord !== undefined ? planeCoord + ny * wallOffsetT : anchor.edge.y + ny * faceDist;
     // Local +Z faces +wy (South, ny=+1) at yaw 0; faces -wy (North, ny=-1) at yaw PI
     const yawRad = ny > 0 ? 0 : Math.PI;
     return { wx, wy, wz, nx, ny, yawRad };
   }
 
-  const wx = anchor.edge.x + nx * faceDist;
+  const wx =
+    planeCoord !== undefined ? planeCoord + nx * wallOffsetT : anchor.edge.x + nx * faceDist;
   const wy = anchor.edge.y + anchor.u * 0.5 + spanHalfT;
   // Local +Z faces +wx (East, nx=+1) at yaw +PI/2; faces -wx (West, nx=-1) at yaw -PI/2
   const yawRad = nx > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
@@ -318,9 +322,23 @@ export function isWallPropVisible(
   visibleFaces: ReadonlyMap<string, VisibleWallFaceInfo>
 ): boolean {
   if (prop.mountDomain !== 'WALL_CELL' || !prop.wallAnchor) return true;
-  const info = visibleFaces.get(canonicalEdgeKey(prop.wallAnchor.edge));
-  if (!info) return false;
-  return info.visible;
+  const entry = DECOR_PROP_CATALOG[prop.catalogId];
+  const cols = entry?.wallSizeCells?.cols ?? 1;
+  let edge = prop.wallAnchor.edge;
+  let u = prop.wallAnchor.u;
+  for (let i = 0; i < cols; i++) {
+    const info = visibleFaces.get(canonicalEdgeKey(edge));
+    if (!info || !info.visible) return false;
+    if (i < cols - 1) {
+      if (u === 0) {
+        u = 1;
+      } else {
+        u = 0;
+        edge = edge.axis === 'N' ? { ...edge, x: edge.x + 1 } : { ...edge, y: edge.y + 1 };
+      }
+    }
+  }
+  return true;
 }
 
 /**

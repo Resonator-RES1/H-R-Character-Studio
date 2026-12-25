@@ -19,6 +19,12 @@ import type {
   Direction4,
 } from './types';
 
+const SVG_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+function safeSvgHex(val: unknown, fallback: string): string {
+  return typeof val === 'string' && SVG_HEX_RE.test(val) ? val : fallback;
+}
+
 function f(n: number): string {
   return Number.isFinite(n) ? n.toFixed(2) : '0';
 }
@@ -39,14 +45,14 @@ function renderPuppetSvgLayers(
   const sw = wardrobe.inkWidth || 2.5;
   const hasHat = wardrobe.hatStyle !== 'none';
 
-  const wool = isGrey ? '#D6DADE' : wardrobe.woolBaseHex;
-  const feet = isGrey ? '#BFC5CB' : wardrobe.feetTintHex;
-  const garment = isGrey ? '#B3BAC1' : wardrobe.garmentHex;
-  const bottom = isGrey ? '#7D858E' : (wardrobe.bottomHex ?? '#4B636E');
-  const apron = isGrey ? '#89929B' : wardrobe.apronHex;
-  const scarf = isGrey ? '#7A838C' : wardrobe.scarfOrBagHex;
-  const hair = isGrey ? '#69727B' : wardrobe.hairHex;
-  const hat = isGrey ? '#9DA6AF' : wardrobe.hatHex;
+  const wool = isGrey ? '#D6DADE' : safeSvgHex(wardrobe.woolBaseHex, '#F2E7D5');
+  const feet = isGrey ? '#BFC5CB' : safeSvgHex(wardrobe.feetTintHex, '#A0745A');
+  const garment = isGrey ? '#B3BAC1' : safeSvgHex(wardrobe.garmentHex, '#D2A679');
+  const bottom = isGrey ? '#7D858E' : safeSvgHex(wardrobe.bottomHex, '#4B636E');
+  const apron = isGrey ? '#89929B' : safeSvgHex(wardrobe.apronHex, '#6B7D5C');
+  const scarf = isGrey ? '#7A838C' : safeSvgHex(wardrobe.scarfOrBagHex, '#C4512D');
+  const hair = isGrey ? '#69727B' : safeSvgHex(wardrobe.hairHex, '#4B362C');
+  const hat = isGrey ? '#9DA6AF' : safeSvgHex(wardrobe.hatHex, '#5E4B41');
 
   const visible = (id: CapsuleLayerId) =>
     soloLayers.size > 0 ? soloLayers.has(id) : !hiddenLayers.has(id);
@@ -101,7 +107,8 @@ function renderPuppetSvgLayers(
         const toePull = isFront ? 13.0 : 12.2;
         const heelPull = isFront ? -9.0 : -9.8;
         const footD = `M ${f(heelPull)} -1.2 C ${f(heelPull - 0.8)} -11.8 ${f(toePull - 3.0)} -11.8 ${f(toePull - 0.8)} -3.0 Q ${f(toePull + 1.4)} 2.2 ${f(toePull - 3.2)} 4.2 L ${f(heelPull + 2.4)} 4.2 Q ${f(heelPull - 0.5)} 4.0 ${f(heelPull)} -1.2 Z`;
-        const footColor = wardrobe.footwearStyle !== 'none' ? wardrobe.footwearHex : feet;
+        const footColor =
+          wardrobe.footwearStyle !== 'none' ? safeSvgHex(wardrobe.footwearHex, feet) : feet;
         const footG = (node: typeof ff, color: string) =>
           `<g transform="translate(${f(node.x)} ${f(node.y)}) rotate(${f((node.rotation * 180) / Math.PI)}) scale(${f(node.scaleX)} ${f(node.scaleY)})"><path d="${footD}" fill="${color}" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/></g>`;
         out.push(wrap('L02', footG(ff, shadeHex(footColor, -20)) + footG(nf, footColor)));

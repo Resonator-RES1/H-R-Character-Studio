@@ -427,9 +427,11 @@ const VALID_SHADER_MODES = new Set<DioramaShaderMode>(
   SHADER_MODE_OPTIONS.map((m) => m.id)
 );
 
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function extractBlueprintOverrides(rawSlots: unknown): BlueprintSlotOverridesMap | undefined {
   if (!Array.isArray(rawSlots)) return undefined;
-  const overrides: BlueprintSlotOverridesMap = {};
+  const overrides: BlueprintSlotOverridesMap = Object.create(null);
   for (const entry of rawSlots) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
@@ -437,7 +439,7 @@ function extractBlueprintOverrides(rawSlots: unknown): BlueprintSlotOverridesMap
     const swatchId = typeof obj.swatchId === 'string' ? obj.swatchId : null;
     const defaultSwatchId =
       typeof obj.defaultSwatchId === 'string' ? obj.defaultSwatchId : null;
-    if (!slotId || !swatchId) continue;
+    if (!slotId || !swatchId || FORBIDDEN_OBJECT_KEYS.has(slotId)) continue;
 
     const procRaw = obj.proceduralOverride;
     let proceduralOverride:
@@ -447,13 +449,13 @@ function extractBlueprintOverrides(rawSlots: unknown): BlueprintSlotOverridesMap
       const p = procRaw as Record<string, unknown>;
       const nextProc: { brushGrain?: number; seamContrast?: number; roughness?: number } = {};
       if (typeof p.brushGrain === 'number' && Number.isFinite(p.brushGrain)) {
-        nextProc.brushGrain = p.brushGrain;
+        nextProc.brushGrain = Math.max(0, Math.min(2, p.brushGrain));
       }
       if (typeof p.seamContrast === 'number' && Number.isFinite(p.seamContrast)) {
-        nextProc.seamContrast = p.seamContrast;
+        nextProc.seamContrast = Math.max(0, Math.min(2, p.seamContrast));
       }
       if (typeof p.roughness === 'number' && Number.isFinite(p.roughness)) {
-        nextProc.roughness = p.roughness;
+        nextProc.roughness = Math.max(0.05, Math.min(1, p.roughness));
       }
       if (Object.keys(nextProc).length > 0) {
         proceduralOverride = nextProc;
@@ -472,7 +474,7 @@ function extractBlueprintOverrides(rawSlots: unknown): BlueprintSlotOverridesMap
       };
     }
   }
-  return overrides;
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
 }
 
 export interface ImportedRoomPresetPatch {

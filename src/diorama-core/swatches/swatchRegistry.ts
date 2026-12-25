@@ -519,18 +519,22 @@ export function resolveLegacySwatchId(
   packId: StylePackId = DEFAULT_STYLE_PACK_ID
 ): string {
   const pack = getStylePack(packId);
-  if (id in pack.swatches) return id;
+  if (Object.hasOwn(pack.swatches, id)) return id;
 
   // Check pack-specific legacy role mapping first
-  const packMapped = PACK_LEGACY_ROLE_MAP[pack.id]?.[id];
-  if (packMapped && packMapped in pack.swatches) {
+  const roleMap = Object.hasOwn(PACK_LEGACY_ROLE_MAP, pack.id)
+    ? PACK_LEGACY_ROLE_MAP[pack.id]
+    : undefined;
+  const packMapped = roleMap && Object.hasOwn(roleMap, id) ? roleMap[id] : undefined;
+  if (packMapped && Object.hasOwn(pack.swatches, packMapped)) {
     return packMapped;
   }
 
   // Check global legacy alias
-  const globalAlias = LEGACY_SWATCH_ALIASES[id];
+  const globalAlias = Object.hasOwn(LEGACY_SWATCH_ALIASES, id)
+    ? LEGACY_SWATCH_ALIASES[id]
+    : undefined;
   if (globalAlias) {
-    if (globalAlias in pack.swatches) return globalAlias;
     return globalAlias;
   }
 
@@ -550,17 +554,21 @@ export function getSwatch(
   const pack = getStylePack(packId);
   const resolvedId = resolveLegacySwatchId(id, packId);
 
-  let found: SwatchDefinition | undefined = pack.swatches[resolvedId] ?? pack.swatches[id];
+  let found: SwatchDefinition | undefined = Object.hasOwn(pack.swatches, resolvedId)
+    ? pack.swatches[resolvedId]
+    : Object.hasOwn(pack.swatches, id)
+      ? pack.swatches[id]
+      : undefined;
   let foundPackId: StylePackId = pack.id;
 
   if (!found) {
     for (const candidatePack of STYLE_PACK_LIST) {
-      if (candidatePack.swatches[resolvedId]) {
+      if (Object.hasOwn(candidatePack.swatches, resolvedId)) {
         found = candidatePack.swatches[resolvedId];
         foundPackId = candidatePack.id;
         break;
       }
-      if (candidatePack.swatches[id]) {
+      if (Object.hasOwn(candidatePack.swatches, id)) {
         found = candidatePack.swatches[id];
         foundPackId = candidatePack.id;
         break;

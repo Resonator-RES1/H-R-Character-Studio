@@ -115,3 +115,26 @@ test('buildDeltaSystemUpdateZip packages only selected updated files plus full b
   assert.equal(zipBytes[0], 0x50);
   assert.equal(zipBytes[1], 0x4b);
 });
+
+test('parseHostSystemUpdateManifest and computeExportDelta ignore prototype keys', () => {
+  const hostJson = JSON.stringify({
+    engineVersion: 'test-1',
+    modules: [
+      { file: '__proto__', crc32: 'DEADBEEF' },
+      { file: 'constructor', crc32: 'CAFEBABE' },
+      { file: 'prototype', crc32: '12345678' },
+      { file: 'safe.ts', crc32: 'AAAAAAAA' },
+    ],
+  });
+  const parsed = parseHostSystemUpdateManifest(hostJson);
+  assert.equal(parsed.fileCount, 1);
+  assert.equal(Object.getPrototypeOf(parsed.crcMap), null);
+  assert.equal(parsed.crcMap['safe.ts'], 'AAAAAAAA');
+
+  const diff = computeExportDelta(
+    'character',
+    [makeModule('toString', 'export const x = 1;\n')],
+    { hostManifest: parsed }
+  );
+  assert.equal(diff.entries[0].status, 'added');
+});

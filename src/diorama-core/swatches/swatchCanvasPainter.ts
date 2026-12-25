@@ -103,14 +103,15 @@ function paintPlaster(
   ctx.fillStyle = swatch.baseColor;
   ctx.fillRect(0, 0, size, size);
 
-  // Soft gouache mottling clouds
-  const clouds = Math.round(18 + brushGrain * 18);
+  // Soft gouache mottling clouds (clamp brushGrain to prevent unbounded loop DoS)
+  const safeGrain = Math.max(0, Math.min(2, Number.isFinite(brushGrain) ? brushGrain : 0.4));
+  const clouds = Math.round(18 + safeGrain * 18);
   for (let i = 0; i < clouds; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const rx = size * (0.1 + rng() * 0.22);
     const ry = rx * (0.65 + rng() * 0.6);
-    const delta = (rng() - 0.48) * 34 * Math.max(0.3, brushGrain);
+    const delta = (rng() - 0.48) * 34 * Math.max(0.3, safeGrain);
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rng() * Math.PI);

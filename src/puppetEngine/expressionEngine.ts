@@ -741,7 +741,8 @@ export function clampExpressionConfig(raw?: Partial<ExpressionConfig> | null): E
   return {
     presetId:
       typeof raw.presetId === 'string' &&
-      (raw.presetId === 'custom' || raw.presetId in EXPRESSION_PRESET_BY_ID)
+      (raw.presetId === 'custom' ||
+        Object.prototype.hasOwnProperty.call(EXPRESSION_PRESET_BY_ID, raw.presetId))
         ? (raw.presetId as ExpressionConfig['presetId'])
         : d.presetId,
     intensity: num(raw.intensity, d.intensity, 0, 1.35),
