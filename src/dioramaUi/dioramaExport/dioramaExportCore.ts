@@ -16,6 +16,7 @@ import {
   computeCrc32,
   type ZipEntryInput,
 } from '../../shell/zipStore';
+import type { ExportModuleRecord, RecentRevisionHint } from '../../shell/exportDelta';
 import {
   serializeBlueprintComposite,
   type BlueprintMaterialSlot,
@@ -45,7 +46,7 @@ import type { DioramaShaderMode } from '../../diorama-core/dioramaMaterials';
 
 export { buildStoreZip, computeCrc32, type ZipEntryInput };
 
-export const DIORAMA_ENGINE_VERSION = 'diorama-engine-2026.12.8' as const;
+export const DIORAMA_ENGINE_VERSION = 'diorama-engine-2026.12.9' as const;
 
 export type DioramaExportDomain = 'rooms' | 'props';
 
@@ -781,26 +782,93 @@ export function filterModulesForDomain(
   });
 }
 
-export function buildDioramaSystemUpdateManifest(
-  domain: DioramaExportDomain,
-  sources: readonly DioramaSourceModuleEntry[]
-): DioramaSystemUpdateManifest {
-  const encoder = new TextEncoder();
-  const filtered = [...sources].sort((a, b) =>
-    a.relativePath.localeCompare(b.relativePath)
-  );
-  let totalBytes = 0;
+export const ROOMS_RECENT_REVISION_HINTS: Readonly<Record<string, RecentRevisionHint>> = {
+  'dioramaStyles/stylePresets.ts': {
+    status: 'added',
+    reason: 'Configurable Studio Art Rules default preset, palette lock & lot style contract',
+  },
+  'dioramaStyles/cutoutContract.ts': {
+    status: 'added',
+    reason: 'Isometric cutaway & floor-grounding contract for room exports',
+  },
+  'dioramaStyles/index.ts': {
+    status: 'added',
+    reason: 'Barrel exports for swappable style presets & cutout contracts',
+  },
+  'dioramaMaterials/materialRegistry.ts': {
+    status: 'modified',
+    reason: 'Bound configurable style preset palette & per-lot material overrides',
+  },
+  'index.ts': {
+    status: 'modified',
+    reason: 'Re-exported dioramaStyles namespace from diorama-core barrel',
+  },
+};
 
-  const modules: DioramaSystemModuleSummary[] = filtered.map((src) => {
+export const PROPS_RECENT_REVISION_HINTS: Readonly<Record<string, RecentRevisionHint>> = {
+  'dioramaStyles/stylePresets.ts': {
+    status: 'added',
+    reason: 'Configurable Studio Art Rules default preset & Blocky Toy-Diorama foliage override',
+  },
+  'dioramaStyles/cutoutContract.ts': {
+    status: 'added',
+    reason: 'Isometric prop cutout & grounding visual contract',
+  },
+  'dioramaStyles/index.ts': {
+    status: 'added',
+    reason: 'Barrel exports for swappable style presets & cutout contracts',
+  },
+  'dioramaMaterials/materialRegistry.ts': {
+    status: 'modified',
+    reason: 'Bound configurable style preset palette & per-prop override resolution',
+  },
+  'dioramaProps/cardBuilder.ts': {
+    status: 'modified',
+    reason: 'Applied configurable style preset ink & palette lock to billboard prop cards',
+  },
+  'dioramaProps/worldPropRegistry.ts': {
+    status: 'modified',
+    reason: 'Persisted per-prop styleId/styleOverride metadata for mixed-style scenes',
+  },
+  'dioramaSim/dioramaPlacement/propTypes.ts': {
+    status: 'modified',
+    reason: 'Extended prop contract with optional styleId and styleOverride fields',
+  },
+  'index.ts': {
+    status: 'modified',
+    reason: 'Re-exported dioramaStyles namespace from diorama-core barrel',
+  },
+};
+
+export function getDioramaRecentRevisionHints(
+  domain: DioramaExportDomain
+): Readonly<Record<string, RecentRevisionHint>> {
+  return domain === 'rooms' ? ROOMS_RECENT_REVISION_HINTS : PROPS_RECENT_REVISION_HINTS;
+}
+
+export function buildDioramaExportModuleRecords(
+  sources: readonly DioramaSourceModuleEntry[]
+): ExportModuleRecord[] {
+  const encoder = new TextEncoder();
+  const sorted = [...sources].sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  return sorted.map((src) => {
     const encoded = encoder.encode(src.content);
-    totalBytes += encoded.byteLength;
     return {
       file: src.relativePath,
       role: src.role || inferDioramaModuleRole(src.relativePath),
       bytes: encoded.byteLength,
       crc32: computeCrc32(encoded).toString(16).toUpperCase().padStart(8, '0'),
+      content: src.content,
     };
   });
+}
+
+export function buildDioramaSystemUpdateManifest(
+  domain: DioramaExportDomain,
+  sources: readonly DioramaSourceModuleEntry[]
+): DioramaSystemUpdateManifest {
+  const records = buildDioramaExportModuleRecords(sources);
+  const totalBytes = records.reduce((acc, rec) => acc + rec.bytes, 0);
 
   return {
     engineVersion: DIORAMA_ENGINE_VERSION,
@@ -809,7 +877,7 @@ export function buildDioramaSystemUpdateManifest(
       domain === 'rooms' ? 'diorama-rooms-system-update' : 'diorama-props-system-update',
     preservesHostPresets: true,
     totalBytes,
-    modules,
+    modules: records.map(({ file, role, bytes, crc32 }) => ({ file, role, bytes, crc32 })),
   };
 }
 
@@ -830,11 +898,13 @@ Copy the unzipped \`${folder}/\` folder into your main game repository at:
 Integrate the exported **${title}** package from \`${folder}/\` into the Hearth & Roast PixiJS v8 + \`@pixi/3d\` world stage.
 
 ### 1. Package Contents
-- \`diorama-core/\` — Self-contained TypeScript engine (zero React/DOM imports; depends only on \`pixi.js\` and \`@pixi/3d\`).
-- \`preset.json\` — Active ${isRooms ? 'Room / Multi-Room Composite' : 'SmartProp / DecorProp'} configuration including Blueprint material overrides & lighting/shader parameters.
+- \`diorama-core/\` — Self-contained TypeScript engine (zero React/DOM imports; depends only on \`pixi.js\` and \`@pixi/3d\`, including \`dioramaStyles/\` configurable art rulesets).
+- \`SYSTEM_UPDATE.json\` — CRC-32 baseline manifest for future selective delta updates in Studio.
+- \`preset.json\` — Active ${isRooms ? 'Room / Multi-Room Composite' : 'SmartProp / DecorProp'} configuration including Blueprint material overrides, active \`styleId\`, & lighting/shader parameters.
 - \`preset.ts\` — Typed constant module ready to import directly into game code.
 - \`blueprint-overrides.json\` — Per-slot swatch & procedural finish overrides.
 - \`style-pack.json\` — Active 16-swatch Style Pack definition with user tuning baked in.
+- \`style-presets.json\` — Configurable Studio Art Rules presets & palette lock definitions.
 - \`catalog.json\` — Complete ${isRooms ? 'standalone & composite room archetypes' : 'unified SmartProp & DecorProp catalog'} manifest.
 ${isRooms ? '- `model.obj` — Compiled Wavefront OBJ geometry of the active room specimen.\n' : '- `model.obj` (when available) — Compiled Wavefront OBJ geometry of the active prop.\n'}
 ### 2. Core Integration Steps
@@ -842,16 +912,16 @@ ${
   isRooms
     ? `1. Compile any room or composite lot layout with \`compileCompositeScene(geometry, cameraAngle, cutawayEnabled)\` and \`buildCafe3DMeshBatches(scene)\`.
 2. Instantiate a shared \`MaterialRegistry({ shaderMode: 'ligne_claire' })\` to bind all architectural material slots, sky-cyan translucent glass, and 3-tier ink strokes.
-3. Apply per-slot overrides from \`blueprint-overrides.json\` via \`registry.getSwatchMaterial(swatch, proceduralOverride)\` using the active Style Pack from \`dioramaSwatches\`.`
+3. Apply per-slot overrides from \`blueprint-overrides.json\` via \`registry.getSwatchMaterial(swatch, proceduralOverride)\` using the active Style Pack from \`dioramaSwatches\` and style preset config from \`dioramaStyles\`.`
     : `1. Compile placed stations via \`buildSmartProps3DMeshBatches(smartProps, ...)\` and decor props across all 5 mount domains (\`FLOOR_CELL\`, \`FLOOR_DECAL\`, \`WALL_CELL\`, \`SURFACE_SLOT\`, \`BEAM_OR_RIB\`) via \`buildDecorProps3DScene(...)\`.
 2. Drive wind sway, steam puffs, candle flicker, and clock hands each frame via \`PropAnimator.tick(dtSec, phase01, nightWarmth)\`.
-3. Cull \`WALL_CELL\` props cleanly across \`SE / SW / NW / NE\` camera rotations via \`extractCanonicalWallsFromScene\` and \`isWallPropVisible\`.`
+3. Cull \`WALL_CELL\` props cleanly across \`SE / SW / NW / NE\` camera rotations via \`extractCanonicalWallsFromScene\` and \`isWallPropVisible\`, and resolve per-prop \`styleOverride\` rules via \`dioramaStyles\`.`
 }
 
 ### 3. Verification Checklist
 - [ ] Run \`npx tsc --noEmit\` with zero errors.
 - [ ] Verify \`MaterialRegistry.dispose()\` and specimen \`Geometry3D.destroy()\` run on scene unmount with zero leaked WebGL contexts.
-- [ ] Confirm Blueprint swatch overrides and \`ligne_claire\` shader mode match the Studio preview across all 4 quadrants (\`SE / SW / NW / NE\`).
+- [ ] Confirm Blueprint swatch overrides, \`dioramaStyles\` presets, and \`ligne_claire\` shader mode match the Studio preview across all 4 quadrants (\`SE / SW / NW / NE\`).
 `;
 }
 
@@ -873,8 +943,12 @@ Target folder in main game:
 
 Apply the engine update from \`${folder}/diorama-core/\` into \`src/diorama-core/\`:
 
-1. **Replace engine source modules** listed in \`SYSTEM_UPDATE.json\` (preserve your host save files and custom layouts).
-2. **Verify CRC-32 checksums** against \`SYSTEM_UPDATE.json\` after copying.
+1. **Replace engine source modules** listed in \`SYSTEM_UPDATE.json\` (preserve your host save files and custom layouts).${
+    isRooms
+      ? '\n   - Note: `dioramaProps/` is intentionally untouched by Buildings & Rooms updates; keep your existing `src/diorama-core/dioramaProps/` folder in place so `index.ts` re-exports resolve cleanly.'
+      : ''
+  }
+2. **Verify CRC-32 checksums** against \`SYSTEM_UPDATE.json\` after copying (including \`dioramaStyles/\` configurable art ruleset modules).
 3. **Run verification**:
    - Execute \`npx tsc --noEmit\` and confirm zero type errors across \`src/diorama-core/\` and callers.
    - Verify canonical \`0.45T\` wall alignment, 4-quadrant cutaways (\`SE / SW / NW / NE\`), and \`ligne_claire\` / \`studio_pbr\` material binding.
@@ -911,9 +985,11 @@ export function assembleRoomRuntimeBundleEntries(
   const stylePresetsJson = dioramaStyles.serializeStylePresetsJson();
   const catalogJson = buildRoomsCatalogManifestJson();
   const objContent = exportRoomSpecimenToObj(snapshot.specimen);
+  const manifest = buildDioramaSystemUpdateManifest('rooms', sources);
 
   const entries: ZipEntryInput[] = [
     { path: `${root}/INTEGRATION_PLAN.md`, content: buildDioramaIntegrationPrompt('rooms') },
+    { path: `${root}/SYSTEM_UPDATE.json`, content: JSON.stringify(manifest, null, 2) },
     { path: `${root}/preset.json`, content: configJson },
     { path: `${root}/preset.ts`, content: tsSource },
     { path: `${root}/blueprint-overrides.json`, content: overridesJson },
@@ -968,9 +1044,11 @@ export function assemblePropRuntimeBundleEntries(
   );
   const stylePresetsJson = dioramaStyles.serializeStylePresetsJson();
   const catalogJson = buildPropsCatalogManifestJson();
+  const manifest = buildDioramaSystemUpdateManifest('props', sources);
 
   const entries: ZipEntryInput[] = [
     { path: `${root}/INTEGRATION_PLAN.md`, content: buildDioramaIntegrationPrompt('props') },
+    { path: `${root}/SYSTEM_UPDATE.json`, content: JSON.stringify(manifest, null, 2) },
     { path: `${root}/preset.json`, content: configJson },
     { path: `${root}/preset.ts`, content: tsSource },
     { path: `${root}/blueprint-overrides.json`, content: overridesJson },

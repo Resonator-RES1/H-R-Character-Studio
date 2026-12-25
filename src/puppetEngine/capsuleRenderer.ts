@@ -177,7 +177,8 @@ const FULL_LAYER_OPACITY: Record<CapsuleLayerId, number> = {
   L04: 1,
   L05: 1,
   L06: 1,
-  L07: 1,
+  L07a: 1,
+  L07b: 1,
   L08: 1,
   L09: 1,
   L10: 1,
@@ -390,7 +391,7 @@ function drawCapsulePuppetCore(
       }
 
       case 'L05': {
-        // Far Arm (+ Sleeve inherited from L07) — ONE continuous quadratic Bézier curve
+        // Far Arm (+ Sleeve inherited from L07b armholeSocket & sleeveCuff)
         withOpacity('L05', () => {
           drawCuratedBezierArm(ctx, {
             curve: frame.farArmCurve,
@@ -402,6 +403,7 @@ function drawCapsulePuppetCore(
             inkWidth: sw,
             isFar: true,
             armDiam: fit.anchors.armDiam,
+            armSleeve: frame.seamAnchors.farArmSleeve,
           });
         });
         break;
@@ -463,44 +465,76 @@ function drawCapsulePuppetCore(
         break;
       }
 
-      case 'L07': {
-        // Lower-body (drawn first so upper garment hem overlaps waistband naturally) + Torso Garment
+      case 'L07a': {
+        // Lower Body Garment — clipped strictly inside L06 single-bean silhouette (no leg bifurcation)
         const bottomStyle = wardrobe.bottomStyle ?? 'none';
-        if (bottomStyle === 'none' && wardrobe.garmentStyle === 'none') break;
-        withOpacity('L07', () => {
+        if (bottomStyle === 'none') break;
+        withOpacity('L07a', () => {
           const com = frame.nodes.bodyCom;
           ctx.save();
           ctx.translate(com.x, com.y);
           ctx.rotate(com.rotation);
           ctx.scale(com.scaleX, com.scaleY);
-          if (bottomStyle !== 'none') {
-            drawCuratedBottom(
-              ctx,
-              m,
-              bottomStyle,
-              bottomHex,
-              bottomAccentHex,
-              ink,
-              sw,
-              isFront,
-              frame.spineBend,
-              fit
-            );
-          }
-          if (wardrobe.garmentStyle !== 'none') {
-            drawCuratedGarment(
-              ctx,
-              m,
-              wardrobe.garmentStyle,
-              garmentHex,
-              garmentAccentHex,
-              ink,
-              sw,
-              isFront,
-              frame.spineBend,
-              fit
-            );
-          }
+
+          ctx.save();
+          ctx.clip(capsulePath2D);
+          drawCuratedBottom(
+            ctx,
+            m,
+            bottomStyle,
+            bottomHex,
+            bottomAccentHex,
+            ink,
+            sw,
+            isFront,
+            frame.spineBend,
+            { ...fit, tucked: frame.tucked, seamAnchors: frame.seamAnchors }
+          );
+          ctx.restore();
+
+          // Re-stroke L06 outer silhouette once so garment fills stay razor-sharp inside uniform ink
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = sw;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.stroke(capsulePath2D);
+          ctx.restore();
+        });
+        break;
+      }
+
+      case 'L07b': {
+        // Upper Body Garment — clipped strictly inside L06 single-bean silhouette
+        if (wardrobe.garmentStyle === 'none') break;
+        withOpacity('L07b', () => {
+          const com = frame.nodes.bodyCom;
+          ctx.save();
+          ctx.translate(com.x, com.y);
+          ctx.rotate(com.rotation);
+          ctx.scale(com.scaleX, com.scaleY);
+
+          ctx.save();
+          ctx.clip(capsulePath2D);
+          drawCuratedGarment(
+            ctx,
+            m,
+            wardrobe.garmentStyle,
+            garmentHex,
+            garmentAccentHex,
+            ink,
+            sw,
+            isFront,
+            frame.spineBend,
+            { ...fit, tucked: frame.tucked, seamAnchors: frame.seamAnchors }
+          );
+          ctx.restore();
+
+          // Preserve uniform outer espresso ink contour over L06 silhouette
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = sw;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.stroke(capsulePath2D);
           ctx.restore();
         });
         break;
@@ -684,7 +718,7 @@ function drawCapsulePuppetCore(
       }
 
       case 'L15': {
-        // Near Arm (+ Sleeve inherited from L07) — ONE continuous quadratic Bézier curve
+        // Near Arm (+ Sleeve inherited from L07b armholeSocket & sleeveCuff)
         withOpacity('L15', () => {
           drawCuratedBezierArm(ctx, {
             curve: frame.nearArmCurve,
@@ -696,6 +730,7 @@ function drawCapsulePuppetCore(
             inkWidth: sw,
             isFar: false,
             armDiam: fit.anchors.armDiam,
+            armSleeve: frame.seamAnchors.nearArmSleeve,
           });
         });
         break;

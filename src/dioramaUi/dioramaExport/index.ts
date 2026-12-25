@@ -1,9 +1,12 @@
 export {
   DIORAMA_ENGINE_VERSION,
+  PROPS_RECENT_REVISION_HINTS,
+  ROOMS_RECENT_REVISION_HINTS,
   assembleDioramaSystemUpdateEntries,
   assemblePropRuntimeBundleEntries,
   assembleRoomRuntimeBundleEntries,
   buildBlueprintOverridesJson,
+  buildDioramaExportModuleRecords,
   buildDioramaIntegrationPrompt,
   buildDioramaSystemUpdateManifest,
   buildDioramaSystemUpdatePrompt,
@@ -17,6 +20,7 @@ export {
   exportRoomSpecimenToObj,
   exportSmartPropSpecimenToObj,
   filterModulesForDomain,
+  getDioramaRecentRevisionHints,
   inferDioramaModuleRole,
   parseImportedPropConfig,
   parseImportedRoomConfig,
@@ -36,9 +40,12 @@ export {
 
 export {
   downloadDataUrlPng,
+  downloadDioramaDeltaUpdateZip,
+  downloadDioramaSingleModuleFile,
   downloadDioramaSystemUpdateZip,
   downloadPropStarterKitZip,
   downloadRoomStarterKitZip,
+  getDioramaExportModuleRecords,
   getDioramaSystemUpdateManifest,
   triggerFileDownload,
 } from './dioramaRuntimeBundle';

@@ -268,14 +268,16 @@ export const PuppetViewport = React.memo(function PuppetViewport({
   const solvedDepthByDir = useMemo(() => {
     if (!debugDepth) return null;
     const hatEquipped = preset.wardrobe.hatStyle !== 'none';
+    const tucked = Boolean(preset.wardrobe.tucked);
     const map = {} as Record<Direction4, SolvedCapsuleDepthResult>;
     for (const d of DIRECTIONS) {
       map[d] = solveCapsuleDepthOrder(d, userLayerOrder, useManualOrderOverride, {
         hatEquipped,
+        tucked,
       });
     }
     return map;
-  }, [debugDepth, userLayerOrder, useManualOrderOverride, preset.wardrobe.hatStyle]);
+  }, [debugDepth, userLayerOrder, useManualOrderOverride, preset.wardrobe.hatStyle, preset.wardrobe.tucked]);
 
   const layoutSlots = useMemo(
     () =>

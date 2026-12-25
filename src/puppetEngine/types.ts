@@ -57,7 +57,7 @@ export type CapsuleNodeId =
   | 'headFace'
   | 'crownAnchor';
 
-/** 16-Layer Auto-Depth Z-Order Stack (Spec 2.0) */
+/** L01–L16 Auto-Depth Z-Order Stack with modular L07a (Lower) / L07b (Upper) split */
 export type CapsuleLayerId =
   | 'L01'
   | 'L02'
@@ -65,7 +65,8 @@ export type CapsuleLayerId =
   | 'L04'
   | 'L05'
   | 'L06'
-  | 'L07'
+  | 'L07a'
+  | 'L07b'
   | 'L08'
   | 'L09'
   | 'L10'
@@ -138,8 +139,49 @@ export type VectorPatternId =
   | 'striped_cotton'
   | 'woven_canvas';
 
-/** Sleeve inheritance rule propagated from Torso Garment (L07) to Far/Near Bézier arms (L05/L15) */
+/** Sleeve inheritance rule propagated from Upper Body Garment (L07b) to Far/Near Bézier arms (L05/L15) */
 export type SleeveRule = 'bare' | 'short' | 'long' | 'cuffed';
+
+/** Shared 3-point quadratic Bézier seam spline (P0 -> P1 -> P2) in body-local space */
+export interface QuadraticSeamSpline {
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+}
+
+/** Shoulder attachment oval driving armhole alignment between L07b and L05/L15 sleeves */
+export interface ArmholeSocketAnchor {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotation: number;
+}
+
+/** Combined shoulder socket & cuff seam spline inherited by Far/Near arms (L05/L15) */
+export interface ArmSleeveSeamAnchor {
+  socket: ArmholeSocketAnchor;
+  cuff: QuadraticSeamSpline;
+  splitT: number;
+}
+
+/** Shared perspective-aware outfit seam anchors locking L07a, L07b, L08, L09, and L05/L15 */
+export interface OutfitSeamAnchors {
+  /** +1 in Front views (SW/SE — P1.y curves downward), -1 in Back views (NW/NE — P1.y curves upward) */
+  curvePolarity: 1 | -1;
+  /** Overlap bleed (6–10px) extending L07a above masterWaistSeam underneath L07b when untucked */
+  lowerBleedPx: number;
+  /** Shared neckline spline (~1.55H) for L07b and L09 */
+  collarAnchor: QuadraticSeamSpline;
+  /** Shared waist equator spline (~0.85H) for L07a, L07b, and L08 */
+  masterWaistSeam: QuadraticSeamSpline;
+  /** Lower rounded bean hem (~0.35H) for L07a above the floating feet gap */
+  lowerBeanHem: QuadraticSeamSpline;
+  /** World-space shoulder socket & cuff spline for Far Arm (L05) */
+  farArmSleeve: ArmSleeveSeamAnchor;
+  /** World-space shoulder socket & cuff spline for Near Arm (L15) */
+  nearArmSleeve: ArmSleeveSeamAnchor;
+}
 
 // ── Hand-Crafted Ligne Claire Starter Wardrobe (Section 5) ─────────────────
 
@@ -335,6 +377,8 @@ export interface CapsuleWardrobeConfig {
   bottomHex?: string;
   bottomAccentHex?: string;
   bottomPattern?: VectorPatternId;
+  /** When true, swaps L07a (Lower) above L07b (Upper) and enables L07a's top waistband stroke */
+  tucked?: boolean;
   apronStyle: ApronStyleId;
   apronHex: string;
   apronAccentHex?: string;
@@ -627,6 +671,10 @@ export interface WardrobeLayerFitContext {
   hipWrapHalfW: number;
   /** Half-width for hat rim/brim expanding naturally over underlying hair volume */
   hatRimHalfW: number;
+  /** True when L07a renders above L07b (tucked in) */
+  tucked: boolean;
+  /** Shared 3-point quadratic Bézier seam anchors (Front downward / Back upward polarity) */
+  seamAnchors: OutfitSeamAnchors;
   isFront: boolean;
   spineBend: number;
 }
@@ -663,8 +711,12 @@ export interface CapsuleEvaluatedFrame {
   farArmCurve: BezierArmGeometry;
   /** Unified quadratic Bézier arm curve for Near Arm (L15) with exposed t=0.5 elbow midpoint */
   nearArmCurve: BezierArmGeometry;
-  /** Propagated sleeve inheritance rule from active Torso Garment (L07) */
+  /** Propagated sleeve inheritance rule from active Upper Body Garment (L07b) */
   sleeveRule: SleeveRule;
+  /** True when L07a is tucked above L07b at the masterWaistSeam */
+  tucked: boolean;
+  /** Shared 3-point quadratic Bézier seam anchors locking L07a, L07b, L08, L09, and sleeves */
+  seamAnchors: OutfitSeamAnchors;
   /** True when L13 Hair Extension is automatically suppressed because L14 Headwear is equipped */
   hairExtensionHiddenByHat: boolean;
   /** Evaluated live facial & tell state for L11 & diegetic emotes */

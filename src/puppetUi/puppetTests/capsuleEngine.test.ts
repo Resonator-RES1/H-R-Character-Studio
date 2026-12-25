@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   ARTIST_COLOR_PALETTES,
@@ -59,6 +61,7 @@ import {
   sampleOrganicBlink,
   sampleSaccadeGaze,
 } from '../../puppetEngine/expressionEngine';
+import { LOWER_WAIST_BLEED_PX } from '../../puppetEngine/outfitSeams';
 import { buildCapsuleRigPresetPayload, parseCapsuleRigPresetJson } from '../../puppetEngine/exporters';
 import {
   assemblePuppetSystemUpdateEntries,
@@ -123,17 +126,19 @@ test('evaluateCapsuleRig is pure, deterministic, and produces finite values acro
   }
 });
 
-test('16-layer Auto-Depth enforces Front (SE/SW) and Back (NE/NW) order, L11/L12 rear cull, L09>L08>L07, and L13 hat auto-hide', () => {
+test('L01–L16 (L07a/L07b split) Auto-Depth enforces Front/Back order, L11/L12 rear cull, L09>L08>L07b>L07a, and L13 hat auto-hide', () => {
   const defaultOrder = LAYER_MANIFEST.map((m) => m.id) as CapsuleLayerId[];
-  assert.equal(defaultOrder.length, 16);
+  assert.equal(defaultOrder.length, 17);
 
-  // Scarf (L09) always draws over Apron (L08) and Garment (L07)
+  // Untucked default: Scarf (L09) > Apron (L08) > Upper (L07b) > Lower (L07a)
   assert.ok(FRONT_AUTO_DEPTH_ORDER.indexOf('L09') > FRONT_AUTO_DEPTH_ORDER.indexOf('L08'));
-  assert.ok(FRONT_AUTO_DEPTH_ORDER.indexOf('L08') > FRONT_AUTO_DEPTH_ORDER.indexOf('L07'));
+  assert.ok(FRONT_AUTO_DEPTH_ORDER.indexOf('L08') > FRONT_AUTO_DEPTH_ORDER.indexOf('L07b'));
+  assert.ok(FRONT_AUTO_DEPTH_ORDER.indexOf('L07b') > FRONT_AUTO_DEPTH_ORDER.indexOf('L07a'));
   assert.ok(BACK_AUTO_DEPTH_ORDER.indexOf('L09') > BACK_AUTO_DEPTH_ORDER.indexOf('L08'));
-  assert.ok(BACK_AUTO_DEPTH_ORDER.indexOf('L08') > BACK_AUTO_DEPTH_ORDER.indexOf('L07'));
+  assert.ok(BACK_AUTO_DEPTH_ORDER.indexOf('L08') > BACK_AUTO_DEPTH_ORDER.indexOf('L07b'));
+  assert.ok(BACK_AUTO_DEPTH_ORDER.indexOf('L07b') > BACK_AUTO_DEPTH_ORDER.indexOf('L07a'));
 
-  // Hatless front views keep all 16 layers
+  // Hatless front views keep all 17 stack entries (L01–L16 with L07a/L07b split)
   const seNoHat = solveCapsuleDepthOrder('SE', defaultOrder, false, { hatEquipped: false });
   const swNoHat = solveCapsuleDepthOrder('SW', defaultOrder, false, { hatEquipped: false });
   assert.deepStrictEqual(seNoHat.ordered, FRONT_AUTO_DEPTH_ORDER);
@@ -342,10 +347,18 @@ test('Main-game runtime ZIP builder produces valid deterministic STORE archive w
     }
   );
 
-  assert.equal(entries.length, 11);
+  assert.equal(entries.length, 12);
   assert.ok(entries.every((e) => e.path.startsWith('style4-capsule-runtime/')));
+  assert.ok(entries.some((e) => e.path === 'style4-capsule-runtime/SYSTEM_UPDATE.json'));
 
   const adapterSrc = buildStyle4AdapterSource();
+  assert.ok(adapterSrc.includes("from './constants'"), 'Generated adapter must import ./constants');
+  assert.ok(adapterSrc.includes("from './types'"), 'Generated adapter must import ./types');
+  assert.equal(
+    adapterSrc.includes('../../puppetEngine/'),
+    false,
+    'Generated adapter must never leak studio-relative ../../puppetEngine/ imports'
+  );
   assert.ok(adapterSrc.includes('evaluateCapsuleRig(effectivePreset, state.animState, state.phaseSec'));
   assert.ok(adapterSrc.includes('renderCapsulePuppetToContext('));
   assert.ok(adapterSrc.includes('state.texture.source.update()'));
@@ -527,6 +540,64 @@ test('Puppet System Update ZIP exporter produces valid deterministic engine-only
   const zipA = buildStoreZip(entries);
   const zipB = buildStoreZip(entries);
   assert.deepStrictEqual(zipA, zipB);
+});
+
+test('Character Export Audit — all 14 live puppetEngine runtime files + generated index/adapter have 100% closed imports', () => {
+  const engineDir = path.resolve(process.cwd(), 'src/puppetEngine');
+  const readEngine = (name: string) => fs.readFileSync(path.join(engineDir, name), 'utf8');
+
+  const fullSources = {
+    typesTs: readEngine('types.ts'),
+    constantsTs: readEngine('constants.ts'),
+    outfitSeamsTs: readEngine('outfitSeams.ts'),
+    expressionEngineTs: readEngine('expressionEngine.ts'),
+    expressionRendererTs: readEngine('expressionRenderer.ts'),
+    capsuleEngineTs: readEngine('capsuleEngine.ts'),
+    curatedBottomRendererTs: readEngine('curatedBottomRenderer.ts'),
+    curatedWardrobeRendererTs: readEngine('curatedWardrobeRenderer.ts'),
+    capsuleRendererTs: readEngine('capsuleRenderer.ts'),
+    capsuleSvgExportTs: readEngine('capsuleSvgExport.ts'),
+    wardrobeCatalogTs: readEngine('wardrobeCatalog.ts'),
+    wardrobeRandomizerTs: readEngine('wardrobeRandomizer.ts'),
+    animationSystemTs: readEngine('animationSystem.ts'),
+    dioramaMathTs: readEngine('dioramaMath.ts'),
+  };
+
+  const barista = getPresetById('staff_clara');
+  const runtimeEntries = assembleRuntimeBundleEntries({ activePreset: barista }, fullSources);
+  const updateEntries = assemblePuppetSystemUpdateEntries(fullSources);
+
+  for (const [label, entries, prefix] of [
+    ['Runtime Bundle', runtimeEntries, 'style4-capsule-runtime/'],
+    ['System Update', updateEntries, 'puppet-system-update/'],
+  ] as const) {
+    const tsFiles = new Map<string, string>();
+    for (const e of entries) {
+      if (e.path.endsWith('.ts') && typeof e.content === 'string') {
+        tsFiles.set(e.path.slice(prefix.length), e.content);
+      }
+    }
+    assert.equal(tsFiles.size, 16, `${label} must package all 16 runtime TS modules`);
+    for (const [file, code] of tsFiles.entries()) {
+      const specs = [...code.matchAll(/(?:import|export)[\s\S]*?from\s+['"]([^'"]+)['"]/g)].map(
+        (m) => m[1]
+      );
+      for (const spec of specs) {
+        if (!spec.startsWith('.')) continue;
+        assert.equal(
+          spec.includes('puppetEngine'),
+          false,
+          `${label} ${file} leaked studio path ${spec}`
+        );
+        const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+        const candidateTs = resolved.endsWith('.ts') ? resolved : `${resolved}.ts`;
+        assert.ok(
+          tsFiles.has(candidateTs),
+          `${label}: ${file} imports "${spec}" -> missing "${candidateTs}" in archive`
+        );
+      }
+    }
+  }
 });
 
 test('Stop-motion animationSystem handles step holds, interpolation, looping, baking, mirroring, and onion skin lookup', () => {
@@ -1071,7 +1142,7 @@ test('Lower-body wardrobe slot indexes 9 curated pieces, sanitizes legacy IDs, a
   assert.equal(bottomEntries.length, 9);
   for (const entry of bottomEntries) {
     assert.equal(entry.categoryId, 'LOWER');
-    assert.equal(entry.layerId, 'L07');
+    assert.equal(entry.layerId, 'L07a');
     assert.equal(entry.culledInRear, false);
   }
 
@@ -1197,4 +1268,83 @@ test('Cast roster has 21 grouped named presets, 10 split wardrobe categories, an
   }
   assert.ok(signatures.size >= 10, `Expected diverse random outfits, got ${signatures.size}`);
 });
+
+test('Modular L07a/L07b outfit seam rig enforces tuck swap, 6–10px waist bleed, Front(+)/Back(-) Bézier polarity, legacy L07 migration, and sleeve anchors', () => {
+  const barista = getPresetById('staff_clara');
+  const untuckedPreset: CapsuleRigPreset = {
+    ...barista,
+    wardrobe: sanitizeWardrobeConfig({
+      ...barista.wardrobe,
+      garmentStyle: 'cafe_shirt',
+      bottomStyle: 'rolled_denim',
+      tucked: false,
+    }),
+  };
+  const tuckedPreset: CapsuleRigPreset = {
+    ...untuckedPreset,
+    wardrobe: { ...untuckedPreset.wardrobe, tucked: true },
+  };
+
+  assert.ok(
+    LOWER_WAIST_BLEED_PX >= 6 && LOWER_WAIST_BLEED_PX <= 10,
+    `Expected LOWER_WAIST_BLEED_PX in [6, 10], got ${LOWER_WAIST_BLEED_PX}`
+  );
+
+  for (const dir of DIRECTIONS) {
+    const fUntucked = evaluateCapsuleRig(untuckedPreset, 'Idle', 0.2, { direction: dir });
+    const fTucked = evaluateCapsuleRig(tuckedPreset, 'Idle', 0.2, { direction: dir });
+    const isFront = dir === 'SE' || dir === 'SW';
+
+    // Untucked: L07a renders below L07b; Tucked: L07a swaps above L07b
+    assert.ok(
+      fUntucked.drawOrder.indexOf('L07a') < fUntucked.drawOrder.indexOf('L07b'),
+      `${dir}: expected untucked L07a below L07b`
+    );
+    assert.ok(
+      fTucked.drawOrder.indexOf('L07a') > fTucked.drawOrder.indexOf('L07b'),
+      `${dir}: expected tucked L07a above L07b`
+    );
+
+    // Perspective curve polarity: Back (NW/NE) arches UP (negative P1.y offset), Front (SW/SE) arches DOWN (positive P1.y offset)
+    assert.equal(fUntucked.seamAnchors.curvePolarity, isFront ? 1 : -1);
+    const { collarAnchor, masterWaistSeam, lowerBeanHem } = fUntucked.seamAnchors;
+    for (const [name, spline] of [
+      ['collarAnchor', collarAnchor],
+      ['masterWaistSeam', masterWaistSeam],
+      ['lowerBeanHem', lowerBeanHem],
+    ] as const) {
+      const dy = spline.p1.y - spline.p0.y;
+      if (isFront) {
+        assert.ok(dy > 0, `${dir} ${name}: expected P1.y downward (+), got ${dy}`);
+      } else {
+        assert.ok(dy < 0, `${dir} ${name}: expected P1.y upward (-), got ${dy}`);
+      }
+    }
+
+    // Armhole socket & cuff spline inherited from L07b sleeveRule ('cafe_shirt' -> 'short' at t=0.5)
+    assert.equal(fUntucked.sleeveRule, 'short');
+    assert.equal(fUntucked.seamAnchors.farArmSleeve.splitT, 0.5);
+    assert.equal(fUntucked.seamAnchors.nearArmSleeve.splitT, 0.5);
+    assert.ok(fUntucked.seamAnchors.nearArmSleeve.socket.rx > 0);
+    assert.ok(fUntucked.seamAnchors.nearArmSleeve.socket.ry > 0);
+  }
+
+  // Seam bleed check in computeWardrobeLayerFit
+  const m = computeCapsuleMetrics(untuckedPreset.proportions);
+  const fitUntucked = computeWardrobeLayerFit(m, untuckedPreset.proportions, untuckedPreset.wardrobe, 0, 0, true);
+  const fitTucked = computeWardrobeLayerFit(m, tuckedPreset.proportions, tuckedPreset.wardrobe, 0, 0, true);
+  assert.equal(fitUntucked.bottomTopY, fitTucked.bottomTopY - LOWER_WAIST_BLEED_PX);
+  assert.equal(fitUntucked.topHemY, fitTucked.bottomTopY);
+
+  // Legacy manual order containing single 'L07' migrates cleanly to ['L07a', 'L07b'] / ['L07b', 'L07a']
+  const legacyOrder = [
+    'L01', 'L02', 'L03', 'L04', 'L05', 'L06', 'L07', 'L08', 'L09', 'L10', 'L11', 'L12', 'L13', 'L14', 'L15', 'L16',
+  ] as unknown as CapsuleLayerId[];
+  const migratedUntucked = solveCapsuleDepthOrder('SE', legacyOrder, true, { tucked: false });
+  const migratedTucked = solveCapsuleDepthOrder('SE', legacyOrder, true, { tucked: true });
+  assert.equal(migratedUntucked.ordered.length, 17);
+  assert.ok(migratedUntucked.ordered.indexOf('L07a') < migratedUntucked.ordered.indexOf('L07b'));
+  assert.ok(migratedTucked.ordered.indexOf('L07a') > migratedTucked.ordered.indexOf('L07b'));
+});
+
 

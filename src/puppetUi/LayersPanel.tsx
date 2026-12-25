@@ -79,7 +79,7 @@ export const LayersPanel = React.memo(function LayersPanel({
       <div className="shrink-0 p-4 pb-3 border-b border-white/[0.07] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xs font-semibold text-[#F7F1E5]">16-Layer Stack</h2>
+            <h2 className="text-xs font-semibold text-[#F7F1E5]">L01–L16 Stack (L07a/b)</h2>
             <p className="text-[11px] text-[#F7F1E5]/50">
               {DIRECTION_META[inspectDir].shortLabel} ·{' '}
               {useManualOrderOverride ? 'Manual Order' : 'Auto Depth'}

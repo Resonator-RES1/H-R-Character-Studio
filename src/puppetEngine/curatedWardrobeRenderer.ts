@@ -15,8 +15,14 @@ import {
   sampleCapsuleHalfWidth,
   type CapsuleGeometryMetrics,
 } from './capsuleEngine';
+import {
+  evalQuadraticSeamPoint,
+  offsetSeamSplineY,
+  scaleSeamSplineSpanX,
+} from './outfitSeams';
 import type {
   ApronStyleId,
+  ArmSleeveSeamAnchor,
   BezierArmGeometry,
   EyewearStyleId,
   FaceStyleId,
@@ -28,6 +34,7 @@ import type {
   HairFrontStyleId,
   HatStyleId,
   PropStyleId,
+  QuadraticSeamSpline,
   ScarfOrBagStyleId,
   SleeveRule,
   WardrobeLayerFitContext,
@@ -146,6 +153,34 @@ function buildTorsoBandPath(
   ctx.closePath();
 }
 
+function traceSeamSpline(
+  ctx: CanvasRenderingContext2D,
+  spline: QuadraticSeamSpline,
+  moveFirst = true
+): void {
+  if (moveFirst) ctx.moveTo(spline.p0.x, spline.p0.y);
+  ctx.quadraticCurveTo(spline.p1.x, spline.p1.y, spline.p2.x, spline.p2.y);
+}
+
+/** Builds a body-local upper garment path locked strictly between two shared 3-pt Bézier splines. */
+function buildSeamLockedBandPath(
+  ctx: CanvasRenderingContext2D,
+  topSpline: QuadraticSeamSpline,
+  botSpline: QuadraticSeamSpline,
+  padX = 12
+): void {
+  const leftTopX = topSpline.p0.x - padX;
+  const rightTopX = topSpline.p2.x + padX;
+  const rightBotX = botSpline.p2.x + padX;
+  const leftBotX = botSpline.p0.x - padX;
+  ctx.beginPath();
+  ctx.moveTo(leftTopX, topSpline.p0.y);
+  ctx.quadraticCurveTo(topSpline.p1.x, topSpline.p1.y, rightTopX, topSpline.p2.y);
+  ctx.lineTo(rightBotX, botSpline.p2.y);
+  ctx.quadraticCurveTo(botSpline.p1.x, botSpline.p1.y, leftBotX, botSpline.p0.y);
+  ctx.closePath();
+}
+
 function strokeInk(ctx: CanvasRenderingContext2D, ink: string, sw: number): void {
   ctx.strokeStyle = ink;
   ctx.lineWidth = sw;
@@ -249,6 +284,8 @@ export interface DrawBezierArmParams {
   isFar: boolean;
   /** Optional proportional arm capsule diameter matched to body archetype girth */
   armDiam?: number;
+  /** Optional inherited armhole socket & sleeve cuff spline from L07b */
+  armSleeve?: ArmSleeveSeamAnchor;
 }
 
 /**
@@ -378,6 +415,20 @@ export function drawCuratedBezierArm(
       sleeveHalfW
     );
     strokeInk(ctx, inkHex, inkWidth * 0.96);
+
+    // Curved sleeve cuff seam anchored to L07b's shared sleeveCuff spline
+    if (p.armSleeve) {
+      const { cuff, socket } = p.armSleeve;
+      ctx.beginPath();
+      ctx.ellipse(socket.cx, socket.cy, socket.rx * 0.85, socket.ry * 0.72, socket.rotation, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(43, 27, 23, 0.22)';
+      ctx.lineWidth = Math.max(0.9, inkWidth * 0.45);
+      ctx.stroke();
+
+      ctx.beginPath();
+      traceSeamSpline(ctx, cuff, true);
+      strokeDetailMark(ctx, inkHex, inkWidth * 0.9);
+    }
 
     // Cuff termination band seated flush at splitT
     ctx.save();
@@ -547,15 +598,36 @@ export function drawCuratedGarment(
       ? neckHW * 0.2
       : -neckHW * 0.15;
 
-  ctx.save();
-  // Cast contact shadow on bare bean or lower-body waistband directly underneath garment hem (Rule 3)
-  ctx.beginPath();
-  buildTorsoBandPath(ctx, m, yHem - 3, yHem + 4.8, 1.5, 1.8, spineBend, 5.2, 2);
-  ctx.fillStyle = fit?.hasBottom ? 'rgba(43, 27, 23, 0.24)' : 'rgba(43, 27, 23, 0.16)';
-  ctx.fill();
+  const polarity: 1 | -1 = fit ? fit.seamAnchors.curvePolarity : isFront ? 1 : -1;
+  const tucked = Boolean(fit?.tucked);
+  const collarSeam = fit
+    ? scaleSeamSplineSpanX(fit.seamAnchors.collarAnchor, 12)
+    : null;
+  const waistSeam = fit
+    ? scaleSeamSplineSpanX(
+        fit.hasBottom
+          ? fit.seamAnchors.masterWaistSeam
+          : offsetSeamSplineY(fit.seamAnchors.masterWaistSeam, yHem - fit.seamAnchors.masterWaistSeam.p0.y),
+        12
+      )
+    : null;
 
-  // Main worn-volume torso shape (flares wider than base capsule!)
-  buildTorsoBandPath(ctx, m, yNeck, yHem, flareTop, flareBot, spineBend, 5.5, 3.6);
+  ctx.save();
+  // Cast contact shadow on bare bean or lower-body directly underneath L07b hem when untucked
+  if (!tucked && waistSeam) {
+    const shBot = offsetSeamSplineY(waistSeam, 4.8);
+    const shTop = offsetSeamSplineY(waistSeam, -2.5);
+    buildSeamLockedBandPath(ctx, shTop, shBot, 14);
+    ctx.fillStyle = fit?.hasBottom ? 'rgba(43, 27, 23, 0.22)' : 'rgba(43, 27, 23, 0.16)';
+    ctx.fill();
+  }
+
+  // Main upper-body torso locked between shared collarAnchor and masterWaistSeam
+  if (collarSeam && waistSeam) {
+    buildSeamLockedBandPath(ctx, collarSeam, waistSeam, 14);
+  } else {
+    buildTorsoBandPath(ctx, m, yNeck, yHem, flareTop, flareBot, spineBend, 5.5 * polarity, 3.6 * polarity);
+  }
   ctx.fillStyle = primaryHex;
   ctx.fill();
 
@@ -748,9 +820,20 @@ export function drawCuratedGarment(
   }
   ctx.restore();
 
-  // Final crisp uniform outer ink outline
-  buildTorsoBandPath(ctx, m, yNeck, yHem, flareTop, flareBot, spineBend, 5.5, 3.6);
-  strokeInk(ctx, inkHex, sw);
+  // Final crisp uniform espresso ink along shared collarAnchor & (when untucked) masterWaistSeam
+  if (collarSeam && waistSeam) {
+    ctx.beginPath();
+    traceSeamSpline(ctx, collarSeam, true);
+    strokeInk(ctx, inkHex, sw);
+    if (!tucked || !fit?.hasBottom) {
+      ctx.beginPath();
+      traceSeamSpline(ctx, waistSeam, true);
+      strokeInk(ctx, inkHex, sw);
+    }
+  } else {
+    buildTorsoBandPath(ctx, m, yNeck, yHem, flareTop, flareBot, spineBend, 5.5 * polarity, 3.6 * polarity);
+    strokeInk(ctx, inkHex, sw);
+  }
   ctx.restore();
 }
 
@@ -899,12 +982,26 @@ export function drawCuratedApron(
     ctx.restore();
     strokeInk(ctx, inkHex, sw);
 
-    // Waistband tie strip wrapping tightly around full apron width
-    ctx.beginPath();
-    ctx.roundRect(cxWaist - skirtTopW * 0.72, skirtTop - 3, skirtTopW * 1.72, 5.8, 2.5);
-    ctx.fillStyle = accentHex;
-    ctx.fill();
-    strokeInk(ctx, inkHex, sw * 0.85);
+    // Waistband tie strip anchored directly to shared masterWaistSeam polarity
+    const waistSeam = fit?.seamAnchors.masterWaistSeam;
+    if (waistSeam) {
+      const bandTop = offsetSeamSplineY(scaleSeamSplineSpanX(waistSeam, 3.2), -2.6);
+      const bandBot = offsetSeamSplineY(scaleSeamSplineSpanX(waistSeam, 3.2), 3.2);
+      ctx.beginPath();
+      traceSeamSpline(ctx, bandTop, true);
+      ctx.lineTo(bandBot.p2.x, bandBot.p2.y);
+      ctx.quadraticCurveTo(bandBot.p1.x, bandBot.p1.y, bandBot.p0.x, bandBot.p0.y);
+      ctx.closePath();
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      strokeInk(ctx, inkHex, sw * 0.85);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(cxWaist - skirtTopW * 0.72, skirtTop - 3, skirtTopW * 1.72, 5.8, 2.5);
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      strokeInk(ctx, inkHex, sw * 0.85);
+    }
 
     // Proportional stitched front pocket centered on the 3/4 facing apron panel
     const pkW = clamp(bibW * 0.56, 17, 27);
@@ -996,17 +1093,32 @@ export function drawCuratedApron(
     ctx.restore();
     strokeInk(ctx, inkHex, sw);
 
-    // Waist tie band
-    ctx.beginPath();
-    ctx.roundRect(cxWaist - hwWaist * 0.98, yWaist - 3.0, hwWaist * 1.96, 6.0, 2.5);
-    ctx.fillStyle = accentHex;
-    ctx.fill();
-    strokeInk(ctx, inkHex, sw * 0.88);
+    // Waist tie band anchored directly to shared masterWaistSeam polarity (arches UP in NE/NW)
+    const rearWaistSeam = fit?.seamAnchors.masterWaistSeam;
+    const bowAnchor = rearWaistSeam ? evalQuadraticSeamPoint(rearWaistSeam, 0.48) : null;
+    if (rearWaistSeam) {
+      const rTop = offsetSeamSplineY(scaleSeamSplineSpanX(rearWaistSeam, 3.0), -2.8);
+      const rBot = offsetSeamSplineY(scaleSeamSplineSpanX(rearWaistSeam, 3.0), 3.2);
+      ctx.beginPath();
+      traceSeamSpline(ctx, rTop, true);
+      ctx.lineTo(rBot.p2.x, rBot.p2.y);
+      ctx.quadraticCurveTo(rBot.p1.x, rBot.p1.y, rBot.p0.x, rBot.p0.y);
+      ctx.closePath();
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      strokeInk(ctx, inkHex, sw * 0.88);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(cxWaist - hwWaist * 0.98, yWaist - 3.0, hwWaist * 1.96, 6.0, 2.5);
+      ctx.fillStyle = accentHex;
+      ctx.fill();
+      strokeInk(ctx, inkHex, sw * 0.88);
+    }
 
     // Tied rear bow scaled proportionally to waist width
     const bowScale = clamp(hwWaist / 44, 0.78, 1.18);
-    const bx = rearAxisX;
-    const by = yWaist + 0.5;
+    const bx = bowAnchor ? bowAnchor.x : rearAxisX;
+    const by = bowAnchor ? bowAnchor.y + 0.5 : yWaist + 0.5;
     ctx.beginPath();
     ctx.moveTo(bx - 2 * bowScale, by + 1);
     ctx.quadraticCurveTo(bx - 10 * bowScale, by + 10 * bowScale, bx - 13 * bowScale, by + 18 * bowScale);
@@ -1097,13 +1209,25 @@ export function drawCuratedScarfOrBag(
       strokeDetailMark(ctx, inkHex, sw);
     }
 
-    // Thick cozy knit ring wrapping OUTSIDE both L07 garment and L08 apron straps/bib
-    ctx.beginPath();
-    ctx.moveTo(cxNeck - hwNeck * 0.95, yNeck - 3);
-    ctx.quadraticCurveTo(cxNeck + dirShift * 0.5, yNeck - 8, cxNeck + hwNeck * 0.95, yNeck - 3);
-    ctx.lineTo(cxNeck + hwNeck * 0.99, yNeck + bandH - 3);
-    ctx.quadraticCurveTo(cxNeck + dirShift * 0.5, yNeck + bandH + 4, cxNeck - hwNeck * 0.99, yNeck + bandH - 3);
-    ctx.closePath();
+    // Thick cozy knit ring anchored to shared collarAnchor polarity (down in front, up in back)
+    const scarfCollar = fit?.seamAnchors.collarAnchor;
+    if (scarfCollar) {
+      const sTop = offsetSeamSplineY(scaleSeamSplineSpanX(scarfCollar, Math.max(2, hwNeck - scarfCollar.p2.x + cxNeck)), -3.0);
+      const sBot = offsetSeamSplineY(scaleSeamSplineSpanX(scarfCollar, Math.max(2, hwNeck - scarfCollar.p2.x + cxNeck)), bandH - 3.0);
+      ctx.beginPath();
+      traceSeamSpline(ctx, sTop, true);
+      ctx.lineTo(sBot.p2.x, sBot.p2.y);
+      ctx.quadraticCurveTo(sBot.p1.x, sBot.p1.y, sBot.p0.x, sBot.p0.y);
+      ctx.closePath();
+    } else {
+      const polar = isFront ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(cxNeck - hwNeck * 0.95, yNeck - 3);
+      ctx.quadraticCurveTo(cxNeck + dirShift * 0.5, yNeck - 3 + polar * 5, cxNeck + hwNeck * 0.95, yNeck - 3);
+      ctx.lineTo(cxNeck + hwNeck * 0.99, yNeck + bandH - 3);
+      ctx.quadraticCurveTo(cxNeck + dirShift * 0.5, yNeck + bandH - 3 + polar * 7, cxNeck - hwNeck * 0.99, yNeck + bandH - 3);
+      ctx.closePath();
+    }
     ctx.fillStyle = primaryHex;
     ctx.fill();
 
@@ -1126,13 +1250,14 @@ export function drawCuratedScarfOrBag(
     }
     strokeDetailMark(ctx, inkHex, sw);
   } else if (style === 'cafe_neckerchief') {
+    const polar = fit ? fit.seamAnchors.curvePolarity : isFront ? 1 : -1;
     const knotX = cxNeck + (fit ? fit.anchors.torsoYawOffsetX * (isFront ? 1.1 : 0.9) : isFront ? 11.0 : -7.0);
     // Contact shadow over garment/apron underneath
     ctx.beginPath();
     ctx.moveTo(cxNeck - hwNeck * 0.90, yNeck - 2.5);
-    ctx.quadraticCurveTo(knotX, yNeck + 14, cxNeck + hwNeck * 0.90, yNeck - 2.5);
+    ctx.quadraticCurveTo(knotX, yNeck + 14 * polar, cxNeck + hwNeck * 0.90, yNeck - 2.5);
     ctx.lineTo(cxNeck + hwNeck * 0.88, yNeck + 5.5);
-    ctx.quadraticCurveTo(knotX, yNeck + 19, cxNeck - hwNeck * 0.88, yNeck + 5.5);
+    ctx.quadraticCurveTo(knotX, yNeck + 5.5 + 14 * polar, cxNeck - hwNeck * 0.88, yNeck + 5.5);
     ctx.closePath();
     ctx.fillStyle = underLayerShadow;
     ctx.fill();
@@ -1140,9 +1265,9 @@ export function drawCuratedScarfOrBag(
     // Tight folded collar band wrapping cleanly outside garment + apron
     ctx.beginPath();
     ctx.moveTo(cxNeck - hwNeck * 0.90, yNeck - 4);
-    ctx.quadraticCurveTo(knotX, yNeck + 10, cxNeck + hwNeck * 0.90, yNeck - 4);
+    ctx.quadraticCurveTo(knotX, yNeck + 10 * polar, cxNeck + hwNeck * 0.90, yNeck - 4);
     ctx.lineTo(cxNeck + hwNeck * 0.88, yNeck + 3.5);
-    ctx.quadraticCurveTo(knotX, yNeck + 16, cxNeck - hwNeck * 0.88, yNeck + 3.5);
+    ctx.quadraticCurveTo(knotX, yNeck + 3.5 + 12 * polar, cxNeck - hwNeck * 0.88, yNeck + 3.5);
     ctx.closePath();
     ctx.fillStyle = primaryHex;
     ctx.fill();

@@ -798,6 +798,45 @@ export const WardrobePanel = React.memo(function WardrobePanel({
                 );
               })}
             </div>
+
+            {(selectedSlotId === 'garment' || selectedSlotId === 'bottom') && (
+              <div className="pt-2 space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#F7F1E5]/55">
+                  <span>Waist Seam Order</span>
+                  <span className="font-mono text-[10px] text-[#7DD4C8]">
+                    {wardrobe.tucked ? 'L07a over L07b' : 'L07b over L07a'}
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Upper and lower body tuck state"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0E1617] border border-white/[0.06]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onUpdateWardrobe({ tucked: false })}
+                    className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      !wardrobe.tucked
+                        ? 'bg-[#1D2E30] text-[#F7F1E5]'
+                        : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    Untucked
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateWardrobe({ tucked: true })}
+                    className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      wardrobe.tucked
+                        ? 'bg-[#52B3A6]/22 text-[#F7F1E5] border border-[#52B3A6]/50'
+                        : 'text-[#F7F1E5]/55 hover:text-[#F7F1E5]'
+                    }`}
+                  >
+                    Tucked In
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 5. STYLE PICKER (with quick search for expanded 16–28 silhouette libraries) */}

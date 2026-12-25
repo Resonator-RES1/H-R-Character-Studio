@@ -165,7 +165,12 @@ export const PuppetWorkbench: React.FC<PuppetWorkbenchProps> = () => {
     pushToast,
   });
 
-  const layers = useLayerStack(activeView, pushToast, rig.wardrobe.hatStyle !== 'none');
+  const layers = useLayerStack(
+    activeView,
+    pushToast,
+    rig.wardrobe.hatStyle !== 'none',
+    Boolean(rig.wardrobe.tucked)
+  );
 
   const focusAnimateWorkspace = useCallback(() => {
     setWorkspace('ANIMATE');
@@ -851,6 +856,8 @@ export const PuppetWorkbench: React.FC<PuppetWorkbenchProps> = () => {
       <ExportModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
+        assetLabel={rig.activePresetMeta?.label ?? 'Custom Capsule'}
+        assetSubtitle={`${rig.activePresetMeta?.role ?? 'custom'} · L01–L16`}
         onCopyRigJson={exportsApi.handleCopyRigJson}
         onDownloadRigJson={exportsApi.handleDownloadRigJson}
         onExportLayerMap={exportsApi.handleExportLayerMap}
@@ -860,6 +867,9 @@ export const PuppetWorkbench: React.FC<PuppetWorkbenchProps> = () => {
         onCopyIntegrationPrompt={exportsApi.handleCopyIntegrationPrompt}
         onDownloadSystemUpdateZip={exportsApi.handleDownloadSystemUpdateZip}
         onCopySystemUpdatePrompt={exportsApi.handleCopySystemUpdatePrompt}
+        onDownloadSingleSystemFile={exportsApi.handleDownloadSingleSystemFile}
+        onDownloadDeltaSystemZip={exportsApi.handleDownloadDeltaSystemZip}
+        onStatusMessage={pushToast}
         onImportJson={exportsApi.handleImportJson}
         activeClipName={anim.activeClip.name}
         activeClipCount={anim.allClips.length}

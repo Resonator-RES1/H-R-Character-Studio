@@ -20,6 +20,8 @@ import {
   buildMainGameRuntimeZip,
   buildPuppetSystemUpdatePrompt,
   buildPuppetSystemUpdateZip,
+  downloadPuppetDeltaUpdateZip,
+  downloadPuppetSingleModuleFile,
   triggerBinaryDownload,
 } from '../puppetExport/runtimeBundle';
 import type {
@@ -178,7 +180,7 @@ export function useStudioExports({
       ),
       'application/json'
     );
-    pushToast('Downloaded 12-Layer Depth Map');
+    pushToast('Downloaded L01–L16 Layer Depth Map');
   }, [getExportInputs, pushToast]);
 
   const handleDownloadSvg = useCallback(() => {
@@ -254,6 +256,30 @@ export function useStudioExports({
       pushToast('Downloaded UPDATE_GUIDE.md');
     }
   }, [pushToast]);
+
+  const handleDownloadSingleSystemFile = useCallback(
+    (file: string) => {
+      const basename = downloadPuppetSingleModuleFile(file);
+      if (!basename) return;
+      playStudioSfx('snap_capture', 1.0);
+      pushToast(`Exported ${basename}`);
+    },
+    [pushToast]
+  );
+
+  const handleDownloadDeltaSystemZip = useCallback(
+    (selectedFiles: string[]) => {
+      const result = downloadPuppetDeltaUpdateZip(selectedFiles);
+      if (!result) return;
+      playStudioSfx('snap_capture', 1.0);
+      pushToast(
+        result.exportedCount === 1
+          ? `Exported ${result.filename}`
+          : `Exported ${result.exportedCount} updated files (${result.filename})`
+      );
+    },
+    [pushToast]
+  );
 
   const handleImportJson = useCallback(
     (jsonText: string) => {
@@ -355,6 +381,8 @@ export function useStudioExports({
     handleCopyIntegrationPrompt,
     handleDownloadSystemUpdateZip,
     handleCopySystemUpdatePrompt,
+    handleDownloadSingleSystemFile,
+    handleDownloadDeltaSystemZip,
     handleImportJson,
     handleDownloadActiveClipJson,
     handleCopyActiveClipJson,

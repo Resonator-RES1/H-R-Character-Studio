@@ -7,114 +7,15 @@
 
 import { CAST_PRESETS, RIG_VERSION } from '../../puppetEngine/constants';
 import type { CapsuleRigPreset } from '../../puppetEngine/types';
+import {
+  buildStoreZip,
+  computeCrc32,
+  type ExportModuleRecord,
+  type RecentRevisionHint,
+  type ZipEntryInput,
+} from '../../shell';
 
-export interface ZipEntryInput {
-  path: string;
-  content: string | Uint8Array;
-}
-
-const CRC32_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-export function computeCrc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-/** Deterministic uncompressed (STORE) ZIP builder with UTF-8 filename support */
-export function buildStoreZip(entries: ZipEntryInput[]): Uint8Array {
-  const encoder = new TextEncoder();
-  const normalized = entries.map((e) => {
-    const nameBytes = encoder.encode(e.path);
-    const dataBytes = typeof e.content === 'string' ? encoder.encode(e.content) : e.content;
-    const crc = computeCrc32(dataBytes);
-    return { nameBytes, dataBytes, crc };
-  });
-
-  // Deterministic DOS timestamp (2026-01-01 00:00:00)
-  const dosTime = 0;
-  const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
-  const utf8Flag = 0x0800;
-
-  let localTotalSize = 0;
-  let centralTotalSize = 0;
-  for (const item of normalized) {
-    localTotalSize += 30 + item.nameBytes.length + item.dataBytes.length;
-    centralTotalSize += 46 + item.nameBytes.length;
-  }
-
-  const totalSize = localTotalSize + centralTotalSize + 22;
-  const out = new Uint8Array(totalSize);
-  const view = new DataView(out.buffer);
-
-  const offsets: number[] = [];
-  let offset = 0;
-
-  for (const item of normalized) {
-    offsets.push(offset);
-    view.setUint32(offset + 0, 0x04034b50, true); // Local file header signature
-    view.setUint16(offset + 4, 20, true); // Version needed to extract (2.0)
-    view.setUint16(offset + 6, utf8Flag, true); // UTF-8 filename flag
-    view.setUint16(offset + 8, 0, true); // Compression method: 0 = STORE
-    view.setUint16(offset + 10, dosTime, true);
-    view.setUint16(offset + 12, dosDate, true);
-    view.setUint32(offset + 14, item.crc, true);
-    view.setUint32(offset + 18, item.dataBytes.length, true);
-    view.setUint32(offset + 22, item.dataBytes.length, true);
-    view.setUint16(offset + 26, item.nameBytes.length, true);
-    view.setUint16(offset + 28, 0, true);
-    out.set(item.nameBytes, offset + 30);
-    out.set(item.dataBytes, offset + 30 + item.nameBytes.length);
-    offset += 30 + item.nameBytes.length + item.dataBytes.length;
-  }
-
-  const centralStart = offset;
-  for (let i = 0; i < normalized.length; i++) {
-    const item = normalized[i];
-    view.setUint32(offset + 0, 0x02014b50, true); // Central directory signature
-    view.setUint16(offset + 4, 20, true);
-    view.setUint16(offset + 6, 20, true);
-    view.setUint16(offset + 8, utf8Flag, true);
-    view.setUint16(offset + 10, 0, true);
-    view.setUint16(offset + 12, dosTime, true);
-    view.setUint16(offset + 14, dosDate, true);
-    view.setUint32(offset + 16, item.crc, true);
-    view.setUint32(offset + 20, item.dataBytes.length, true);
-    view.setUint32(offset + 24, item.dataBytes.length, true);
-    view.setUint16(offset + 28, item.nameBytes.length, true);
-    view.setUint16(offset + 30, 0, true);
-    view.setUint16(offset + 32, 0, true);
-    view.setUint16(offset + 34, 0, true);
-    view.setUint16(offset + 36, 0, true);
-    view.setUint32(offset + 38, 0, true);
-    view.setUint32(offset + 42, offsets[i], true);
-    out.set(item.nameBytes, offset + 46);
-    offset += 46 + item.nameBytes.length;
-  }
-
-  view.setUint32(offset + 0, 0x06054b50, true); // End of central directory
-  view.setUint16(offset + 4, 0, true);
-  view.setUint16(offset + 6, 0, true);
-  view.setUint16(offset + 8, normalized.length, true);
-  view.setUint16(offset + 10, normalized.length, true);
-  view.setUint32(offset + 12, centralTotalSize, true);
-  view.setUint32(offset + 16, centralStart, true);
-  view.setUint16(offset + 20, 0, true);
-
-  return out;
-}
+export { buildStoreZip, computeCrc32, type ZipEntryInput };
 
 export function buildStyle4AdapterSource(): string {
   return `/**
@@ -133,7 +34,7 @@ import {
   evaluateCapsuleRig,
   stepCapsuleSprings,
 } from './capsuleEngine';
-import { CAST_PRESETS } from '../../puppetEngine/constants';
+import { CAST_PRESETS } from './constants';
 import {
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
@@ -145,7 +46,7 @@ import type {
   CapsuleSpringRigState,
   Direction4,
   PropStyleId,
-} from '../../puppetEngine/types';
+} from './types';
 
 /** Structural mirror of main game's SimActor so this folder compiles cleanly anywhere */
 export interface HostSimActor {
@@ -553,13 +454,23 @@ Then hand these instructions to your main-game coding assistant:
 Integrate the Style 4 Felted Wool Capsule puppet engine located in \`src/puppets/style4-capsule-runtime/\` into Hearth & Roast's existing PixiJS v8 \`pixiPuppetStage.ts\` adapter socket.
 
 ### 1. Files Provided in \`src/puppets/style4-capsule-runtime/\`
-- \`types.ts\` — \`style4-capsule-v1\` contract & evaluated frame types
-- \`constants.ts\` — \`DIRECTION_META\`, 16-layer manifest, and cast roster (\`B1\`–\`B3\`, 4 patron archetypes, mannequin)
-- \`capsuleEngine.ts\` — Deterministic kinematics, Bézier arms, spring solver, and 16-layer depth order (zero React/DOM deps)
+- \`types.ts\` — \`style4-capsule-v1\` contract, L07a/L07b outfit slots & evaluated frame types
+- \`constants.ts\` — \`DIRECTION_META\`, L01–L16 layer manifest, Body Archetypes & 20-character cast roster
+- \`outfitSeams.ts\` — Shared 3-point quadratic Bézier seam rig for L07a/L07b/L08/L09/sleeves
+- \`expressionEngine.ts\` — Deterministic facial/body expression presets, blink & eye-dart solver
+- \`expressionRenderer.ts\` — Parametric facial expression & animated micro-tell renderer
+- \`capsuleEngine.ts\` — Deterministic kinematics, Bézier arms, spring solver & L01–L16 depth order (zero React/DOM deps)
+- \`curatedBottomRenderer.ts\` — Ligne Claire lower-body L07a garment renderer wrapped to rounded bean hem
+- \`curatedWardrobeRenderer.ts\` — Ligne Claire upper-body L07b garment, L08 apron, accessories & Bézier arm renderer
 - \`capsuleRenderer.ts\` — Deterministic Canvas2D felt renderer + \`renderCapsulePuppetToContext\`
-- \`curatedWardrobeRenderer.ts\` — Hand-crafted Ligne Claire 16-layer wardrobe & Bézier arm renderer
+- \`capsuleSvgExport.ts\` — Deterministic vector SVG renderer matching the L01–L16 clip pipeline
+- \`wardrobeCatalog.ts\` — Single-source-of-truth modular wardrobe catalog index
+- \`wardrobeRandomizer.ts\` — Procedural character wardrobe & cast randomizer
+- \`animationSystem.ts\` — Stop-motion keyframe evaluator, easing & clip sheet parser
+- \`dioramaMath.ts\` — 4-angle camera azimuth & 2.50H world-height sprite scale helpers
 - \`style4CapsuleAdapter.ts\` — Ready-to-use PixiJS v8 \`PixiPuppetRigAdapter\` implementation
 - \`presets.json\` — Exported character presets from the studio (active preset + cast + custom saves)
+- \`SYSTEM_UPDATE.json\` — CRC-32 baseline manifest for future delta diffing in Studio
 - \`index.ts\` — Clean barrel exports
 
 ### 2. Wire Up the Adapter (Single Registration Point)
@@ -589,25 +500,63 @@ Audit \`style4CapsuleAdapter.ts\` against your actual \`SimActor\` / \`Affordanc
 
 ### 4. Verification Checklist
 - [ ] Run TypeScript check (\`tsc --noEmit\`) with zero errors.
-- [ ] Confirm \`B1\`, \`B2\`, \`B3\`, and all 4 patron archetypes render with their matching Style 4 presets instead of placeholder tokens.
+- [ ] Confirm \`B1\`, \`B2\`, \`B3\`, and all patron archetypes render with their matching Style 4 presets instead of placeholder tokens.
 - [ ] Confirm moving actors face their exact movement direction (\`NE/NW/SE/SW\`), trigger a micro-hop on 90° turns, and never foot-skate when slowed.
 - [ ] Rotate the camera 90° and verify all puppets re-orient cleanly while staying properly Y-sorted behind counters, walls, and the foreground canopy.
 - [ ] Despawn/respawn patrons and verify \`destroyActorRig\` frees PixiJS \`CanvasSource\` textures with zero WebGL warnings or memory leaks.
 `;
 }
 
-export function buildRuntimeIndexSource(): string {
-  return `export * from '../../puppetEngine/types';
-export * from '../../puppetEngine/constants';
-export * from './expressionEngine';
-export * from './capsuleEngine';
-export {
+export interface RuntimeSourceFiles {
+  typesTs: string;
+  constantsTs: string;
+  outfitSeamsTs?: string;
+  expressionEngineTs: string;
+  expressionRendererTs: string;
+  capsuleEngineTs: string;
+  curatedBottomRendererTs?: string;
+  curatedWardrobeRendererTs: string;
+  capsuleRendererTs: string;
+  capsuleSvgExportTs?: string;
+  wardrobeCatalogTs?: string;
+  wardrobeRandomizerTs?: string;
+  animationSystemTs?: string;
+  dioramaMathTs?: string;
+}
+
+export function buildRuntimeIndexSource(sources?: Partial<RuntimeSourceFiles>): string {
+  const includeAll = !sources;
+  const lines: string[] = [
+    `export * from './types';`,
+    `export * from './constants';`,
+  ];
+  if (includeAll || sources?.outfitSeamsTs) {
+    lines.push(`export * from './outfitSeams';`);
+  }
+  lines.push(`export * from './expressionEngine';`);
+  lines.push(`export * from './capsuleEngine';`);
+  if (includeAll || sources?.wardrobeCatalogTs) {
+    lines.push(`export * from './wardrobeCatalog';`);
+  }
+  if (includeAll || sources?.wardrobeRandomizerTs) {
+    lines.push(`export * from './wardrobeRandomizer';`);
+  }
+  if (includeAll || sources?.animationSystemTs) {
+    lines.push(`export * from './animationSystem';`);
+  }
+  if (includeAll || sources?.dioramaMathTs) {
+    lines.push(`export * from './dioramaMath';`);
+  }
+  if (includeAll || sources?.capsuleSvgExportTs) {
+    lines.push(`export * from './capsuleSvgExport';`);
+  }
+  lines.push(`export {
   ensureStickerBuffer,
   renderCapsulePuppetToContext,
   type RenderCapsulePuppetOptions,
   type StickerScratchBuffer,
-} from './capsuleRenderer';
-export {
+} from './capsuleRenderer';`);
+  lines.push(`export {
   createStyle4CapsuleAdapter,
   mapActorToAnimState,
   mapCarryToPropStyle,
@@ -618,24 +567,231 @@ export {
   type HostPixiPuppetRigAdapter,
   type HostSimActor,
   type Style4AdapterOptions,
-} from './style4CapsuleAdapter';
-`;
-}
-
-export interface RuntimeSourceFiles {
-  typesTs: string;
-  constantsTs: string;
-  expressionEngineTs: string;
-  expressionRendererTs: string;
-  capsuleEngineTs: string;
-  capsuleRendererTs: string;
-  curatedBottomRendererTs?: string;
-  curatedWardrobeRendererTs: string;
+} from './style4CapsuleAdapter';`);
+  return `${lines.join('\n')}\n`;
 }
 
 export interface RuntimeBundleBuildInputs {
   activePreset: CapsuleRigPreset;
   customPresets?: CapsuleRigPreset[];
+}
+
+export const ENGINE_VERSION = 'style4-engine-2026.12.6' as const;
+
+export interface SystemUpdateSourceFiles extends RuntimeSourceFiles {
+  wardrobeCatalogTs: string;
+}
+
+export interface PuppetSystemModuleSummary {
+  file: string;
+  role: string;
+  bytes: number;
+  crc32: string;
+}
+
+/**
+ * Cold-start change hints reflecting the latest modular L07a/L07b outfit rig
+ * and export packaging audit so newly opened sessions highlight updated files immediately.
+ */
+export const PUPPET_RECENT_REVISION_HINTS: Readonly<Record<string, RecentRevisionHint>> = {
+  'outfitSeams.ts': {
+    status: 'added',
+    reason: 'New shared 3-point Bézier waist, collar & armhole seam rig (L07a/L07b)',
+  },
+  'curatedBottomRenderer.ts': {
+    status: 'modified',
+    reason: 'Lower-body L07a garment renderer wrapped to rounded bean hem above detached feet',
+  },
+  'curatedWardrobeRenderer.ts': {
+    status: 'modified',
+    reason: 'Upper-body L07b & L08 apron aligned to shared collar/waist Bézier seams',
+  },
+  'capsuleEngine.ts': {
+    status: 'modified',
+    reason: 'Split L07a/L07b depth tables & orientation-aware seam anchors across NE/NW/SE/SW',
+  },
+  'capsuleRenderer.ts': {
+    status: 'modified',
+    reason: 'Clipped L07a/L07b torso mask pipeline with clean arm & apron occlusion',
+  },
+  'capsuleSvgExport.ts': {
+    status: 'added',
+    reason: 'Packaged vector SVG exporter synced with L07a/L07b clip masks',
+  },
+  'types.ts': {
+    status: 'modified',
+    reason: 'Added split L07a/L07b layer IDs and modular upper/lower wardrobe types',
+  },
+  'constants.ts': {
+    status: 'modified',
+    reason: 'Updated L01–L16 manifest and 20-character cast presets',
+  },
+  'wardrobeCatalog.ts': {
+    status: 'modified',
+    reason: 'Separated Upper/Lower/Body/Head categories in single-source catalog',
+  },
+  'wardrobeRandomizer.ts': {
+    status: 'added',
+    reason: 'Packaged procedural wardrobe & patron outfit randomizer for main-game spawning',
+  },
+  'dioramaMath.ts': {
+    status: 'added',
+    reason: 'Packaged 4-angle camera azimuth & 2.50H world-height scaling helpers',
+  },
+  'style4CapsuleAdapter.ts': {
+    status: 'modified',
+    reason: 'Fixed relative ./constants and ./types imports for standalone drop-in compilation',
+  },
+  'index.ts': {
+    status: 'modified',
+    reason: 'Fixed relative barrel imports and re-exported full runtime modules',
+  },
+};
+
+export function buildPuppetExportModuleRecords(
+  sources: RuntimeSourceFiles
+): ExportModuleRecord[] {
+  const encoder = new TextEncoder();
+  const makeRecord = (file: string, role: string, content: string): ExportModuleRecord => {
+    const encoded = encoder.encode(content);
+    return {
+      file,
+      role,
+      bytes: encoded.byteLength,
+      crc32: computeCrc32(encoded).toString(16).toUpperCase().padStart(8, '0'),
+      content,
+    };
+  };
+
+  const records: ExportModuleRecord[] = [
+    makeRecord(
+      'index.ts',
+      'Barrel exports for the puppet engine and PixiJS adapter',
+      buildRuntimeIndexSource(sources)
+    ),
+    makeRecord(
+      'style4CapsuleAdapter.ts',
+      'PixiJS v8 actor bridge & CanvasSource manager',
+      buildStyle4AdapterSource()
+    ),
+    makeRecord(
+      'types.ts',
+      'Contracts, L07a/L07b wardrobe slots, expression & animation types',
+      sources.typesTs
+    ),
+    makeRecord(
+      'constants.ts',
+      'L01–L16 layer manifest, Body Archetypes, palettes & 20-character cast roster',
+      sources.constantsTs
+    ),
+    ...(sources.outfitSeamsTs
+      ? [
+          makeRecord(
+            'outfitSeams.ts',
+            'Shared 3-point quadratic Bézier outfit seam rig for L07a/L07b/L08/L09/sleeves',
+            sources.outfitSeamsTs
+          ),
+        ]
+      : []),
+    makeRecord(
+      'expressionEngine.ts',
+      'Deterministic facial/body expression presets, blink & eye-dart solver',
+      sources.expressionEngineTs
+    ),
+    makeRecord(
+      'expressionRenderer.ts',
+      'Parametric facial expression & animated micro-tell renderer',
+      sources.expressionRendererTs
+    ),
+    makeRecord(
+      'capsuleEngine.ts',
+      'Deterministic kinematics, spine/Bézier arm flex & L07a/L07b depth solver',
+      sources.capsuleEngineTs
+    ),
+    ...(sources.curatedBottomRendererTs
+      ? [
+          makeRecord(
+            'curatedBottomRenderer.ts',
+            'Hand-crafted Ligne Claire lower-body L07a wardrobe renderer',
+            sources.curatedBottomRendererTs
+          ),
+        ]
+      : []),
+    makeRecord(
+      'curatedWardrobeRenderer.ts',
+      'Hand-crafted Ligne Claire upper-body L07b, apron & Bézier arm renderer',
+      sources.curatedWardrobeRendererTs
+    ),
+    makeRecord(
+      'capsuleRenderer.ts',
+      'Canvas2D felt renderer, prop sockets & onion-skin pass',
+      sources.capsuleRendererTs
+    ),
+    ...(sources.capsuleSvgExportTs
+      ? [
+          makeRecord(
+            'capsuleSvgExport.ts',
+            'Deterministic vector SVG exporter matching the L01–L16 clip pipeline',
+            sources.capsuleSvgExportTs
+          ),
+        ]
+      : []),
+    ...(sources.wardrobeCatalogTs
+      ? [
+          makeRecord(
+            'wardrobeCatalog.ts',
+            'Single-source-of-truth modular wardrobe catalog & rear showcase map',
+            sources.wardrobeCatalogTs
+          ),
+        ]
+      : []),
+    ...(sources.wardrobeRandomizerTs
+      ? [
+          makeRecord(
+            'wardrobeRandomizer.ts',
+            'Procedural character wardrobe & patron outfit randomizer',
+            sources.wardrobeRandomizerTs
+          ),
+        ]
+      : []),
+    ...(sources.animationSystemTs
+      ? [
+          makeRecord(
+            'animationSystem.ts',
+            'Stop-motion keyframe evaluator, easing, baking & sheet JSON parser',
+            sources.animationSystemTs
+          ),
+        ]
+      : []),
+    ...(sources.dioramaMathTs
+      ? [
+          makeRecord(
+            'dioramaMath.ts',
+            '4-angle camera azimuth & 2.50H world-height sprite scale helpers',
+            sources.dioramaMathTs
+          ),
+        ]
+      : []),
+  ];
+
+  return records;
+}
+
+export function buildPuppetSystemUpdateManifest(sources: RuntimeSourceFiles): {
+  engineVersion: string;
+  rigVersion: string;
+  packageFolder: string;
+  preservesHostPresets: boolean;
+  modules: PuppetSystemModuleSummary[];
+} {
+  const records = buildPuppetExportModuleRecords(sources);
+  return {
+    engineVersion: ENGINE_VERSION,
+    rigVersion: RIG_VERSION,
+    packageFolder: 'puppet-system-update',
+    preservesHostPresets: true,
+    modules: records.map(({ file, role, bytes, crc32 }) => ({ file, role, bytes, crc32 })),
+  };
 }
 
 export function assembleRuntimeBundleEntries(
@@ -668,89 +824,16 @@ export function assembleRuntimeBundleEntries(
     2
   );
 
+  const records = buildPuppetExportModuleRecords(sources);
+  const manifest = buildPuppetSystemUpdateManifest(sources);
   const root = 'style4-capsule-runtime';
+
   return [
     { path: `${root}/INTEGRATION_PLAN.md`, content: buildMainGameIntegrationPrompt() },
-    { path: `${root}/index.ts`, content: buildRuntimeIndexSource() },
-    { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
-    { path: `${root}/types.ts`, content: sources.typesTs },
-    { path: `${root}/constants.ts`, content: sources.constantsTs },
-    { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
-    { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
-    { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
-    { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
-    ...(sources.curatedBottomRendererTs
-      ? [{ path: `${root}/curatedBottomRenderer.ts`, content: sources.curatedBottomRendererTs }]
-      : []),
-    { path: `${root}/curatedWardrobeRenderer.ts`, content: sources.curatedWardrobeRendererTs },
+    { path: `${root}/SYSTEM_UPDATE.json`, content: JSON.stringify(manifest, null, 2) },
+    ...records.map((rec) => ({ path: `${root}/${rec.file}`, content: rec.content })),
     { path: `${root}/presets.json`, content: presetsJson },
   ];
-}
-export const ENGINE_VERSION = 'style4-engine-2026.12.5' as const;
-
-export interface SystemUpdateSourceFiles extends RuntimeSourceFiles {
-  wardrobeCatalogTs: string;
-  animationSystemTs?: string;
-}
-
-export interface PuppetSystemModuleSummary {
-  file: string;
-  role: string;
-  bytes: number;
-  crc32: string;
-}
-
-export function buildPuppetSystemUpdateManifest(sources: SystemUpdateSourceFiles): {
-  engineVersion: string;
-  rigVersion: string;
-  packageFolder: string;
-  preservesHostPresets: boolean;
-  modules: PuppetSystemModuleSummary[];
-} {
-  const encoder = new TextEncoder();
-  const makeEntry = (file: string, role: string, src: string): PuppetSystemModuleSummary => {
-    const bytes = encoder.encode(src);
-    return {
-      file,
-      role,
-      bytes: bytes.byteLength,
-      crc32: computeCrc32(bytes).toString(16).toUpperCase().padStart(8, '0'),
-    };
-  };
-
-  const modules: PuppetSystemModuleSummary[] = [
-    makeEntry('index.ts', 'Barrel exports for the puppet engine and PixiJS adapter', buildRuntimeIndexSource()),
-    makeEntry('style4CapsuleAdapter.ts', 'PixiJS v8 actor bridge & CanvasSource manager', buildStyle4AdapterSource()),
-    makeEntry('types.ts', 'Contracts, wardrobe slots, expression & animation types', sources.typesTs),
-    makeEntry('constants.ts', 'Layer manifest, Body Archetypes, palettes & cast defaults', sources.constantsTs),
-    makeEntry('expressionEngine.ts', 'Deterministic facial/body expression presets, blink & eye-dart solver', sources.expressionEngineTs),
-    makeEntry('expressionRenderer.ts', 'Parametric facial expression & animated micro-tell renderer', sources.expressionRendererTs),
-    makeEntry('capsuleEngine.ts', 'Deterministic kinematics, spine/Bézier arm flex & 16-layer depth solver', sources.capsuleEngineTs),
-    makeEntry('capsuleRenderer.ts', 'Canvas2D felt renderer, prop sockets & onion-skin pass', sources.capsuleRendererTs),
-    ...(sources.curatedBottomRendererTs
-      ? [makeEntry('curatedBottomRenderer.ts', 'Hand-crafted Ligne Claire lower-body wardrobe renderer', sources.curatedBottomRendererTs)]
-      : []),
-    makeEntry('curatedWardrobeRenderer.ts', 'Hand-crafted Ligne Claire wardrobe & Bézier arm renderer', sources.curatedWardrobeRendererTs),
-    makeEntry('wardrobeCatalog.ts', 'Single-source-of-truth catalog index & rear showcase map', sources.wardrobeCatalogTs),
-  ];
-
-  if (sources.animationSystemTs) {
-    modules.push(
-      makeEntry(
-        'animationSystem.ts',
-        'Stop-motion keyframe evaluator, easing, baking & sheet JSON parser',
-        sources.animationSystemTs
-      )
-    );
-  }
-
-  return {
-    engineVersion: ENGINE_VERSION,
-    rigVersion: RIG_VERSION,
-    packageFolder: 'puppet-system-update',
-    preservesHostPresets: true,
-    modules,
-  };
 }
 
 export function buildPuppetSystemUpdatePrompt(): string {
@@ -765,21 +848,26 @@ Target folder in main game:
 
 Apply the puppet engine update from \`puppet-system-update/\` into \`src/puppets/style4-capsule-runtime/\`:
 
-1. **Replace engine modules** (keep your existing \`presets.json\` untouched):
+1. **Replace engine modules** listed in \`SYSTEM_UPDATE.json\` (keep your existing \`presets.json\` untouched):
    - \`index.ts\`
    - \`style4CapsuleAdapter.ts\`
    - \`types.ts\`
    - \`constants.ts\`
+   - \`outfitSeams.ts\`
    - \`expressionEngine.ts\`
    - \`expressionRenderer.ts\`
    - \`capsuleEngine.ts\`
-   - \`capsuleRenderer.ts\`
+   - \`curatedBottomRenderer.ts\`
    - \`curatedWardrobeRenderer.ts\`
+   - \`capsuleRenderer.ts\`
+   - \`capsuleSvgExport.ts\`
    - \`wardrobeCatalog.ts\`
-   - \`animationSystem.ts\` (optional stop-motion keyframe clip evaluator)
+   - \`wardrobeRandomizer.ts\`
+   - \`animationSystem.ts\`
+   - \`dioramaMath.ts\`
 2. **Verify backward compatibility**:
    - \`rigVersion\` remains \`${RIG_VERSION}\`.
-   - New optional fields \`bodyArchetype\` and \`expression\` default cleanly for older saved characters.
+   - New optional fields \`bodyArchetype\`, \`lowerGarmentStyle\`, and \`expression\` default cleanly for older saved characters.
    - \`evaluateCapsuleRig(..., { customMotion })\` accepts evaluated \`style4-anim-v1\` poses cleanly.
    - Check \`SYSTEM_UPDATE.json\` CRC-32 checksums match after copying.
 3. **Run verification**:
@@ -792,29 +880,13 @@ export function assemblePuppetSystemUpdateEntries(
   sources: SystemUpdateSourceFiles
 ): ZipEntryInput[] {
   const manifest = buildPuppetSystemUpdateManifest(sources);
+  const records = buildPuppetExportModuleRecords(sources);
   const root = 'puppet-system-update';
 
-  const entries: ZipEntryInput[] = [
+  return [
     { path: `${root}/SYSTEM_UPDATE.json`, content: JSON.stringify(manifest, null, 2) },
     { path: `${root}/UPDATE_GUIDE.md`, content: buildPuppetSystemUpdatePrompt() },
-    { path: `${root}/index.ts`, content: buildRuntimeIndexSource() },
-    { path: `${root}/style4CapsuleAdapter.ts`, content: buildStyle4AdapterSource() },
-    { path: `${root}/types.ts`, content: sources.typesTs },
-    { path: `${root}/constants.ts`, content: sources.constantsTs },
-    { path: `${root}/expressionEngine.ts`, content: sources.expressionEngineTs },
-    { path: `${root}/expressionRenderer.ts`, content: sources.expressionRendererTs },
-    { path: `${root}/capsuleEngine.ts`, content: sources.capsuleEngineTs },
-    { path: `${root}/capsuleRenderer.ts`, content: sources.capsuleRendererTs },
-    ...(sources.curatedBottomRendererTs
-      ? [{ path: `${root}/curatedBottomRenderer.ts`, content: sources.curatedBottomRendererTs }]
-      : []),
-    { path: `${root}/curatedWardrobeRenderer.ts`, content: sources.curatedWardrobeRendererTs },
-    { path: `${root}/wardrobeCatalog.ts`, content: sources.wardrobeCatalogTs },
+    ...records.map((rec) => ({ path: `${root}/${rec.file}`, content: rec.content })),
   ];
-
-  if (sources.animationSystemTs) {
-    entries.push({ path: `${root}/animationSystem.ts`, content: sources.animationSystemTs });
-  }
-
-  return entries;
 }
+

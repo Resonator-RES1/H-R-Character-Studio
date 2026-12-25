@@ -5,6 +5,13 @@ import {
 } from './capsuleEngine';
 import { DIRECTION_META, LIGNE_CLAIRE_INK } from './constants';
 import { shadeHex } from './capsuleRenderer';
+import {
+  formatSeamSplineSvgD,
+  formatSeamSplineSvgQ,
+  LOWER_WAIST_BLEED_PX,
+  offsetSeamSplineY,
+  scaleSeamSplineSpanX,
+} from './outfitSeams';
 import type {
   CapsuleEvaluatedFrame,
   CapsuleLayerId,
@@ -45,6 +52,7 @@ function renderPuppetSvgLayers(
     soloLayers.size > 0 ? soloLayers.has(id) : !hiddenLayers.has(id);
 
   const capsulePath = buildCapsuleSvgPath(m, frame.spineBend, frame.chestPuff);
+  const clipId = `hr-bean-clip-${frame.direction}`;
   const fit = computeWardrobeLayerFit(
     m,
     proportions,
@@ -53,7 +61,7 @@ function renderPuppetSvgLayers(
     frame.chestPuff,
     isFront
   );
-  const out: string[] = [];
+  const out: string[] = [`<defs><clipPath id="${clipId}"><path d="${capsulePath}"/></clipPath></defs>`];
 
   const wrap = (id: CapsuleLayerId, inner: string) => {
     if (!visible(id) || !inner) return '';
@@ -139,29 +147,62 @@ function renderPuppetSvgLayers(
         );
         break;
       }
-      case 'L07': {
+      case 'L07a': {
         const bottomStyle = wardrobe.bottomStyle ?? 'none';
-        if (bottomStyle === 'none' && wardrobe.garmentStyle === 'none') break;
+        if (bottomStyle === 'none') break;
         const com = frame.nodes.bodyCom;
-        const parts: string[] = [];
-        if (bottomStyle !== 'none') {
-          const bw = fit.anchors.hipLine.halfW + fit.bottomFlareBot;
-          parts.push(
-            `<rect x="${f(-bw)}" y="${f(fit.bottomTopY)}" width="${f(bw * 2)}" height="${f(fit.bottomHemY - fit.bottomTopY)}" rx="10" fill="${bottom}" stroke="${ink}" stroke-width="${f(sw)}"/>`
-          );
-        }
-        if (wardrobe.garmentStyle !== 'none') {
-          const yTop = fit.anchors.neckCollar.y;
-          const yBot = fit.topHemY;
-          const w = fit.anchors.garmentHem.halfW + fit.garmentFlareBot;
-          parts.push(
-            `<rect x="${f(-w)}" y="${f(yTop)}" width="${f(w * 2)}" height="${f(yBot - yTop)}" rx="12" fill="${garment}" stroke="${ink}" stroke-width="${f(sw)}"/>`
-          );
-        }
+        const tucked = frame.tucked;
+        const waistSeam = scaleSeamSplineSpanX(frame.seamAnchors.masterWaistSeam, 12);
+        const topSeam = tucked ? waistSeam : offsetSeamSplineY(waistSeam, -LOWER_WAIST_BLEED_PX);
+        const botY = m.bottomLocalY + 24;
+        const fillD =
+          `${formatSeamSplineSvgD(topSeam)} L ${f(topSeam.p2.x)} ${f(botY)} L ${f(topSeam.p0.x)} ${f(botY)} Z`;
+        const topStroke = tucked
+          ? `<path d="${formatSeamSplineSvgD(waistSeam)}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linecap="round"/>`
+          : '';
         out.push(
           wrap(
-            'L07',
-            `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f((com.rotation * 180) / Math.PI)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">${parts.join('')}</g>`
+            'L07a',
+            `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f((com.rotation * 180) / Math.PI)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">` +
+              `<g clip-path="url(#${clipId})"><path d="${fillD}" fill="${bottom}"/>${topStroke}</g>` +
+              `<path d="${capsulePath}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>` +
+              `</g>`
+          )
+        );
+        break;
+      }
+      case 'L07b': {
+        if (wardrobe.garmentStyle === 'none') break;
+        const com = frame.nodes.bodyCom;
+        const tucked = frame.tucked;
+        const hasBottom = (wardrobe.bottomStyle ?? 'none') !== 'none';
+        const collarSeam = scaleSeamSplineSpanX(frame.seamAnchors.collarAnchor, 12);
+        const waistSeam = scaleSeamSplineSpanX(
+          hasBottom
+            ? frame.seamAnchors.masterWaistSeam
+            : offsetSeamSplineY(
+                frame.seamAnchors.masterWaistSeam,
+                fit.topHemY - frame.seamAnchors.masterWaistSeam.p0.y
+              ),
+          12
+        );
+        const bandD =
+          `${formatSeamSplineSvgD(collarSeam)} L ${f(waistSeam.p2.x)} ${f(waistSeam.p2.y)} ${formatSeamSplineSvgQ(waistSeam, true)} Z`;
+        const waistStroke =
+          !tucked || !hasBottom
+            ? `<path d="${formatSeamSplineSvgD(waistSeam)}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linecap="round"/>`
+            : '';
+        out.push(
+          wrap(
+            'L07b',
+            `<g transform="translate(${f(com.x)} ${f(com.y)}) rotate(${f((com.rotation * 180) / Math.PI)}) scale(${f(com.scaleX)} ${f(com.scaleY)})">` +
+              `<g clip-path="url(#${clipId})">` +
+              `<path d="${bandD}" fill="${garment}"/>` +
+              `<path d="${formatSeamSplineSvgD(collarSeam)}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linecap="round"/>` +
+              waistStroke +
+              `</g>` +
+              `<path d="${capsulePath}" fill="none" stroke="${ink}" stroke-width="${f(sw)}" stroke-linejoin="round"/>` +
+              `</g>`
           )
         );
         break;

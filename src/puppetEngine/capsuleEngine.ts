@@ -14,6 +14,7 @@ import {
   resolveSleeveRule,
 } from './constants';
 import { DEFAULT_EXPRESSION, evaluateExpressionFrame } from './expressionEngine';
+import { computeOutfitSeamAnchors, LOWER_WAIST_BLEED_PX } from './outfitSeams';
 import type {
   AnimPresetId,
   BezierArmGeometry,
@@ -55,17 +56,21 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Deterministic 16-layer Auto-Depth or Manual Order solver for NE / NW / SE / SW.
+ * Deterministic L01–L16 Auto-Depth or Manual Order solver for NE / NW / SE / SW (with L07a/L07b split).
  * - Rear views (NE/NW) automatically cull L11 (Face & Eyewear) and L12 (Front Fringe).
- * - Equipping Headwear (L14) automatically suppresses L13 (Hair Extension) while keeping L10 (Base Crown) and L12 (Front Fringe) visible.
+ * - Equipping Headwear (L14) automatically suppresses L13 (Hair Extension) while keeping L10 & L12 visible.
+ * - Tuck state swaps Lower Body (L07a) and Upper Body (L07b):
+ *     untucked (default): L07a below L07b (L07b overlaps L07a's top bleed)
+ *     tucked:             L07b below L07a (L07a overlaps L07b with visible waistband stroke)
  */
 export function solveCapsuleDepthOrder(
   dir: Direction4,
   userLayerOrder?: CapsuleLayerId[],
   useManualOrderOverride = false,
-  options?: { hatEquipped?: boolean }
+  options?: { hatEquipped?: boolean; tucked?: boolean }
 ): SolvedCapsuleDepthResult {
   const isFront = DIRECTION_META[dir].orientation === 'FRONT_34';
+  const tucked = Boolean(options?.tucked);
   const culled = new Set<CapsuleLayerId>();
   if (!isFront) {
     culled.add('L11');
@@ -75,11 +80,38 @@ export function solveCapsuleDepthOrder(
     culled.add('L13');
   }
 
+  const swapL07Order = (list: CapsuleLayerId[]): CapsuleLayerId[] => {
+    const idxA = list.indexOf('L07a');
+    const idxB = list.indexOf('L07b');
+    if (idxA === -1 || idxB === -1) return list;
+    const out = [...list];
+    const shouldABeBelow = !tucked;
+    if ((shouldABeBelow && idxA > idxB) || (!shouldABeBelow && idxA < idxB)) {
+      out[idxA] = 'L07b';
+      out[idxB] = 'L07a';
+    }
+    return out;
+  };
+
   let ordered: CapsuleLayerId[];
-  if (useManualOrderOverride && userLayerOrder && userLayerOrder.length === LAYER_MANIFEST.length) {
-    ordered = userLayerOrder.filter((id) => !culled.has(id));
+  if (useManualOrderOverride && userLayerOrder && userLayerOrder.length > 0) {
+    // Gracefully migrate any legacy 'L07' token saved in old payloads
+    const expanded: CapsuleLayerId[] = [];
+    for (const rawId of userLayerOrder as string[]) {
+      if (rawId === 'L07') {
+        expanded.push(tucked ? 'L07b' : 'L07a', tucked ? 'L07a' : 'L07b');
+      } else {
+        expanded.push(rawId as CapsuleLayerId);
+      }
+    }
+    if (expanded.length === LAYER_MANIFEST.length) {
+      ordered = expanded.filter((id) => !culled.has(id));
+    } else {
+      const base = swapL07Order(isFront ? FRONT_AUTO_DEPTH_ORDER : BACK_AUTO_DEPTH_ORDER);
+      ordered = base.filter((id) => !culled.has(id));
+    }
   } else {
-    const base = isFront ? FRONT_AUTO_DEPTH_ORDER : BACK_AUTO_DEPTH_ORDER;
+    const base = swapL07Order(isFront ? FRONT_AUTO_DEPTH_ORDER : BACK_AUTO_DEPTH_ORDER);
     ordered = base.filter((id) => !culled.has(id));
   }
 
@@ -398,15 +430,25 @@ export function computeWardrobeLayerFit(
     wardrobe.hairFrontStyle !== 'none';
 
   const bSpec = getBottomLayerSpec(bottomStyle);
-  const bottomTopY = anchors.waistLine.y - m.bodyHeight * 0.025;
-  const bottomHemY = anchors.bellyBottom.y + m.bodyHeight * bSpec.hemOffsetFrac;
+  const tucked = Boolean(wardrobe.tucked);
+  // Untucked L07a bleeds 8px above masterWaistSeam underneath L07b so bobbing never exposes bare skin
+  const bottomTopY = tucked
+    ? anchors.waistLine.y
+    : anchors.waistLine.y - LOWER_WAIST_BLEED_PX;
+  const bottomHemY = anchors.bellyBottom.y - Math.max(4, 10 * anchors.heightScale);
   const bottomFlareTop = bSpec.topFlare;
   const bottomFlareBot = bSpec.botFlare;
 
-  // When a lower-body piece is worn, top garment hem rides naturally above the lower waistband/pleats
+  // When a lower-body piece is worn, top garment hem anchors cleanly to masterWaistSeam
   const topHemY = hasBottom
-    ? anchors.waistLine.y + (anchors.hipLine.y - anchors.waistLine.y) * 0.78
+    ? anchors.waistLine.y
     : anchors.garmentHem.y;
+
+  const seamAnchors = computeOutfitSeamAnchors({
+    anchors,
+    isFront,
+    sleeveRule: resolveSleeveRule(wardrobe.garmentStyle),
+  });
 
   const gFlares = getGarmentLayerFlares(wardrobe.garmentStyle);
   const spanG = Math.max(1, topHemY - anchors.neckCollar.y);
@@ -478,6 +520,8 @@ export function computeWardrobeLayerFit(
     neckWrapHalfW,
     hipWrapHalfW,
     hatRimHalfW,
+    tucked,
+    seamAnchors,
     isFront,
     spineBend,
   };
@@ -971,13 +1015,14 @@ export function evaluateCapsuleRig(
 
   const { proportions, physics, pose, wardrobe } = preset;
   const hatEquipped = wardrobe.hatStyle !== 'none';
+  const tucked = Boolean(wardrobe.tucked);
   const sleeveRule = resolveSleeveRule(wardrobe.garmentStyle);
   const metrics = computeCapsuleMetrics(proportions);
   const depth = solveCapsuleDepthOrder(
     direction,
     options.userLayerOrder,
     options.useManualOrderOverride,
-    { hatEquipped }
+    { hatEquipped, tucked }
   );
 
   const custom = options.customMotion ?? null;
@@ -1261,8 +1306,15 @@ export function evaluateCapsuleRig(
     scaleY: 1,
   };
 
-  // Canonical body-local wardrobe anchor map (shared single source of truth for L03–L14)
+  // Canonical body-local wardrobe anchor map & shared 3-pt quadratic Bézier seam rig
   const anchors = computeCapsuleAnchors(metrics, proportions, spineBend, chestPuff, isFront);
+  const seamAnchors = computeOutfitSeamAnchors({
+    anchors,
+    isFront,
+    farArmCurve,
+    nearArmCurve,
+    sleeveRule,
+  });
 
   // 05. Head / Face Node (Follows curved spine + chin tuck/crane headBob + proportional 3/4 yaw bias)
   const headBobY = -expressionFrame.headBob * 5.2;
@@ -1350,7 +1402,8 @@ export function evaluateCapsuleRig(
       scaleY: 1,
     }),
     L06: mkLayer('L06', bodyComNode),
-    L07: mkLayer('L07', bodyComNode),
+    L07a: mkLayer('L07a', bodyComNode),
+    L07b: mkLayer('L07b', bodyComNode),
     L08: mkLayer('L08', chestCrossbarNode, {
       x: bodyComNode.x,
       y: bodyComNode.y,
@@ -1445,6 +1498,8 @@ export function evaluateCapsuleRig(
     farArmCurve,
     nearArmCurve,
     sleeveRule,
+    tucked,
+    seamAnchors,
     hairExtensionHiddenByHat: hatEquipped,
     expression: expressionFrame,
     anchors,

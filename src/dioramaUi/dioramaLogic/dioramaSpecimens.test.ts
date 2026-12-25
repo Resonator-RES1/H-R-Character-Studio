@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ROOM_SPECIMEN_OPTIONS,
   buildPropConfigJson,
@@ -1305,6 +1307,89 @@ test('Export Center — Starter Kit ZIPs, System Update CRC-32 manifests, and Ca
   assert.equal(roomsCat.presets.length, ROOM_SPECIMEN_OPTIONS.length);
   assert.equal(propsCat.totalCount, catalog.length);
   assert.equal(packExport.swatchCount, 16);
+  assert.ok(roomPaths.has('diorama-rooms-runtime/SYSTEM_UPDATE.json'));
+  assert.ok(roomPaths.has('diorama-rooms-runtime/style-presets.json'));
+});
+
+test('Buildings & Assets Export Audit — live diorama-core archives have complete import closure and include dioramaStyles', () => {
+  const coreRoot = path.resolve(process.cwd(), 'src/diorama-core');
+  const walkTs = (dir: string, out: string[] = []): string[] => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walkTs(full, out);
+      else if (ent.name.endsWith('.ts') && !ent.name.endsWith('.test.ts') && !ent.name.endsWith('.d.ts')) {
+        out.push(full);
+      }
+    }
+    return out;
+  };
+
+  const liveSources = walkTs(coreRoot)
+    .sort()
+    .map((abs) => {
+      const relativePath = path.relative(coreRoot, abs).split(path.sep).join('/');
+      return {
+        relativePath,
+        role: 'core',
+        content: fs.readFileSync(abs, 'utf8'),
+      };
+    });
+
+  assert.ok(liveSources.some((s) => s.relativePath === 'dioramaStyles/stylePresets.ts'));
+  assert.ok(liveSources.some((s) => s.relativePath === 'dioramaStyles/cutoutContract.ts'));
+
+  const verifyImportClosure = (
+    label: string,
+    entries: Array<{ path: string; content: string | Uint8Array }>,
+    prefix: string,
+    allowRootBarrelPropsRef = false
+  ) => {
+    const tsFiles = new Map<string, string>();
+    for (const e of entries) {
+      if (e.path.startsWith(prefix) && e.path.endsWith('.ts') && typeof e.content === 'string') {
+        tsFiles.set(e.path.slice(prefix.length), e.content);
+      }
+    }
+    assert.ok(tsFiles.size >= 50, `${label} should package full diorama-core module graph`);
+    for (const [file, code] of tsFiles.entries()) {
+      const specs = [...code.matchAll(/(?:import|export)[\s\S]*?from\s+['"]([^'"]+)['"]/g)].map(
+        (m) => m[1]
+      );
+      for (const spec of specs) {
+        if (!spec.startsWith('.')) continue;
+        if (allowRootBarrelPropsRef && file === 'index.ts' && spec === './dioramaProps') {
+          continue;
+        }
+        const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+        const hasFile =
+          tsFiles.has(resolved) ||
+          tsFiles.has(`${resolved}.ts`) ||
+          tsFiles.has(`${resolved}/index.ts`);
+        assert.ok(hasFile, `${label}: ${file} imports "${spec}" -> missing "${resolved}" in archive`);
+      }
+    }
+  };
+
+  const propsUpdate = assembleDioramaSystemUpdateEntries(
+    'props',
+    filterModulesForDomain('props', liveSources)
+  );
+  verifyImportClosure(
+    'Props System Update',
+    propsUpdate,
+    'diorama-props-system-update/diorama-core/'
+  );
+
+  const roomsUpdate = assembleDioramaSystemUpdateEntries(
+    'rooms',
+    filterModulesForDomain('rooms', liveSources)
+  );
+  verifyImportClosure(
+    'Rooms System Update',
+    roomsUpdate,
+    'diorama-rooms-system-update/diorama-core/',
+    true
+  );
 });
 
 test('Architectural Geometry Regression — watertight wall ends, seated patio railings, flush interior corners, clear station rails, contained floors, and centered bulkheads', () => {

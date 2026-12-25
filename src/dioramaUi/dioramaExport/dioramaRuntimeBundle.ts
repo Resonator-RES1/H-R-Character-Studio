@@ -2,20 +2,31 @@
  * Hearth & Roast — Browser Vite `?raw` Packager for Diorama Export Center
  *
  * Collects the isolated `src/diorama-core/**\/*.ts` source tree verbatim via Vite's
- * compile-time glob raw import and delegates ZIP encoding & browser downloads to
- * `src/shell/zipStore.ts` and `src/shell/download.ts`.
+ * compile-time glob raw import and delegates ZIP encoding, CRC-32 ledger tracking,
+ * and browser downloads to `src/shell/`.
  */
 
-import { triggerBinaryDownload, triggerFileDownload } from '../../shell/download';
 import {
+  buildDeltaSystemUpdateZip,
+  getFileBasename,
+  recordExportedFilesInBaseline,
+  saveFullExportBaseline,
+  triggerBinaryDownload,
+  triggerFileDownload,
+  type ExportModuleRecord,
+} from '../../shell';
+import {
+  DIORAMA_ENGINE_VERSION,
   assembleDioramaSystemUpdateEntries,
   assemblePropRuntimeBundleEntries,
   assembleRoomRuntimeBundleEntries,
+  buildDioramaExportModuleRecords,
   buildDioramaIntegrationPrompt,
   buildDioramaSystemUpdateManifest,
   buildDioramaSystemUpdatePrompt,
   buildStoreZip,
   filterModulesForDomain,
+  getDioramaRecentRevisionHints,
   inferDioramaModuleRole,
   slugifyAssetFilename,
   type DioramaExportDomain,
@@ -57,6 +68,13 @@ function getBundledDioramaCoreSources(): readonly DioramaSourceModuleEntry[] {
   return entries;
 }
 
+export function getDioramaExportModuleRecords(
+  domain: DioramaExportDomain
+): ExportModuleRecord[] {
+  const sources = filterModulesForDomain(domain, getBundledDioramaCoreSources());
+  return buildDioramaExportModuleRecords(sources);
+}
+
 export function getDioramaSystemUpdateManifest(
   domain: DioramaExportDomain
 ): DioramaSystemUpdateManifest {
@@ -71,6 +89,7 @@ export function downloadRoomStarterKitZip(snapshot: RoomExportSnapshot): string 
   const slug = slugifyAssetFilename(snapshot.config.presetId);
   const filename = `hearth-roast-room-${slug}-kit.zip`;
   triggerBinaryDownload(filename, zipBytes, 'application/zip');
+  saveFullExportBaseline('rooms', getDioramaExportModuleRecords('rooms'), DIORAMA_ENGINE_VERSION);
   return filename;
 }
 
@@ -84,6 +103,7 @@ export function downloadPropStarterKitZip(
   const slug = slugifyAssetFilename(snapshot.item.id);
   const filename = `hearth-roast-prop-${slug}-kit.zip`;
   triggerBinaryDownload(filename, zipBytes, 'application/zip');
+  saveFullExportBaseline('props', getDioramaExportModuleRecords('props'), DIORAMA_ENGINE_VERSION);
   return filename;
 }
 
@@ -96,7 +116,66 @@ export function downloadDioramaSystemUpdateZip(domain: DioramaExportDomain): str
       ? 'hearth-roast-rooms-system-update.zip'
       : 'hearth-roast-props-system-update.zip';
   triggerBinaryDownload(filename, zipBytes, 'application/zip');
+  saveFullExportBaseline(domain, getDioramaExportModuleRecords(domain), DIORAMA_ENGINE_VERSION);
   return filename;
+}
+
+export function downloadDioramaSingleModuleFile(
+  domain: DioramaExportDomain,
+  file: string
+): string | null {
+  const allModules = getDioramaExportModuleRecords(domain);
+  const target = allModules.find((m) => m.file === file);
+  if (!target) return null;
+
+  const basename = getFileBasename(target.file);
+  triggerFileDownload(basename, target.content, 'text/typescript;charset=utf-8');
+  recordExportedFilesInBaseline(
+    domain,
+    allModules,
+    [target.file],
+    DIORAMA_ENGINE_VERSION,
+    getDioramaRecentRevisionHints(domain)
+  );
+  return basename;
+}
+
+export function downloadDioramaDeltaUpdateZip(
+  domain: DioramaExportDomain,
+  selectedFiles: string[]
+): { exportedCount: number; filename: string } | null {
+  const allModules = getDioramaExportModuleRecords(domain);
+  const wanted = new Set(selectedFiles);
+  const selected = allModules.filter((m) => wanted.has(m.file));
+  if (selected.length === 0) return null;
+
+  if (selected.length === 1) {
+    const basename = downloadDioramaSingleModuleFile(domain, selected[0].file);
+    return basename ? { exportedCount: 1, filename: basename } : null;
+  }
+
+  const rootFolder =
+    domain === 'rooms' ? 'diorama-rooms-delta-update' : 'diorama-props-delta-update';
+  const zipBytes = buildDeltaSystemUpdateZip({
+    domainLabel: domain === 'rooms' ? 'Buildings & Rooms' : 'Props & Assets',
+    engineVersion: DIORAMA_ENGINE_VERSION,
+    rootFolder,
+    targetRepoDir: 'src/diorama-core',
+    subFolderPrefix: 'diorama-core/',
+    selectedModules: selected,
+    allModulesForManifest: allModules,
+  });
+
+  const filename = `hearth-roast-${domain}-delta-${selected.length}files.zip`;
+  triggerBinaryDownload(filename, zipBytes, 'application/zip');
+  recordExportedFilesInBaseline(
+    domain,
+    allModules,
+    selected.map((m) => m.file),
+    DIORAMA_ENGINE_VERSION,
+    getDioramaRecentRevisionHints(domain)
+  );
+  return { exportedCount: selected.length, filename };
 }
 
 export function downloadDataUrlPng(filename: string, dataUrl: string): void {
@@ -111,5 +190,6 @@ export function downloadDataUrlPng(filename: string, dataUrl: string): void {
 export {
   buildDioramaIntegrationPrompt,
   buildDioramaSystemUpdatePrompt,
+  getDioramaRecentRevisionHints,
   triggerFileDownload,
 };

@@ -6,7 +6,8 @@ import type { ActiveViewFilter, CapsuleLayerId, Direction4, LayerGroupId } from 
 export function useLayerStack(
   activeView: ActiveViewFilter,
   pushToast: (msg: string) => void,
-  hatEquipped = false
+  hatEquipped = false,
+  tucked = false
 ) {
   const [hiddenLayers, setHiddenLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
   const [soloLayers, setSoloLayers] = useState<Set<CapsuleLayerId>>(() => new Set());
@@ -24,8 +25,9 @@ export function useLayerStack(
     () =>
       solveCapsuleDepthOrder(inspectDir, userLayerOrder, useManualOrderOverride, {
         hatEquipped,
+        tucked,
       }),
-    [inspectDir, userLayerOrder, useManualOrderOverride, hatEquipped]
+    [inspectDir, userLayerOrder, useManualOrderOverride, hatEquipped, tucked]
   );
 
   const handleToggleLayerHidden = useCallback((id: CapsuleLayerId) => {
@@ -100,7 +102,7 @@ export function useLayerStack(
     setLayerOpacity(
       Object.fromEntries(LAYER_MANIFEST.map((m) => [m.id, 1])) as Record<CapsuleLayerId, number>
     );
-    pushToast('Reset all 16 layers');
+    pushToast('Reset L01–L16 (L07a/L07b) layers');
   }, [pushToast]);
 
   return {

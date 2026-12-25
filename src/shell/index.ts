@@ -34,3 +34,40 @@ export {
   type StudioShaderMode,
   type StudioToneMappingMode,
 } from './studioLighting';
+export {
+  assembleDeltaSystemUpdateEntries,
+  buildDeltaSystemUpdateZip,
+  buildDeltaUpdateGuideMarkdown,
+  clearExportBaseline,
+  computeContentCrc32Hex,
+  computeExportDelta,
+  getFileBasename,
+  loadExportBaseline,
+  parseHostSystemUpdateManifest,
+  recordExportedFilesInBaseline,
+  saveFullExportBaseline,
+  type DeltaDetectionSource,
+  type DeltaZipBuildParams,
+  type ExportDeltaReport,
+  type ExportDomainKey,
+  type ExportModuleRecord,
+  type ModuleChangeStatus,
+  type ModuleDeltaEntry,
+  type ParsedHostManifest,
+  type RecentRevisionHint,
+  type StoredExportBaseline,
+} from './exportDelta';
+export { SystemDeltaPanel, type SystemDeltaPanelProps } from './SystemDeltaPanel';
+export {
+  ExportActionTile,
+  ExportImportPane,
+  ExportModalShell,
+  ExportPrimaryBanner,
+  type ExportActionTileProps,
+  type ExportImportPaneProps,
+  type ExportModalShellProps,
+  type ExportNavTab,
+  type ExportPrimaryBannerProps,
+} from './ExportModalShell';
+
+
