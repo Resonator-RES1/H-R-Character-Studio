@@ -49,9 +49,10 @@ export async function createSwatchPreviewEngine(
   await app.init({
     resizeTo: hostElement,
     backgroundAlpha: 0,
-    antialias: true,
+    antialias: capabilities.antialias,
     resolution,
     autoDensity: true,
+    autoStart: false,
     preference: 'webgl',
   });
 
@@ -381,6 +382,22 @@ export async function createSwatchPreviewEngine(
   });
   ro.observe(hostElement);
 
+  const handleContextLost = (e: Event) => {
+    e.preventDefault();
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+  const handleContextRestored = () => {
+    if (destroyed) return;
+    registry.rebuildTexturePack({ tileSize: 256, shaderMode: registry.getConfig().shaderMode });
+    applySwatchToShowcase(currentSwatch);
+    ensureLoop();
+  };
+  canvasEl.addEventListener('webglcontextlost', handleContextLost, false);
+  canvasEl.addEventListener('webglcontextrestored', handleContextRestored, false);
+
   applySwatchToShowcase(initialSwatch);
   updateCamera();
   ensureLoop();
@@ -454,6 +471,8 @@ export async function createSwatchPreviewEngine(
         rafId = null;
       }
       ro.disconnect();
+      canvasEl.removeEventListener('webglcontextlost', handleContextLost, false);
+      canvasEl.removeEventListener('webglcontextrestored', handleContextRestored, false);
       turntable.removeChildren();
       for (const g of ownedGeometries) {
         try {

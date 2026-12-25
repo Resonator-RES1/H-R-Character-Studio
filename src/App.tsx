@@ -1,21 +1,32 @@
-import { useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { dioramaSwatches } from './diorama-core';
 import type {
   StylePackId,
   SwatchOverridesRecord,
   SwatchProceduralParams,
 } from './diorama-core/swatches';
-import { PropsWorkbench, RoomsWorkbench, SwatchesWorkbench } from './dioramaUi';
 import {
   createDefaultLightingShaderConfig,
   type UnifiedLightingShaderConfig,
 } from './dioramaUi/dioramaLogic/dioramaShaderSystem';
-import { PuppetWorkbench } from './puppetUi';
 import {
   StudioHub,
   StudioTopBar,
   type StudioRouteId,
 } from './shell';
+
+const PuppetWorkbench = lazy(() =>
+  import('./puppetUi/PuppetWorkbench').then((m) => ({ default: m.PuppetWorkbench }))
+);
+const RoomsWorkbench = lazy(() =>
+  import('./dioramaUi/RoomsWorkbench').then((m) => ({ default: m.RoomsWorkbench }))
+);
+const PropsWorkbench = lazy(() =>
+  import('./dioramaUi/PropsWorkbench').then((m) => ({ default: m.PropsWorkbench }))
+);
+const SwatchesWorkbench = lazy(() =>
+  import('./dioramaUi/SwatchesWorkbench').then((m) => ({ default: m.SwatchesWorkbench }))
+);
 
 function resolveInitialRoute(): StudioRouteId {
   if (typeof window === 'undefined') return 'HUB';
@@ -111,50 +122,58 @@ export default function App() {
   return (
     <div className="h-screen w-full flex flex-col overflow-hidden bg-[#0A1313] text-[#F7F1E5]">
       <StudioTopBar activeWorkbench={route} onNavigate={setRoute} />
-      {route === 'PUPPET' && (
-        <PuppetWorkbench
-          key="PUPPET"
-          lightingConfig={lightingConfig}
-          onExitToHub={() => setRoute('HUB')}
-        />
-      )}
-      {route === 'ROOMS' && (
-        <RoomsWorkbench
-          key="ROOMS"
-          lightingConfig={lightingConfig}
-          onLightingConfigChange={setLightingConfig}
-          activePackId={activePackId}
-          onActivePackChange={setActivePackId}
-          swatchOverrides={swatchOverrides}
-          onManageInSwatches={handleManageInSwatches}
-        />
-      )}
-      {route === 'PROPS' && (
-        <PropsWorkbench
-          key="PROPS"
-          lightingConfig={lightingConfig}
-          onLightingConfigChange={setLightingConfig}
-          activePackId={activePackId}
-          onActivePackChange={setActivePackId}
-          swatchOverrides={swatchOverrides}
-          onManageInSwatches={handleManageInSwatches}
-        />
-      )}
-      {route === 'SWATCHES' && (
-        <SwatchesWorkbench
-          key="SWATCHES"
-          activePackId={activePackId}
-          onActivePackChange={setActivePackId}
-          selectedSwatchId={selectedSwatchId}
-          onSelectSwatchId={setSelectedSwatchId}
-          swatchOverrides={swatchOverrides}
-          onUpdateSwatchOverride={handleUpdateSwatchOverride}
-          onResetSwatchOverride={handleResetSwatchOverride}
-          lightingConfig={lightingConfig}
-          onLightingConfigChange={setLightingConfig}
-          onJumpToWorkbench={setRoute}
-        />
-      )}
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center text-xs font-mono text-[#D6C9B4]">
+            Loading workbench…
+          </div>
+        }
+      >
+        {route === 'PUPPET' && (
+          <PuppetWorkbench
+            key="PUPPET"
+            lightingConfig={lightingConfig}
+            onExitToHub={() => setRoute('HUB')}
+          />
+        )}
+        {route === 'ROOMS' && (
+          <RoomsWorkbench
+            key="ROOMS"
+            lightingConfig={lightingConfig}
+            onLightingConfigChange={setLightingConfig}
+            activePackId={activePackId}
+            onActivePackChange={setActivePackId}
+            swatchOverrides={swatchOverrides}
+            onManageInSwatches={handleManageInSwatches}
+          />
+        )}
+        {route === 'PROPS' && (
+          <PropsWorkbench
+            key="PROPS"
+            lightingConfig={lightingConfig}
+            onLightingConfigChange={setLightingConfig}
+            activePackId={activePackId}
+            onActivePackChange={setActivePackId}
+            swatchOverrides={swatchOverrides}
+            onManageInSwatches={handleManageInSwatches}
+          />
+        )}
+        {route === 'SWATCHES' && (
+          <SwatchesWorkbench
+            key="SWATCHES"
+            activePackId={activePackId}
+            onActivePackChange={setActivePackId}
+            selectedSwatchId={selectedSwatchId}
+            onSelectSwatchId={setSelectedSwatchId}
+            swatchOverrides={swatchOverrides}
+            onUpdateSwatchOverride={handleUpdateSwatchOverride}
+            onResetSwatchOverride={handleResetSwatchOverride}
+            lightingConfig={lightingConfig}
+            onLightingConfigChange={setLightingConfig}
+            onJumpToWorkbench={setRoute}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

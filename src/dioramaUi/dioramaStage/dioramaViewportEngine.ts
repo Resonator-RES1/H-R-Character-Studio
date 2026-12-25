@@ -805,6 +805,15 @@ export async function createDioramaViewportEngine(
 
     setTexturePackConfig(config) {
       if (destroyed) return;
+      if (config.shaderMode === registry.getConfig().shaderMode) {
+        registry.rebuildTexturePack(config);
+        if (lastLighting) {
+          applyLightingToRegistry(lastLighting);
+        }
+        applyBlueprintMaterials();
+        renderNow();
+        return;
+      }
       // Detach active meshes BEFORE disposing old materials & textures so @pixi/3d
       // DrawCommandList unregisters cleanly with zero null-source captures.
       const prevRoom = lastRoomArgs;
@@ -1112,6 +1121,7 @@ export async function createDioramaViewportEngine(
       app.canvas.removeEventListener('webglcontextlost', handleContextLost, false);
       clearSpecimenNodes();
       registry.dispose();
+      dioramaProps.disposeCardBuilderCaches();
       app.destroy({ removeView: true }, { children: true });
     },
   };

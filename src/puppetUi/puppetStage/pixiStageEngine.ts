@@ -64,7 +64,7 @@ export interface PixiStageInstance {
   setMode: (mode: StageRenderMode) => void;
   setStickerOutline: (enabled: boolean, scale: number) => void;
   updateBackdropCanvas: (backdropCanvas: HTMLCanvasElement | null, cw: number, ch: number) => void;
-  upload2DFrame: () => void;
+  upload2DFrame: (layers?: { grid?: boolean; puppet?: boolean; overlay?: boolean }) => void;
   upload3DPuppet: (capsuleHeight: number) => void;
   stepOrbitCamera: (tickerLike?: Ticker) => boolean;
   getDioramaDirection: () => Direction4;
@@ -486,11 +486,11 @@ export async function createPixiStudioStage(
       backdropSprite.setSize(cw, ch);
     },
 
-    upload2DFrame() {
+    upload2DFrame(layers?: { grid?: boolean; puppet?: boolean; overlay?: boolean }) {
       if (destroyed) return;
-      grid2dSource.update();
-      puppet2dSource.update();
-      overlay2dSource.update();
+      if (!layers || layers.grid !== false) grid2dSource.update();
+      if (!layers || layers.puppet !== false) puppet2dSource.update();
+      if (!layers || layers.overlay !== false) overlay2dSource.update();
     },
 
     upload3DPuppet(capsuleHeight: number) {
@@ -544,6 +544,11 @@ export async function createPixiStudioStage(
       if (backdropTexture) {
         backdropTexture.destroy(true);
         backdropTexture = null;
+      }
+      try {
+        stickerOutlineFilter.destroy();
+      } catch {
+        // Non-fatal filter teardown
       }
       grid2dTexture.destroy(true);
       puppet2dTexture.destroy(true);

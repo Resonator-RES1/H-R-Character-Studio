@@ -101,24 +101,38 @@ export function useAnimationWorkspace({
     let lastTs = 0;
     const dur = Math.max(0.2, activeClip.durationSec);
     const shouldLoop = activeClip.loop;
+    const stepSec = 1 / Math.max(4, Math.min(30, activeClip.fps || 12));
+    let currentT = animPlayhead;
+    let lastCommittedStep = Math.floor(currentT / stepSec);
 
     const tick = (ts: number) => {
       const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60;
       lastTs = ts;
-      setAnimPlayhead((prev) => {
-        const next = prev + dt * clipPlaybackSpeed;
-        if (next >= dur) {
-          if (shouldLoop) return next % dur;
+      const next = currentT + dt * clipPlaybackSpeed;
+      if (next >= dur) {
+        if (shouldLoop) {
+          currentT = next % dur;
+          lastCommittedStep = Math.floor(currentT / stepSec);
+          setAnimPlayhead(currentT);
+        } else {
+          currentT = dur;
+          setAnimPlayhead(dur);
           setIsClipPlaying(false);
-          return dur;
+          return;
         }
-        return next;
-      });
+      } else {
+        currentT = next;
+        const step = Math.floor(currentT / stepSec);
+        if (step !== lastCommittedStep) {
+          lastCommittedStep = step;
+          setAnimPlayhead(currentT);
+        }
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isAnimateWorkspace, isClipPlaying, activeClip.durationSec, activeClip.loop, clipPlaybackSpeed]);
+  }, [isAnimateWorkspace, isClipPlaying, activeClip.durationSec, activeClip.loop, activeClip.fps, clipPlaybackSpeed]);
 
   const currentAnimSnapshot = useCallback(
     (): AnimUndoSnapshot => ({
