@@ -105,10 +105,10 @@ export function mirrorStopMotionPose(pose: StopMotionPose): StopMotionPose {
     farArmDeg: pose.nearArmDeg,
     nearFootBobY: pose.farFootBobY,
     farFootBobY: pose.nearFootBobY,
-    nearFootStrideX: -pose.farFootStrideX,
-    farFootStrideX: -pose.nearFootStrideX,
-    nearFootPitchDeg: -pose.farFootPitchDeg,
-    farFootPitchDeg: -pose.nearFootPitchDeg,
+    nearFootStrideX: pose.farFootStrideX,
+    farFootStrideX: pose.nearFootStrideX,
+    nearFootPitchDeg: pose.farFootPitchDeg,
+    farFootPitchDeg: pose.nearFootPitchDeg,
     propTiltDeg: -pose.propTiltDeg,
     ...(pose.expression
       ? {

@@ -677,8 +677,8 @@ test('Stop-motion animationSystem handles step holds, interpolation, looping, ba
   assert.equal(mirrored.farArmDeg, 110);
   assert.equal(mirrored.nearFootBobY, 2);
   assert.equal(mirrored.farFootBobY, 9);
-  assert.equal(mirrored.nearFootStrideX, 8);
-  assert.equal(mirrored.farFootStrideX, -12);
+  assert.equal(mirrored.nearFootStrideX, -8);
+  assert.equal(mirrored.farFootStrideX, 12);
   assert.equal(mirrored.propTiltDeg, -18);
 
   // customMotion overrides independent limbs & prop tilt inside evaluateCapsuleRig

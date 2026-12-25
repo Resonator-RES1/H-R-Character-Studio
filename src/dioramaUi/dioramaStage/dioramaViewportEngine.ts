@@ -309,11 +309,21 @@ export async function createDioramaViewportEngine(
       const isHighlighted =
         blueprintActive && (slot.slotId === hoveredSlotId || slot.slotId === selectedSlotId);
 
-      // Canonical Swatch Registry IDs (e.g. 'masonry.amalfi_terracotta') or tuned
-      // swatches bind through the live SwatchDefinition procedural texture pipeline.
+      // Canonical Swatch Registry IDs (e.g. 'masonry.amalfi_terracotta') or legacy
+      // slot IDs under a non-default Style Pack / active swatch override bind through
+      // the live SwatchDefinition procedural texture pipeline.
       const isCanonicalSwatchId = slot.swatchId.includes('.');
-      const registrySwatch = isCanonicalSwatchId
-        ? dioramaSwatches.getSwatch(slot.swatchId, activePackId, swatchOverrides)
+      const canonicalId = isCanonicalSwatchId
+        ? slot.swatchId
+        : dioramaSwatches.resolveLegacySwatchId(slot.swatchId, activePackId);
+      const overrideKey = dioramaSwatches.makeSwatchOverrideKey(activePackId, canonicalId);
+      const hasActiveOverride = Object.prototype.hasOwnProperty.call(swatchOverrides, overrideKey);
+      const shouldUseRegistrySwatch =
+        isCanonicalSwatchId ||
+        activePackId !== dioramaSwatches.DEFAULT_STYLE_PACK_ID ||
+        hasActiveOverride;
+      const registrySwatch = shouldUseRegistrySwatch
+        ? dioramaSwatches.getSwatch(canonicalId, activePackId, swatchOverrides)
         : undefined;
 
       if (registrySwatch) {

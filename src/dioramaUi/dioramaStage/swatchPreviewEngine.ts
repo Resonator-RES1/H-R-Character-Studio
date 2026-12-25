@@ -122,9 +122,11 @@ export async function createSwatchPreviewEngine(
   });
   view3d.root.addChild(warmBounce);
 
+  const previewShaderMode =
+    initialLighting.shaderMode === 'ligne_claire' ? 'studio_pbr' : initialLighting.shaderMode;
   const registry = new MaterialRegistry({
     tileSize: 256,
-    shaderMode: initialLighting.shaderMode,
+    shaderMode: previewShaderMode,
   });
   registry.ensureBuilt();
 
@@ -417,6 +419,12 @@ export async function createSwatchPreviewEngine(
       rimLight.lookAt({ x: 0, y: 0.45, z: 0 });
       warmBounce.color = rig.lampColorHex;
       warmBounce.intensity = Math.min(2.6, rig.warmLampIntensity * 0.72);
+      keySun.castShadow = capabilities.enableShadows && rig.shadowsEnabled;
+      const nextShaderMode =
+        rig.shaderMode === 'ligne_claire' ? 'studio_pbr' : rig.shaderMode;
+      if (nextShaderMode !== registry.getConfig().shaderMode) {
+        registry.rebuildTexturePack({ tileSize: 256, shaderMode: nextShaderMode });
+      }
       applySwatchToShowcase(currentSwatch);
       renderFrame();
     },

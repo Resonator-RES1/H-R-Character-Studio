@@ -649,7 +649,11 @@ export const PuppetViewport = React.memo(function PuppetViewport({
         const hit = findHitNode(x, y);
         if (hit) {
           stage.canvas.setPointerCapture(e.pointerId);
-          if (cfg.isAnimateMode) cfg.onSculptStart?.();
+          if (cfg.isAnimateMode) {
+            cfg.onSculptStart?.();
+          } else {
+            cfg.onDragCommit?.();
+          }
           dragSessionRef.current = {
             type: 'NODE',
             dir: hit.dir,
@@ -858,8 +862,6 @@ export const PuppetViewport = React.memo(function PuppetViewport({
       if (session.type === 'NODE') {
         if (cfg.isAnimateMode) {
           cfg.onSculptCommit?.();
-        } else {
-          cfg.onDragCommit?.();
         }
         activeDragKeyRef.current = null;
         dirtyRef.current = true;
@@ -1078,7 +1080,8 @@ export const PuppetViewport = React.memo(function PuppetViewport({
             }
           }
 
-          const needOnionBuffer = cfg.isAnimateMode && cfg.showOnionSkin;
+          const needOnionBuffer =
+            (cfg.isAnimateMode && cfg.showOnionSkin) || (!cfg.isAnimateMode && cfg.showGhosts);
           if (needOnionBuffer) {
             stickerBufferRef.current = ensureStickerBuffer(
               stickerBufferRef.current,

@@ -190,12 +190,10 @@ export function useAnimationWorkspace({
           id: cloneId,
           name: `${target.name} (Edit)`,
           isBuiltIn: false,
-          keyframes: target.keyframes.map((k, idx) => {
-            const newId = `${cloneId}_k${idx}`;
-            idMap.set(k.id, newId);
+          keyframes: target.keyframes.map((k) => {
+            idMap.set(k.id, k.id);
             return {
               ...k,
-              id: newId,
               pose: cloneStopMotionPose(k.pose),
             };
           }),

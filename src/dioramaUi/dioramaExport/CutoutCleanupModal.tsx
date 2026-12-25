@@ -56,6 +56,7 @@ export const CutoutCleanupModal: React.FC<CutoutCleanupModalProps> = ({
   });
   const [grounding, setGrounding] = useState<dioramaStyles.CutoutGroundingMetrics | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [sourceVersion, setSourceVersion] = useState<number>(0);
 
   const preset = dioramaStyles.getStylePreset(styleId);
 
@@ -141,7 +142,6 @@ export const CutoutCleanupModal: React.FC<CutoutCleanupModalProps> = ({
       setUndoDepth(0);
       setStats(resultStats);
       setGrounding(metrics);
-      paintPreviewCanvas(workingBufferRef.current, metrics);
     },
     [
       whiteTolerance,
@@ -149,7 +149,6 @@ export const CutoutCleanupModal: React.FC<CutoutCleanupModalProps> = ({
       removeInnerHoles,
       defringe,
       preset,
-      paintPreviewCanvas,
     ]
   );
 
@@ -176,7 +175,7 @@ export const CutoutCleanupModal: React.FC<CutoutCleanupModalProps> = ({
         data: new Uint8ClampedArray(raw.data),
       };
       originalBufferRef.current = snapshot;
-      runAutoCleanup(snapshot);
+      setSourceVersion((v) => v + 1);
     };
     img.onerror = () => {
       if (!cancelled) setLoadError('Could not load snapshot image for cutout cleanup.');
@@ -185,7 +184,12 @@ export const CutoutCleanupModal: React.FC<CutoutCleanupModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, sourceDataUrl, runAutoCleanup]);
+  }, [isOpen, sourceDataUrl]);
+
+  useEffect(() => {
+    if (!isOpen || !originalBufferRef.current) return;
+    runAutoCleanup(originalBufferRef.current);
+  }, [isOpen, sourceVersion, runAutoCleanup]);
 
   useEffect(() => {
     if (!isOpen || !workingBufferRef.current || !grounding) return;
