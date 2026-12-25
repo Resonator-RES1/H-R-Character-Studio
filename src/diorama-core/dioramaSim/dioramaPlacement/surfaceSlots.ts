@@ -103,11 +103,11 @@ export function collectAllSurfaceSlots(
       const spanHalfT = (entry.wallSizeCells?.cols ?? 1) * 0.25;
       const faceDist = 0.225 + (entry.wallOffsetT ?? 0.08);
       if (edge.axis === 'N') {
-        const ny = edge.side === 'pos' ? 1 : -1;
+        const ny = edge.side === 'A' ? 1 : -1;
         cx = edge.x + u * 0.5 + spanHalfT;
         cy = edge.y + ny * faceDist;
       } else {
-        const nx = edge.side === 'pos' ? 1 : -1;
+        const nx = edge.side === 'A' ? 1 : -1;
         cx = edge.x + nx * faceDist;
         cy = edge.y + u * 0.5 + spanHalfT;
       }

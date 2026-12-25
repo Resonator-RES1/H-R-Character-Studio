@@ -933,7 +933,8 @@ export class MaterialRegistry {
    */
   rebuildTexturePack(config?: TexturePackConfig): void {
     const nextConfig = resolveTexturePackConfig(config);
-    const shaderChanged = this.built && nextConfig.shaderMode !== this.config.shaderMode;
+    const shaderChanged =
+      this.initialized && !this.disposed && nextConfig.shaderMode !== this.config.shaderMode;
     if (shaderChanged) {
       this.dispose();
     }
